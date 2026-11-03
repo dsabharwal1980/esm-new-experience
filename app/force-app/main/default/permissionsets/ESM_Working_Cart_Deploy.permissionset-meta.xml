@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
-    <description>Assigned to the user who deploys the ESM Working Cart app so that its Apex tests can read and write cart templates. Not needed by app users (ESM Working Cart Access has the same field access).</description>
+    <description>Assigned to the user who deploys the ESM New Experience (Preview) app so that its Apex tests can read and write cart templates. Not needed by app users (ESM New Experience (Preview) Access has the same field access).</description>
     <fieldPermissions>
         <editable>true</editable>
         <field>vlocity_cmt__SalesConfigTemplate__c.vlocity_cmt__TemplateQuoteId__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
-    <label>ESM Working Cart Deploy</label>
+    <label>ESM New Experience (Preview) Deploy</label>
 </PermissionSet>

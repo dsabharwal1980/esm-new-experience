@@ -11,8 +11,8 @@ if (ps.size() == 1) {
     Integer me = [SELECT COUNT() FROM PermissionSetAssignment WHERE PermissionSetId = :ps[0].Id AND AssigneeId = :UserInfo.getUserId()];
     out.add((me == 1 ? 'PASS ' : 'WARN ') + 'permission set assigned to you (' + users + ' users in total)');
 }
-Integer app = [SELECT COUNT() FROM AppMenuItem WHERE Name = 'esmWorkingCart' OR Label = 'ESM Working Cart'];
-out.add((app > 0 ? 'PASS ' : 'WARN ') + 'Lightning app "ESM Working Cart" in the App Launcher');
+Integer app = [SELECT COUNT() FROM AppMenuItem WHERE Name = 'esmWorkingCart' OR Label = 'ESM New Experience (Preview)'];
+out.add((app > 0 ? 'PASS ' : 'WARN ') + 'Lightning app "ESM New Experience (Preview)" in the App Launcher');
 List<Quote> qs = [SELECT Id, Name FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' ORDER BY LastModifiedDate DESC LIMIT 1];
 if (!qs.isEmpty()) {
     // Exercise the service the screens call, on a real quote, without changing anything

@@ -30,7 +30,7 @@ bash deploy-all.sh bt-sandbox
 
 `deploy-all.sh` stops once for a manual step that cannot be scripted: App Launcher > Vlocity CMT Administration > EPC Jobs > Generate Compile Data, pick **B2B Pricelist**, Start. Without it the cart cannot add newly loaded products ("Price Book entry id ... not found").
 
-Open the app from the App Launcher ("ESM Working Cart"). It runs on `https://<my-domain>--c.my.salesforce.app/app/c__esmWorkingCart`.
+Open the app from the App Launcher ("ESM New Experience (Preview)"). It runs on `https://<my-domain>--c.my.salesforce.app/app/c__esmWorkingCart`.
 
 ## Requirements
 

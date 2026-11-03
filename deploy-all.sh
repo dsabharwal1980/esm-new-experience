@@ -55,5 +55,5 @@ if [[ "$SKIP" != *" --skip-app "* ]]; then
   bash app/scripts/deploy.sh "$ORG"
 fi
 
-echo "== 6/6 Done. Open the App Launcher, search for \"ESM Working Cart\" and pick \"Northgate Retail - New Sites (demo)\"."
+echo "== 6/6 Done. Open the App Launcher, search for \"ESM New Experience (Preview)\" and pick \"Northgate Retail - New Sites (demo)\"."
 echo "To return the demo quotes to their starting state later:  (cd data/seed && ESM_TARGET_ORG=$ORG python3 reset.py)"

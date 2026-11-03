@@ -5,7 +5,7 @@ description: Check that the ESM New Experience works after a deployment or a cha
 # Verify the ESM New Experience
 
 1. Run the read-only post-check: `sf apex run --file app/scripts/postcheck.apex --target-org <alias>` and read the lines containing `CHECK`. All must be PASS, ending with `RESULT DEPLOYED`.
-2. Open the app (App Launcher, "ESM Working Cart") as a user with the ESM_Working_Cart_Access permission set.
+2. Open the app (App Launcher, "ESM New Experience (Preview)") as a user with the ESM_Working_Cart_Access permission set.
 3. Use the demo quote "Northgate Retail - New Sites (demo)" for scenarios A, B, C, E to L and "Northgate Retail Estate" for D and M.
 4. Walk through the checklist and note anything that differs:
 

@@ -11,6 +11,6 @@ description: Deploy or validate the ESM New Experience application (screens, Ape
 3. Deploy: `bash app/scripts/deploy.sh <alias>` (add `--rebuild-ui` only if files under `src/` were changed; needs Node.js 22+).
 4. Read the post-check: every line PASS and `RESULT DEPLOYED`.
 5. Give other users access: `sf org assign permset --name ESM_Working_Cart_Access --on-behalf-of <username> --target-org <alias>`.
-6. Tell the user to open the App Launcher, search "ESM Working Cart" and pick an Enterprise Quote.
+6. Tell the user to open the App Launcher, search "ESM New Experience (Preview)" and pick an Enterprise Quote.
 
 Upgrading is the same command; it replaces the app's own components only and never touches quotes or catalog data.

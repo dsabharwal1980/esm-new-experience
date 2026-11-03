@@ -5,7 +5,7 @@
 set -euo pipefail
 ORG="${1:?Usage: bash scripts/uninstall.sh <org-alias>}"
 cd "$(dirname "$0")/.."
-read -r -p "Remove the ESM Working Cart app from $ORG? Type yes to continue: " OK
+read -r -p "Remove the ESM New Experience (Preview) app from $ORG? Type yes to continue: " OK
 [ "$OK" = "yes" ] || { echo "Cancelled."; exit 0; }
 sf project deploy start --manifest manifest/uninstall/package.xml --post-destructive-changes manifest/uninstall/destructiveChanges.xml --target-org "$ORG" --wait 30
 echo "Removed. Users keep their quotes; the permission set assignments were removed with the permission set."

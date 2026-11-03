@@ -10,7 +10,7 @@
     <isNavPersonalizationDisabled>false</isNavPersonalizationDisabled>
     <isNavTabPersistenceDisabled>false</isNavTabPersistenceDisabled>
     <isOmniPinnedViewEnabled>false</isOmniPinnedViewEnabled>
-    <label>ESM Working Cart</label>
+    <label>ESM New Experience (Preview)</label>
     <navType>Standard</navType>
     <uiBundle>c__esmWorkingCart</uiBundle>
     <uiType>Lightning</uiType>

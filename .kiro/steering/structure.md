@@ -9,7 +9,7 @@ Application under `app/`, BT data under `data/`.
 | `app/force-app/main/default/uiBundles/esmWorkingCart/` | The screens (React, Multi-Framework UI bundle). `src/` is the source, `dist/` the built screens that are deployed |
 | `app/force-app/main/default/classes/EsmCartApi.cls` | Apex REST service `/esmcart/*` used by the screens: quotes, context, quote lines, summary lines, member ids, finish edit |
 | `app/force-app/main/default/classes/EsmCartApiTest.cls` | Apex tests (run on every deployment) |
-| `app/force-app/main/default/applications/esmWorkingCart.app-meta.xml` | Lightning app "ESM Working Cart" |
+| `app/force-app/main/default/applications/esmWorkingCart.app-meta.xml` | Lightning app "ESM New Experience (Preview)" |
 | `app/force-app/main/default/permissionsets/ESM_Working_Cart_Access.permissionset-meta.xml` | Access to the app and the Apex service |
 | `app/manifest/package.xml` | Exactly what is deployed |
 | `app/scripts/precheck.apex` | Read-only check that the org has ESM / Industries CPQ, record types and the standard integration procedures |

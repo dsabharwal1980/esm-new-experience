@@ -15,7 +15,7 @@
         <readable>true</readable>
     </fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
-    <label>ESM Working Cart Access</label>
+    <label>ESM New Experience (Preview) Access</label>
     <userPermissions>
         <enabled>true</enabled>
         <name>ApiEnabled</name>
