@@ -17,7 +17,7 @@ A new Add Products and Working Cart experience for Enterprise Sales Management (
 ## Quick start
 
 ```bash
-git clone https://github.com/<owner>/esm-new-experience.git
+git clone https://github.com/dsabharwal1980/esm-new-experience.git
 cd esm-new-experience
 sf org login web --alias bt-sandbox --instance-url https://test.salesforce.com
 
