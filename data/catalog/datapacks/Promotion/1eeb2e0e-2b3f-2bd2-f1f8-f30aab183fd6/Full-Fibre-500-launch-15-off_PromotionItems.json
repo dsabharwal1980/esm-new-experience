@@ -1,0 +1,140 @@
+[
+    {
+        "%vlocity_namespace%__ActionType__c": "Add/Update",
+        "%vlocity_namespace%__CardinalityCheckScope__c": "",
+        "%vlocity_namespace%__CatalogCategoryId__c": "",
+        "%vlocity_namespace%__ContextEntityFilterId__c": "",
+        "%vlocity_namespace%__ContextProductId__c": "",
+        "%vlocity_namespace%__Description__c": "",
+        "%vlocity_namespace%__EffectiveFromDate__c": "",
+        "%vlocity_namespace%__EffectiveUntilDate__c": "",
+        "%vlocity_namespace%__GlobalGroupKey__c": "031c330b-8bfe-552b-326d-14e8c4a9d949",
+        "%vlocity_namespace%__GlobalKey__c": "f90840fb-479d-41eb-3afa-7a57360ad74b",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__IsUndoable__c": false,
+        "%vlocity_namespace%__MaxQuantity__c": 1,
+        "%vlocity_namespace%__MinQuantity__c": 0,
+        "%vlocity_namespace%__OfferId__c": "",
+        "%vlocity_namespace%__ProductHierarchyGlobalKeyPath__c": "02e02c28-4c55-40c7-8495-8fc53f601c75",
+        "%vlocity_namespace%__ProductHierarchyGroupKeyPath__c": "a63fcbe7-980d-2c20-b6f4-e06d1413b040",
+        "%vlocity_namespace%__ProductHierarchyPath__c": {
+            "%vlocity_namespace%__GlobalKey__c": "02e02c28-4c55-40c7-8495-8fc53f601c75",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/02e02c28-4c55-40c7-8495-8fc53f601c75",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "02e02c28-4c55-40c7-8495-8fc53f601c75",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/02e02c28-4c55-40c7-8495-8fc53f601c75",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__r.%vlocity_namespace%__GlobalKey__c": "02e02c28-4c55-40c7-8495-8fc53f601c75",
+        "%vlocity_namespace%__PromotionId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Promotion__c"
+        },
+        "%vlocity_namespace%__PromotionId__r.%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+        "%vlocity_namespace%__Quantity__c": 0,
+        "%vlocity_namespace%__UndoableMessage__c": "",
+        "%vlocity_namespace%__UpdateScope__c": "Update Item Only",
+        "Name": "f90840fb-479d-41eb-3afa-7a57360ad74b",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__PromotionItem__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__PromotionItem__c/%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6/Product2/02e02c28-4c55-40c7-8495-8fc53f601c75"
+    },
+    {
+        "%vlocity_namespace%__ActionType__c": "Add/Update",
+        "%vlocity_namespace%__CardinalityCheckScope__c": "",
+        "%vlocity_namespace%__CatalogCategoryId__c": "",
+        "%vlocity_namespace%__ContextEntityFilterId__c": "",
+        "%vlocity_namespace%__ContextProductId__c": "",
+        "%vlocity_namespace%__Description__c": "",
+        "%vlocity_namespace%__EffectiveFromDate__c": "",
+        "%vlocity_namespace%__EffectiveUntilDate__c": "",
+        "%vlocity_namespace%__GlobalGroupKey__c": "61f7748c-c6c8-4eb2-624a-b033c2139c86",
+        "%vlocity_namespace%__GlobalKey__c": "3aac9f28-10e9-e217-7a3a-f8a5a15914aa",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__IsUndoable__c": false,
+        "%vlocity_namespace%__MaxQuantity__c": 1,
+        "%vlocity_namespace%__MinQuantity__c": 0,
+        "%vlocity_namespace%__OfferId__c": "",
+        "%vlocity_namespace%__ProductHierarchyGlobalKeyPath__c": "32447dc8-8848-4a2a-60c9-022002dfae00",
+        "%vlocity_namespace%__ProductHierarchyGroupKeyPath__c": "61501f2c-77ef-829c-7f09-2622f68c9a98",
+        "%vlocity_namespace%__ProductHierarchyPath__c": {
+            "%vlocity_namespace%__GlobalKey__c": "32447dc8-8848-4a2a-60c9-022002dfae00",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/32447dc8-8848-4a2a-60c9-022002dfae00",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "32447dc8-8848-4a2a-60c9-022002dfae00",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/32447dc8-8848-4a2a-60c9-022002dfae00",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__r.%vlocity_namespace%__GlobalKey__c": "32447dc8-8848-4a2a-60c9-022002dfae00",
+        "%vlocity_namespace%__PromotionId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Promotion__c"
+        },
+        "%vlocity_namespace%__PromotionId__r.%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+        "%vlocity_namespace%__Quantity__c": 0,
+        "%vlocity_namespace%__UndoableMessage__c": "",
+        "%vlocity_namespace%__UpdateScope__c": "Update Item Only",
+        "Name": "3aac9f28-10e9-e217-7a3a-f8a5a15914aa",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__PromotionItem__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__PromotionItem__c/%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6/Product2/32447dc8-8848-4a2a-60c9-022002dfae00"
+    },
+    {
+        "%vlocity_namespace%__ActionType__c": "Add/Update",
+        "%vlocity_namespace%__CardinalityCheckScope__c": "",
+        "%vlocity_namespace%__CatalogCategoryId__c": "",
+        "%vlocity_namespace%__ContextEntityFilterId__c": "",
+        "%vlocity_namespace%__ContextProductId__c": "",
+        "%vlocity_namespace%__Description__c": "",
+        "%vlocity_namespace%__EffectiveFromDate__c": "",
+        "%vlocity_namespace%__EffectiveUntilDate__c": "",
+        "%vlocity_namespace%__GlobalGroupKey__c": "6f7fbd33-d46e-e40f-b8b8-7e8bc787c66c",
+        "%vlocity_namespace%__GlobalKey__c": "a7edab36-2ee9-269e-d814-e59ec3769dd3",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__IsUndoable__c": false,
+        "%vlocity_namespace%__MaxQuantity__c": 1,
+        "%vlocity_namespace%__MinQuantity__c": 0,
+        "%vlocity_namespace%__OfferId__c": "",
+        "%vlocity_namespace%__ProductHierarchyGlobalKeyPath__c": "57fee673-5b11-9ac5-aafd-78157723a63a",
+        "%vlocity_namespace%__ProductHierarchyGroupKeyPath__c": "522af60a-1b1f-71eb-cd12-f875f4bbee9d",
+        "%vlocity_namespace%__ProductHierarchyPath__c": {
+            "%vlocity_namespace%__GlobalKey__c": "57fee673-5b11-9ac5-aafd-78157723a63a",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/57fee673-5b11-9ac5-aafd-78157723a63a",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "57fee673-5b11-9ac5-aafd-78157723a63a",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/57fee673-5b11-9ac5-aafd-78157723a63a",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__ProductId__r.%vlocity_namespace%__GlobalKey__c": "57fee673-5b11-9ac5-aafd-78157723a63a",
+        "%vlocity_namespace%__PromotionId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Promotion__c"
+        },
+        "%vlocity_namespace%__PromotionId__r.%vlocity_namespace%__GlobalKey__c": "1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+        "%vlocity_namespace%__Quantity__c": 0,
+        "%vlocity_namespace%__UndoableMessage__c": "",
+        "%vlocity_namespace%__UpdateScope__c": "Update Item Only",
+        "Name": "a7edab36-2ee9-269e-d814-e59ec3769dd3",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__PromotionItem__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__PromotionItem__c/%vlocity_namespace%__Promotion__c/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6/Product2/57fee673-5b11-9ac5-aafd-78157723a63a"
+    }
+]

@@ -1,0 +1,30 @@
+---
+inclusion: always
+---
+# Structure
+Application under `app/`, BT data under `data/`.
+
+| Path | What it is |
+|---|---|
+| `app/force-app/main/default/uiBundles/esmWorkingCart/` | The screens (React, Multi-Framework UI bundle). `src/` is the source, `dist/` the built screens that are deployed |
+| `app/force-app/main/default/classes/EsmCartApi.cls` | Apex REST service `/esmcart/*` used by the screens: quotes, context, quote lines, summary lines, member ids, finish edit |
+| `app/force-app/main/default/classes/EsmCartApiTest.cls` | Apex tests (run on every deployment) |
+| `app/force-app/main/default/applications/esmWorkingCart.app-meta.xml` | Lightning app "ESM Working Cart" |
+| `app/force-app/main/default/permissionsets/ESM_Working_Cart_Access.permissionset-meta.xml` | Access to the app and the Apex service |
+| `app/manifest/package.xml` | Exactly what is deployed |
+| `app/scripts/precheck.apex` | Read-only check that the org has ESM / Industries CPQ, record types and the standard integration procedures |
+| `app/scripts/postcheck.apex` | Read-only check after deployment |
+| `app/scripts/deploy.sh` | Pre-check, deploy with tests, assign permission set, post-check |
+
+| Path | What it is |
+|---|---|
+| `deploy-all.sh` | Everything in order: pre-check, BT catalog, BT demo data, application, summary |
+| `data/catalog/datapacks/` | BT catalog as Vlocity DataPacks: 38 products, attribute categories, 3 catalogs, price list entries, 6 rules, 1 promotion, 2 quote discount templates, picklists, layouts |
+| `data/catalog/deploy-job.yaml` | Vlocity Build Tool job used to load the DataPacks |
+| `data/catalog/export-job.yaml` | Job used to export them from the source org (for refreshing the package) |
+| `data/seed/seed.py` | Loads what DataPacks do not carry: catalog links, eligibility rows, demo account, opportunity, 2 Enterprise Quotes with 1,240 locations and 3 groups each, 3 cart templates, quote discounts, 3 existing Estate lines |
+| `data/seed/reset.py` | Returns the demo quotes to their starting state |
+| `data/seed/config.json` | Names and codes the seed uses (price list, price book, root catalog, quote names, groups) |
+| `data/seed/eligibility_rows.json` | The 15 BT eligibility matrix rows |
+| `data/seed/sfapi.py` | Small helper; `ESM_DRY_RUN=1` previews without changing anything |
+

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <applicationVisibilities>
+        <application>esmWorkingCart</application>
+        <visible>true</visible>
+    </applicationVisibilities>
+    <classAccesses>
+        <apexClass>EsmCartApi</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <description>Access to the new ESM working cart app and its read service. Users also need their existing ESM / Communications Cloud permissions.</description>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>vlocity_cmt__SalesConfigTemplate__c.vlocity_cmt__TemplateQuoteId__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>ESM Working Cart Access</label>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ApiEnabled</name>
+    </userPermissions>
+</PermissionSet>

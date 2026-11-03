@@ -1,0 +1,1151 @@
+/**
+ * EsmCartApi - backend for the new ESM working cart experience (React / Multi-Framework).
+ *
+ * Routes (GET):  /services/apexrest/esmcart/context?quoteId=..
+ *                /services/apexrest/esmcart/catalog?quoteId=..[&search=..]
+ *                /services/apexrest/esmcart/cart?cartId=..
+ * Routes (POST): /services/apexrest/esmcart/add       {quoteId, productId, memberIds[]}
+ *                /services/apexrest/esmcart/attributes{cartId, lineId, attributes{}}
+ *                /services/apexrest/esmcart/price     {cartId}
+ *                /services/apexrest/esmcart/save      {cartId, quoteId}
+ *
+ * The cart returns a PRICE TRAIL per line (list -> quote-level promotions/discounts ->
+ * cart-level manual adjustment -> net) so the user never has to leave the cart to
+ * understand a price.
+ */
+@RestResource(urlMapping='/esmcart/*')
+global with sharing class EsmCartApi {
+
+    // ---------- helpers ----------
+    private static String action() {
+        String uri = RestContext.request.requestURI;
+        return uri.substringAfterLast('/').toLowerCase();
+    }
+    private static Map<String, Object> body() {
+        String b = RestContext.request.requestBody == null ? '{}' : RestContext.request.requestBody.toString();
+        if (String.isBlank(b)) b = '{}';
+        return (Map<String, Object>) JSON.deserializeUntyped(b);
+    }
+    private static Decimal dec(Object o) { return o == null ? 0 : (Decimal) o; }
+    private static Decimal fld(SObject r, String f) {
+        try { Object v = r.get(f); return v == null ? 0 : (Decimal) v; } catch (Exception e) { return 0; }
+    }
+
+    private static Map<String, Object> step(String src, String kind, String label, String how, Decimal amount) {
+        return new Map<String, Object>{ 'source' => src, 'kind' => kind, 'label' => label, 'how' => how, 'amount' => amount };
+    }
+
+    // ---------- GET ----------
+    @HttpGet
+    global static void doGet() {
+        RestContext.response.addHeader('Content-Type', 'application/json');
+        Map<String, Object> out = new Map<String, Object>();
+        try {
+            String a = action();
+            Map<String, String> p = RestContext.request.params;
+            if (a == 'quotes')       out = getQuotes();
+            else if (a == 'context') out = getContext(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'));
+            else if (a == 'members') out = getMembers(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'),
+                                                      p.get('search'), p.get('groupId'), p.get('page'), p.get('pageSize'),
+                                                      p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
+            else if (a == 'catalog') out = getCatalog(p.get('quoteId'), p.get('search'));
+            else if (a == 'cart')    out = getCart(p.get('cartId'));
+            else if (a == 'quotelines') out = getQuoteLines(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'));
+            else if (a == 'summarylines') out = getSummaryLines(p.get('quoteId'), p.get('page'), p.get('pageSize'), p.get('search'));
+            else if (a == 'appliedpromotions') out = getAppliedPromotions(p.get('cartId'));
+            else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'));
+            else if (a == 'templates') out = getTemplates(p.get('quoteId'));
+            else if (a == 'eligibility') out = getEligibility(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'), p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
+            else if (a == 'memberids') out = getMemberIds(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'), p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
+            else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
+        } catch (Exception e) {
+            out = new Map<String, Object>{ 'error' => e.getMessage(), 'line' => e.getLineNumber(), 'type' => e.getTypeName() };
+            RestContext.response.statusCode = 500;
+        }
+        RestContext.response.responseBody = Blob.valueOf(JSON.serialize(out));
+    }
+
+    /**
+     * Bundle view of one root line in a cart: every line under it (any depth) with quantity, prices, attribute values and cardinality
+     * message; the bundle's catalog structure (included and optional children with limits and list prices) so the UI can offer add-ons;
+     * rules that auto-add or exclude products in this bundle; and Relies On relationships with the current links.
+     */
+    public static Map<String, Object> getLineTree(String cartId, String lineId) {
+        QuoteLineItem root = [SELECT Id, Product2Id, vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id = :lineId];
+        String rootRef = root.vlocity_cmt__RootItemId__c;
+        List<QuoteLineItem> lines = [SELECT Id, Product2Id, Product2.Name, Product2.ProductCode, Quantity, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__ParentItemId__c,
+                                     vlocity_cmt__LineNumber__c, vlocity_cmt__Action__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c,
+                                     vlocity_cmt__AttributeSelectedValues__c, vlocity_cmt__CpqCardinalityMessage__c, vlocity_cmt__PricingLogData__c,
+                                     vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c
+                                     FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__RootItemId__c = :rootRef ORDER BY vlocity_cmt__LineNumber__c LIMIT 500];
+        // each line's own price steps (list, quote discount, promotion, price adjustment), from its pricing log
+        Map<Id, Map<String, Object>> lineLogs = new Map<Id, Map<String, Object>>();
+        Set<String> linePromoIds = new Set<String>();
+        for (QuoteLineItem l : lines) {
+            Map<String, Object> ld = new Map<String, Object>();
+            try { if (l.vlocity_cmt__PricingLogData__c != null) { Map<String, Object> pl = (Map<String, Object>) System.JSON.deserializeUntyped(l.vlocity_cmt__PricingLogData__c); if (pl.get('LogData') != null) ld = (Map<String, Object>) pl.get('LogData'); } } catch (Exception e) { }
+            lineLogs.put(l.Id, ld);
+            for (String code : new List<String>{ 'REC_MNTH_STD_PRC', 'OT_STD_PRC' }) {
+                List<Object> es = (List<Object>) ld.get(code);
+                if (es != null) for (Object e : es) { Object pr = ((Map<String, Object>) e).get('PromotionId'); if (pr != null) linePromoIds.add(String.valueOf(pr)); }
+            }
+        }
+        Map<String, String> linePromoNames = new Map<String, String>();
+        if (!linePromoIds.isEmpty()) {
+            try { for (SObject pm : Database.query('SELECT Id, Name FROM vlocity_cmt__Promotion__c WHERE Id IN :linePromoIds')) linePromoNames.put(String.valueOf(pm.Id).left(15), (String) pm.get('Name')); } catch (Exception e) { }
+        }
+        Set<Id> productIds = new Set<Id>();
+        for (QuoteLineItem l : lines) productIds.add(l.Product2Id);
+        // catalog structure, walked from the root product down (max 4 levels)
+        List<Object> structure = new List<Object>();
+        Set<Id> level = new Set<Id>{ root.Product2Id }; Set<Id> structProducts = new Set<Id>{ root.Product2Id };
+        for (Integer depth = 0; depth < 4 && !level.isEmpty(); depth++) {
+            Set<Id> next = new Set<Id>();
+            for (vlocity_cmt__ProductChildItem__c c : [SELECT vlocity_cmt__ParentProductId__c, vlocity_cmt__ChildProductId__c, vlocity_cmt__ChildProductId__r.Name,
+                                                       vlocity_cmt__MinQuantity__c, vlocity_cmt__MaxQuantity__c, vlocity_cmt__Quantity__c, vlocity_cmt__ChildLineNumber__c
+                                                       FROM vlocity_cmt__ProductChildItem__c WHERE vlocity_cmt__ParentProductId__c IN :level AND vlocity_cmt__ChildProductId__c != null
+                                                       ORDER BY vlocity_cmt__ChildLineNumber__c]) {
+                structure.add(new Map<String, Object>{ 'parentProductId' => c.vlocity_cmt__ParentProductId__c, 'productId' => c.vlocity_cmt__ChildProductId__c,
+                    'name' => c.vlocity_cmt__ChildProductId__r.Name, 'min' => c.vlocity_cmt__MinQuantity__c, 'max' => c.vlocity_cmt__MaxQuantity__c,
+                    'defaultQty' => c.vlocity_cmt__Quantity__c, 'depth' => depth + 1 });
+                next.add(c.vlocity_cmt__ChildProductId__c); structProducts.add(c.vlocity_cmt__ChildProductId__c);
+            }
+            level = next;
+        }
+        // list prices for every product in the structure (from the cart's price list), so add-ons show a price before they are added
+        Map<Id, Map<String, Object>> price = new Map<Id, Map<String, Object>>();
+        Id priceList = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :cartId].vlocity_cmt__PriceListId__c;
+        for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c
+                                                 FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__ProductId__c IN :structProducts AND vlocity_cmt__PriceListId__c = :priceList
+                                                 AND vlocity_cmt__IsBasePrice__c = true AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__c = null]) {
+            if (!price.containsKey(e.vlocity_cmt__ProductId__c)) price.put(e.vlocity_cmt__ProductId__c, new Map<String, Object>{ 'recurring' => 0, 'oneTime' => 0 });
+            String code = e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
+            price.get(e.vlocity_cmt__ProductId__c).put(code == 'OT_STD_PRC' ? 'oneTime' : 'recurring', e.vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c);
+        }
+        Id pricebook = [SELECT Pricebook2Id FROM Quote WHERE Id = :cartId].Pricebook2Id;
+        Map<Id, Id> pbeOf = new Map<Id, Id>();
+        for (PricebookEntry e : [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2Id IN :structProducts AND Pricebook2Id = :pricebook AND IsActive = true]) pbeOf.put(e.Product2Id, e.Id);
+        for (Object o : structure) { Map<String, Object> m = (Map<String, Object>) o; m.put('price', price.get((Id) m.get('productId'))); m.put('pricebookEntryId', pbeOf.get((Id) m.get('productId'))); }
+        // rules in this bundle: products that a rule adds automatically, and products a rule excludes (with the rule name as the reason)
+        List<Object> autoAdds = new List<Object>(); List<Object> excludes = new List<Object>();
+        List<vlocity_cmt__ProductRelationship__c> rels = [SELECT Id, Name, vlocity_cmt__Product2Id__c, vlocity_cmt__RelatedProductId__c, vlocity_cmt__RelatedProductId__r.Name, vlocity_cmt__RelationshipType__c
+                                                          FROM vlocity_cmt__ProductRelationship__c WHERE vlocity_cmt__Product2Id__c IN :structProducts
+                                                          AND vlocity_cmt__RelationshipType__c IN ('Auto-Add', 'Excludes')];
+        // the reason in business terms, taken from the rule's own condition: "<attribute> is <value>"
+        Map<Id, String> because = new Map<Id, String>();
+        Set<Id> relIds = new Set<Id>(); for (vlocity_cmt__ProductRelationship__c r : rels) relIds.add(r.Id);
+        if (!relIds.isEmpty()) {
+            Map<Id, Id> ruleOfRel = new Map<Id, Id>();
+            for (vlocity_cmt__RuleAction__c a : [SELECT vlocity_cmt__RuleId__c, vlocity_cmt__ProductRelationshipId__c FROM vlocity_cmt__RuleAction__c WHERE vlocity_cmt__ProductRelationshipId__c IN :relIds AND vlocity_cmt__RuleId__r.vlocity_cmt__IsActive__c = true])
+                ruleOfRel.put(a.vlocity_cmt__ProductRelationshipId__c, a.vlocity_cmt__RuleId__c);
+            Map<Id, Id> filterOfRule = new Map<Id, Id>();
+            for (vlocity_cmt__RuleFilter__c f : [SELECT vlocity_cmt__RuleId__c, vlocity_cmt__EntityFilterId__c FROM vlocity_cmt__RuleFilter__c WHERE vlocity_cmt__RuleId__c IN :ruleOfRel.values()])
+                filterOfRule.put(f.vlocity_cmt__RuleId__c, f.vlocity_cmt__EntityFilterId__c);
+            Map<Id, String> condOfFilter = new Map<Id, String>();
+            for (vlocity_cmt__EntityFilterCondition__c c : [SELECT vlocity_cmt__EntityFilterId__c, vlocity_cmt__FieldName__c, vlocity_cmt__Operator__c, vlocity_cmt__Value__c FROM vlocity_cmt__EntityFilterCondition__c WHERE vlocity_cmt__EntityFilterId__c IN :filterOfRule.values()]) {
+                String f = c.vlocity_cmt__FieldName__c == null ? '' : c.vlocity_cmt__FieldName__c;
+                String attr = f.contains('.') ? f.substringAfterLast('.').substringBefore(':') : f;
+                String op = c.vlocity_cmt__Operator__c == '=' || c.vlocity_cmt__Operator__c == '==' ? 'is' : c.vlocity_cmt__Operator__c == '≠' || c.vlocity_cmt__Operator__c == '!=' ? 'is not' : c.vlocity_cmt__Operator__c;
+                condOfFilter.put(c.vlocity_cmt__EntityFilterId__c, attr + ' ' + op + ' ' + c.vlocity_cmt__Value__c);
+            }
+            for (Id rid : ruleOfRel.keySet()) { Id ef = filterOfRule.get(ruleOfRel.get(rid)); if (ef != null && condOfFilter.containsKey(ef)) because.put(rid, condOfFilter.get(ef)); }
+        }
+        for (vlocity_cmt__ProductRelationship__c r : rels) {
+            Map<String, Object> m = new Map<String, Object>{ 'rule' => r.Name, 'because' => because.get(r.Id), 'triggerProductId' => r.vlocity_cmt__Product2Id__c, 'productId' => r.vlocity_cmt__RelatedProductId__c, 'productName' => r.vlocity_cmt__RelatedProductId__r.Name };
+            if (r.vlocity_cmt__RelationshipType__c == 'Auto-Add') autoAdds.add(m); else excludes.add(m);
+        }
+        // Relies On: relationships where a product in this bundle is the source or the target, and the links that exist in the cart
+        List<Object> reliesOn = new List<Object>();
+        for (vlocity_cmt__ProductRelationship__c r : [SELECT Name, vlocity_cmt__Product2Id__c, vlocity_cmt__Product2Id__r.Name, vlocity_cmt__RelatedProductId__c, vlocity_cmt__RelatedProductId__r.Name,
+                                                      vlocity_cmt__MaxQuantity__c, vlocity_cmt__DefaultQuantity__c
+                                                      FROM vlocity_cmt__ProductRelationship__c WHERE vlocity_cmt__RelationshipType__c = 'ReliesOn'
+                                                      AND (vlocity_cmt__Product2Id__c IN :structProducts OR vlocity_cmt__RelatedProductId__c IN :structProducts)]) {
+            reliesOn.add(new Map<String, Object>{ 'id' => r.Id, 'name' => r.Name, 'sourceProductId' => r.vlocity_cmt__Product2Id__c, 'sourceName' => r.vlocity_cmt__Product2Id__r.Name,
+                'targetProductId' => r.vlocity_cmt__RelatedProductId__c, 'targetName' => r.vlocity_cmt__RelatedProductId__r.Name, 'max' => r.vlocity_cmt__MaxQuantity__c });
+        }
+        List<Object> links = new List<Object>();
+        // the link stores the target as a line id or as the target line's asset reference id
+        Map<String, QuoteLineItem> byRef = new Map<String, QuoteLineItem>();
+        for (QuoteLineItem q : [SELECT Id, Product2.Name, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 500]) {
+            byRef.put(q.Id, q); if (q.vlocity_cmt__AssetReferenceId__c != null) byRef.put(q.vlocity_cmt__AssetReferenceId__c, q);
+        }
+        for (vlocity_cmt__QuoteLineItemRelationship__c x : [SELECT Id, vlocity_cmt__QuoteLineItemId__c, vlocity_cmt__QuoteLineItemId__r.Product2.Name, vlocity_cmt__RelatedQuoteLineItemId__c,
+                                                            vlocity_cmt__RelatedAssetReferenceId__c, vlocity_cmt__RelationshipType__c
+                                                            FROM vlocity_cmt__QuoteLineItemRelationship__c WHERE vlocity_cmt__QuoteId__c = :cartId]) {
+            String key = x.vlocity_cmt__RelatedQuoteLineItemId__c != null ? String.valueOf(x.vlocity_cmt__RelatedQuoteLineItemId__c) : x.vlocity_cmt__RelatedAssetReferenceId__c;
+            QuoteLineItem t = key == null ? null : byRef.get(key);
+            links.add(new Map<String, Object>{ 'id' => x.Id, 'sourceLineId' => x.vlocity_cmt__QuoteLineItemId__c, 'sourceName' => x.vlocity_cmt__QuoteLineItemId__r.Product2.Name,
+                'targetLineId' => t == null ? null : t.Id, 'targetName' => t == null ? null : t.Product2.Name, 'type' => x.vlocity_cmt__RelationshipType__c });
+        }
+        // attribute labels for the value summaries
+        Map<String, String> label = new Map<String, String>();
+        Set<String> codes = new Set<String>();
+        List<Object> items = new List<Object>();
+        for (QuoteLineItem l : lines) {
+            Map<String, Object> vals = new Map<String, Object>();
+            try { if (l.vlocity_cmt__AttributeSelectedValues__c != null) vals = (Map<String, Object>) System.JSON.deserializeUntyped(l.vlocity_cmt__AttributeSelectedValues__c); } catch (Exception e) { }
+            codes.addAll(vals.keySet());
+            items.add(new Map<String, Object>{ 'lineId' => l.Id, 'productId' => l.Product2Id, 'name' => l.Product2.Name, 'code' => l.Product2.ProductCode, 'quantity' => l.Quantity,
+                'ref' => l.vlocity_cmt__AssetReferenceId__c, 'parentRef' => l.vlocity_cmt__ParentItemId__c, 'lineNumber' => l.vlocity_cmt__LineNumber__c, 'action' => l.vlocity_cmt__Action__c,
+                'recurring' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'oneTime' => l.vlocity_cmt__OneTimeCalculatedPrice__c, 'values' => vals, 'message' => l.vlocity_cmt__CpqCardinalityMessage__c,
+                'recurringTrail' => logTrail(lineLogs.get(l.Id), 'REC_MNTH_STD_PRC', l.vlocity_cmt__RecurringManualDiscount__c, l.vlocity_cmt__RecurringCalculatedPrice__c, linePromoNames),
+                'oneTimeTrail' => logTrail(lineLogs.get(l.Id), 'OT_STD_PRC', l.vlocity_cmt__OneTimeManualDiscount__c, l.vlocity_cmt__OneTimeCalculatedPrice__c, linePromoNames) });
+        }
+        if (!codes.isEmpty()) for (vlocity_cmt__Attribute__c a : [SELECT Name, vlocity_cmt__Code__c FROM vlocity_cmt__Attribute__c WHERE vlocity_cmt__Code__c IN :codes]) label.put(a.vlocity_cmt__Code__c, a.Name);
+        return new Map<String, Object>{ 'rootLineId' => root.Id, 'rootProductId' => root.Product2Id, 'items' => items, 'structure' => structure, 'autoAdds' => autoAdds,
+            'excludes' => excludes, 'reliesOn' => reliesOn, 'links' => links, 'labels' => label };
+    }
+
+    /** Applied promotions on a cart (working cart or quote): record id per promotion, needed to remove a promotion from its line. */
+    public static Map<String, Object> getAppliedPromotions(String cartId) {
+        List<Object> rows = new List<Object>();
+        for (vlocity_cmt__QuoteAppliedPromotion__c a : [SELECT Id, vlocity_cmt__PromotionId__c, vlocity_cmt__PromotionId__r.Name, vlocity_cmt__QuoteLineItemId__c,
+                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__Code__c, vlocity_cmt__PromotionId__r.vlocity_cmt__Description__c,
+                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__PromotionId__r.vlocity_cmt__EffectiveEndDate__c,
+                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__Duration__c, vlocity_cmt__PromotionId__r.vlocity_cmt__DurationUnitOfMeasure__c,
+                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__CannotBeCombined__c
+                                                        FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :cartId]) {
+            vlocity_cmt__Promotion__c pr = a.vlocity_cmt__PromotionId__r;
+            rows.add(new Map<String, Object>{ 'id' => a.Id, 'promotionId' => a.vlocity_cmt__PromotionId__c, 'name' => pr == null ? null : pr.Name, 'lineId' => a.vlocity_cmt__QuoteLineItemId__c,
+                'code' => pr == null ? null : pr.vlocity_cmt__Code__c, 'description' => pr == null ? null : pr.vlocity_cmt__Description__c,
+                'startDate' => pr == null ? null : pr.vlocity_cmt__EffectiveStartDate__c, 'endDate' => pr == null ? null : pr.vlocity_cmt__EffectiveEndDate__c,
+                'duration' => pr == null ? null : pr.vlocity_cmt__Duration__c, 'durationUnit' => pr == null ? null : pr.vlocity_cmt__DurationUnitOfMeasure__c,
+                'cannotBeCombined' => pr == null ? false : pr.vlocity_cmt__CannotBeCombined__c });
+        }
+        return new Map<String, Object>{ 'promotions' => rows };
+    }
+
+    // ================= cart templates (ESM "Cart Templates" tab) =================
+    /** Calls the standard CPQ handler; isolated so tests can run without the managed implementation. */
+    @TestVisible private static Map<String, Object> mockHandler;
+    private static Map<String, Object> cpq(String method, Map<String, Object> input) {
+        if (Test.isRunningTest()) return mockHandler == null ? new Map<String, Object>() : mockHandler;
+        Map<String, Object> out = new Map<String, Object>();
+        new vlocity_cmt.CpqAppHandler().invokeMethod(method, input, out, new Map<String, Object>());
+        return out;
+    }
+
+    /**
+     * Approved cart templates the user can apply on this quote: same price list, built from a quote (order templates can't be applied
+     * to a quote). Description, tags and totals come from the standard template search; the contents (root products with quantity and
+     * chosen options, promotions, price adjustments) are read from the template's quote so View details can show them.
+     */
+    public static Map<String, Object> getTemplates(String quoteId) {
+        Quote q = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId];
+        Map<Id, Map<String, Object>> meta = new Map<Id, Map<String, Object>>();
+        try {
+            Map<String, Object> res = cpq('searchSalesConfigTemplate', new Map<String, Object>{ 'pageSize' => 200 });
+            Object r = res.get('result');
+            List<Object> recs = r instanceof Map<String, Object> ? (List<Object>) ((Map<String, Object>) r).get('records') : new List<Object>();
+            for (Object o : recs) { Map<String, Object> m = (Map<String, Object>) o; meta.put((Id) m.get('Id'), m); }
+        } catch (Exception e) { /* contents below still work without the search metadata */ }
+        List<vlocity_cmt__SalesConfigTemplate__c> tpls = [SELECT Id, Name, vlocity_cmt__Category__c, vlocity_cmt__TemplateQuoteId__c,
+                vlocity_cmt__TemplateQuoteId__r.vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__TemplateQuoteId__r.vlocity_cmt__EffectiveOneTimeTotal__c
+            FROM vlocity_cmt__SalesConfigTemplate__c
+            WHERE vlocity_cmt__Status__c = 'Approved' AND vlocity_cmt__TemplateQuoteId__c != null
+              AND vlocity_cmt__TemplateQuoteId__r.vlocity_cmt__PriceListId__c = :q.vlocity_cmt__PriceListId__c ORDER BY Name LIMIT 200];
+        Set<Id> tq = new Set<Id>();
+        for (vlocity_cmt__SalesConfigTemplate__c t : tpls) tq.add(t.vlocity_cmt__TemplateQuoteId__c);
+        Map<Id, List<Object>> contents = new Map<Id, List<Object>>();
+        Map<Id, Integer> adjusted = new Map<Id, Integer>();
+        Map<Id, List<Object>> allLines = new Map<Id, List<Object>>();
+        for (QuoteLineItem l : [SELECT QuoteId, Product2Id, Product2.Name, Product2.ProductCode, Product2.vlocity_cmt__JSONAttribute__c, Quantity,
+                                       vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__ParentItemId__c, vlocity_cmt__AttributeSelectedValues__c,
+                                       vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringCalculatedPrice__c,
+                                       vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__PricingLogData__c
+                                FROM QuoteLineItem WHERE QuoteId IN :tq ORDER BY vlocity_cmt__LineNumber__c]) {
+            Boolean adj = l.vlocity_cmt__PricingLogData__c != null && l.vlocity_cmt__PricingLogData__c.contains('"PricingAdjustmentId"');
+            if (adj) adjusted.put(l.QuoteId, (adjusted.containsKey(l.QuoteId) ? adjusted.get(l.QuoteId) : 0) + 1);
+            Boolean isRoot = l.vlocity_cmt__ParentItemId__c == null;
+            List<Object> opts = presetOptions(l.vlocity_cmt__AttributeSelectedValues__c, l.Product2.vlocity_cmt__JSONAttribute__c);
+            Map<String, Object> row = new Map<String, Object>{ 'productId' => l.Product2Id, 'name' => l.Product2.Name, 'code' => l.Product2.ProductCode,
+                'quantity' => l.Quantity, 'ref' => l.vlocity_cmt__AssetReferenceId__c, 'parentRef' => l.vlocity_cmt__ParentItemId__c,
+                'recurring' => isRoot ? l.vlocity_cmt__EffectiveRecurringTotal__c : l.vlocity_cmt__RecurringCalculatedPrice__c,
+                'oneTime' => isRoot ? l.vlocity_cmt__EffectiveOneTimeTotal__c : l.vlocity_cmt__OneTimeCalculatedPrice__c,
+                'options' => opts, 'adjusted' => adj };
+            if (!allLines.containsKey(l.QuoteId)) allLines.put(l.QuoteId, new List<Object>());
+            allLines.get(l.QuoteId).add(row);
+            if (!isRoot) continue;
+            if (!contents.containsKey(l.QuoteId)) contents.put(l.QuoteId, new List<Object>());
+            contents.get(l.QuoteId).add(row);
+        }
+        Map<Id, List<String>> promos = new Map<Id, List<String>>();
+        for (vlocity_cmt__QuoteAppliedPromotion__c a : [SELECT vlocity_cmt__QuoteId__c, vlocity_cmt__PromotionId__r.Name FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c IN :tq]) {
+            if (!promos.containsKey(a.vlocity_cmt__QuoteId__c)) promos.put(a.vlocity_cmt__QuoteId__c, new List<String>());
+            promos.get(a.vlocity_cmt__QuoteId__c).add(a.vlocity_cmt__PromotionId__r.Name);
+        }
+        List<Object> rows = new List<Object>();
+        for (vlocity_cmt__SalesConfigTemplate__c t : tpls) {
+            Map<String, Object> m = meta.containsKey(t.Id) ? meta.get(t.Id) : new Map<String, Object>();
+            Id qid = t.vlocity_cmt__TemplateQuoteId__c;
+            rows.add(new Map<String, Object>{ 'id' => t.Id, 'name' => t.Name, 'category' => t.vlocity_cmt__Category__c,
+                'description' => m.get('vlocity_cmt__Description__c'), 'tags' => m.containsKey('Tags') ? m.get('Tags') : new List<Object>(),
+                'recurring' => t.vlocity_cmt__TemplateQuoteId__r.vlocity_cmt__EffectiveRecurringTotal__c, 'oneTime' => t.vlocity_cmt__TemplateQuoteId__r.vlocity_cmt__EffectiveOneTimeTotal__c,
+                'products' => contents.containsKey(qid) ? contents.get(qid) : new List<Object>(),
+                'lines' => allLines.containsKey(qid) ? allLines.get(qid) : new List<Object>(),
+                'promotions' => promos.containsKey(qid) ? promos.get(qid) : new List<String>(),
+                'adjustedLines' => adjusted.containsKey(qid) ? adjusted.get(qid) : 0 });
+        }
+        return new Map<String, Object>{ 'templates' => rows };
+    }
+
+    /**
+     * The attribute values saved on a template line: label, value, and whether the template changed it from the catalog default
+     * (pre-configured), so View details can show what the template sets for the user.
+     */
+    private static List<Object> presetOptions(String selected, String productJson) {
+        List<Object> out = new List<Object>();
+        if (String.isBlank(selected)) return out;
+        Map<String, String> names = new Map<String, String>(), defaults = new Map<String, String>();
+        try {
+            for (Object cat : ((Map<String, Object>) JSON.deserializeUntyped(productJson)).values())
+                for (Object a : (List<Object>) cat) {
+                    Map<String, Object> attr = (Map<String, Object>) a;
+                    String code = (String) attr.get('attributeuniquecode__c');
+                    names.put(code, (String) attr.get('attributedisplayname__c'));
+                    defaults.put(code, attr.get('value__c') == null ? null : String.valueOf(attr.get('value__c')));
+                }
+        } catch (Exception e) { /* fall back to codes */ }
+        Map<String, Object> vals = (Map<String, Object>) JSON.deserializeUntyped(selected);
+        List<String> keys = new List<String>(vals.keySet());
+        keys.sort();
+        for (String k : keys) {
+            if (vals.get(k) == null || String.valueOf(vals.get(k)) == '') continue;
+            String v = String.valueOf(vals.get(k));
+            out.add(new Map<String, Object>{ 'label' => names.containsKey(k) && names.get(k) != null ? names.get(k) : k, 'value' => v,
+                'preset' => defaults.containsKey(k) && defaults.get(k) != v, 'defaultValue' => defaults.get(k) });
+        }
+        return out;
+    }
+
+    /** Apply Template: clones the template's products, promotions and adjustments into the working cart (standard service). Pricing follows. */
+    public static Map<String, Object> applyTemplate(Map<String, Object> b) {
+        String cartId = (String) b.get('cartId');
+        Set<Id> before = new Map<Id, QuoteLineItem>([SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId]).keySet();
+        Map<String, Object> res = cpq('applySalesConfigTemplate', new Map<String, Object>{ 'cartId' => cartId, 'templateId' => b.get('templateId'), 'price' => false, 'validate' => true });
+        Boolean ok = res.get('success') == true;
+        List<String> messages = new List<String>();
+        Object r = res.get('result');
+        if (r instanceof Map<String, Object>) for (Object m : (List<Object>) ((Map<String, Object>) r).get('messages')) messages.add(String.valueOf(((Map<String, Object>) m).get('message')));
+        List<Id> added = new List<Id>();
+        for (QuoteLineItem l : [SELECT Id, vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND Id NOT IN :before])
+            if (l.vlocity_cmt__RootItemId__c == null || l.vlocity_cmt__RootItemId__c == l.vlocity_cmt__AssetReferenceId__c) added.add(l.Id);
+        return new Map<String, Object>{ 'success' => ok, 'messages' => messages, 'addedRootLineIds' => added };
+    }
+
+
+    // ================= product eligibility per quote member (ESM context rules / ProductEligibilityMatrix) =================
+    /** Context names used in ESM eligibility expressions (b2bEligibilityContextValue) mapped to Quote Member fields. */
+    @TestVisible private static final Map<String, String> CONTEXT_FIELDS = new Map<String, String>{
+        'city' => 'vlocity_cmt__City__c', 'state' => 'vlocity_cmt__State__c', 'country' => 'vlocity_cmt__Country__c',
+        'postalcode' => 'vlocity_cmt__PostalCode__c', 'broadbandconnectiontype' => 'vlocity_cmt__BroadbandConnectionType__c',
+        'connectiontype' => 'vlocity_cmt__BroadbandConnectionType__c', 'addressstatus' => 'vlocity_cmt__AddressStatus__c' };
+
+    /** One eligibility condition from the matrix: the member must have one of the values in a field. */
+    @TestVisible private class Cond { public String productCode; public String token; public String field; public List<String> values; public String message; }
+
+    /** Reads the enabled version of ESM's product eligibility matrix (CPQ setting B2BCmexEligibilityMatrixName) into conditions. */
+    @TestVisible private static List<Cond> eligibilityConditions() {
+        String matrixName = 'ProductEligibilityMatrix';
+        for (vlocity_cmt__CpqConfigurationSetup__c c : [SELECT vlocity_cmt__SetupValue__c FROM vlocity_cmt__CpqConfigurationSetup__c WHERE Name = 'B2BCmexEligibilityMatrixName' LIMIT 1])
+            if (String.isNotBlank(c.vlocity_cmt__SetupValue__c)) matrixName = c.vlocity_cmt__SetupValue__c;
+        List<Cond> out = new List<Cond>();
+        List<vlocity_cmt__CalculationMatrixVersion__c> versions = [SELECT Id FROM vlocity_cmt__CalculationMatrixVersion__c
+            WHERE vlocity_cmt__CalculationMatrixId__r.Name = :matrixName AND vlocity_cmt__IsEnabled__c = true ORDER BY vlocity_cmt__VersionNumber__c DESC LIMIT 1];
+        if (versions.isEmpty()) return out;
+        Pattern fn = Pattern.compile('(?i)containsAny\'?\\s*,\\s*([A-Za-z_]+)\\s*,\\s*\'([^\']*)\'');
+        for (vlocity_cmt__CalculationMatrixRow__c r : [SELECT vlocity_cmt__InputData__c, vlocity_cmt__OutputData__c FROM vlocity_cmt__CalculationMatrixRow__c
+                                                       WHERE vlocity_cmt__CalculationMatrixVersionId__c = :versions[0].Id AND Name != 'Header']) {
+            if (r.vlocity_cmt__OutputData__c == null || r.vlocity_cmt__InputData__c == null) continue;
+            Map<String, Object> inp = (Map<String, Object>) JSON.deserializeUntyped(r.vlocity_cmt__InputData__c);
+            Map<String, Object> outp = (Map<String, Object>) JSON.deserializeUntyped(r.vlocity_cmt__OutputData__c);
+            String expr = (String) outp.get('Expression');
+            if (expr == null) continue;
+            Matcher m = fn.matcher(expr);
+            if (!m.find()) continue;
+            Cond c = new Cond();
+            c.productCode = (String) inp.get('ProductCode');
+            c.token = m.group(1);
+            c.field = CONTEXT_FIELDS.get(c.token.toLowerCase());
+            c.values = new List<String>();
+            for (String v : m.group(2).split(',')) if (String.isNotBlank(v)) c.values.add(v.trim());
+            c.message = (String) outp.get('ErrorMessage');
+            if (c.field != null && c.productCode != null) out.add(c);
+        }
+        return out;
+    }
+
+    /**
+     * For the selected locations (and an optional configuration target), how many locations each product is NOT eligible for and why,
+     * using ESM's eligibility rules. Counts come from grouped queries, so this works for thousands of locations.
+     */
+    public static Map<String, Object> getEligibility(String quoteId, String groupCsv, String memberCsv, String targetGroupCsv, String connectionType, String city) {
+        List<Id> groupIds = idList(groupCsv); List<Id> memberIds = idList(memberCsv); List<Id> targetGroupIds = idList(targetGroupCsv);
+        String w = scopeWhere(groupIds, memberIds);
+        if (!targetGroupIds.isEmpty()) w += ' AND vlocity_cmt__QuoteGroupId__c IN :targetGroupIds';
+        if (String.isNotBlank(connectionType)) w += ' AND vlocity_cmt__BroadbandConnectionType__c = :connectionType';
+        if (String.isNotBlank(city)) w += ' AND vlocity_cmt__City__c = :city';
+        Integer total = Database.countQuery('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + w);
+        List<Cond> conds = eligibilityConditions();
+        Map<String, Map<String, Integer>> byField = new Map<String, Map<String, Integer>>();
+        for (Cond c : conds) {
+            if (byField.containsKey(c.field)) continue;
+            Map<String, Integer> counts = new Map<String, Integer>();
+            for (AggregateResult ar : Database.query('SELECT ' + c.field + ' v, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' GROUP BY ' + c.field))
+                counts.put(ar.get('v') == null ? '' : String.valueOf(ar.get('v')), (Integer) ar.get('n'));
+            byField.put(c.field, counts);
+        }
+        Map<String, Object> products = new Map<String, Object>();
+        for (Cond c : conds) {
+            Map<String, Integer> counts = byField.get(c.field);
+            Set<String> ok = new Set<String>();
+            for (String v : c.values) ok.add(v.toLowerCase());
+            Integer blocked = 0; Map<String, Integer> blockedBy = new Map<String, Integer>();
+            for (String v : counts.keySet()) if (!ok.contains(v.toLowerCase())) { blocked += counts.get(v); blockedBy.put(v == '' ? 'Not set' : v, counts.get(v)); }
+            Map<String, Object> entry = products.containsKey(c.productCode) ? (Map<String, Object>) products.get(c.productCode)
+                : new Map<String, Object>{ 'ineligible' => 0, 'reasons' => new List<Object>() };
+            if (blocked > 0) {
+                entry.put('ineligible', Math.max((Integer) entry.get('ineligible'), blocked));
+                ((List<Object>) entry.get('reasons')).add(new Map<String, Object>{ 'message' => c.message, 'count' => blocked, 'field' => c.field,
+                    'required' => c.values, 'found' => blockedBy });
+            }
+            products.put(c.productCode, entry);
+        }
+        return new Map<String, Object>{ 'total' => total, 'products' => products, 'rules' => conds.size() };
+    }
+
+    // ---------- POST ----------
+    @HttpPost
+    global static void doPost() {
+        RestContext.response.addHeader('Content-Type', 'application/json');
+        Map<String, Object> out = new Map<String, Object>();
+        try {
+            String a = action();
+            Map<String, Object> b = body();
+            if (a == 'save')            out = saveToQuote(b);
+            else if (a == 'finishedit') out = finishEdit(b);
+            else if (a == 'applytemplate') out = applyTemplate(b);
+            else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
+        } catch (Exception e) {
+            out = new Map<String, Object>{ 'error' => e.getMessage(), 'line' => e.getLineNumber(), 'type' => e.getTypeName() };
+            RestContext.response.statusCode = 500;
+        }
+        RestContext.response.responseBody = Blob.valueOf(JSON.serialize(out));
+    }
+
+    // ================= recent enterprise quotes (quote picker) =================
+    global static Map<String, Object> getQuotes() {
+        Set<Id> ids = new Set<Id>();
+        List<Quote> qs = [
+            SELECT Id, Name, Status, Account.Name, CreatedDate
+            FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote'
+            ORDER BY LastModifiedDate DESC LIMIT 25
+        ];
+        for (Quote q : qs) ids.add(q.Id);
+        Map<Id, Integer> counts = new Map<Id, Integer>();
+        for (AggregateResult ar : [
+            SELECT vlocity_cmt__QuoteId__c qid, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c
+            WHERE vlocity_cmt__QuoteId__c IN :ids GROUP BY vlocity_cmt__QuoteId__c
+        ]) counts.put((Id) ar.get('qid'), (Integer) ar.get('c'));
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        for (Quote q : qs) {
+            out.add(new Map<String, Object>{
+                'id' => q.Id, 'name' => q.Name, 'status' => q.Status,
+                'accountName' => q.Account == null ? null : q.Account.Name,
+                'members' => counts.containsKey(q.Id) ? counts.get(q.Id) : 0
+            });
+        }
+        return new Map<String, Object>{ 'quotes' => out };
+    }
+
+    // ================= context: quote, locations, what the quote already applied =================
+    // ---- scope helpers: the selection ESM passes in (quote groups and/or members); empty = whole quote ----
+    private static List<Id> idList(String csv) {
+        List<Id> out = new List<Id>();
+        if (String.isBlank(csv)) return out;
+        for (String part : csv.split(',')) { if (String.isNotBlank(part)) out.add((Id) part.trim()); }
+        return out;
+    }
+    private static String scopeWhere(List<Id> groupIds, List<Id> memberIds) {
+        String w = 'vlocity_cmt__QuoteId__c = :quoteId';
+        if (!groupIds.isEmpty() && !memberIds.isEmpty()) w += ' AND (vlocity_cmt__QuoteGroupId__c IN :groupIds OR Id IN :memberIds)';
+        else if (!groupIds.isEmpty()) w += ' AND vlocity_cmt__QuoteGroupId__c IN :groupIds';
+        else if (!memberIds.isEmpty()) w += ' AND Id IN :memberIds';
+        return w;
+    }
+    private static List<Map<String, Object>> buckets(String quoteId, List<Id> groupIds, List<Id> memberIds, String field, Integer lim) {
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        String soql = 'SELECT ' + field + ' k, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE ' + scopeWhere(groupIds, memberIds) +
+                      ' GROUP BY ' + field + ' ORDER BY COUNT(Id) DESC LIMIT ' + lim;
+        for (AggregateResult ar : Database.query(soql)) {
+            out.add(new Map<String, Object>{ 'key' => ar.get('k') == null ? 'Not set' : String.valueOf(ar.get('k')), 'count' => ar.get('c') });
+        }
+        return out;
+    }
+
+    global static Map<String, Object> getContext(String quoteId, String groupCsv, String memberCsv) {
+        Quote q = [
+            SELECT Id, Name, Status, AccountId, Account.Name, OpportunityId, ExpirationDate,
+                   vlocity_cmt__PriceListId__c, vlocity_cmt__PriceListId__r.Name,
+                   vlocity_cmt__OneTimeTotal__c, vlocity_cmt__RecurringTotal__c
+            FROM Quote WHERE Id = :quoteId LIMIT 1
+        ];
+        List<Id> groupIds = idList(groupCsv);
+        List<Id> memberIds = idList(memberCsv);
+        Integer total = Database.countQuery('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + scopeWhere(groupIds, memberIds));
+        Integer quoteTotal = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId];
+        // group names for the buckets
+        Map<Id, String> groupNames = new Map<Id, String>();
+        for (vlocity_cmt__QuoteGroup__c g : [SELECT Id, Name FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 500]) groupNames.put(g.Id, g.Name);
+        List<Map<String, Object>> byGroup = buckets(quoteId, groupIds, memberIds, 'vlocity_cmt__QuoteGroupId__c', 50);
+        for (Map<String, Object> b : byGroup) {
+            String k = (String) b.get('key');
+            if (k != 'Not set' && groupNames.containsKey((Id) k)) { b.put('id', k); b.put('key', groupNames.get((Id) k)); }
+            else if (k == 'Not set') b.put('key', 'Not in a group');
+        }
+        Map<String, Object> scope = new Map<String, Object>{
+            'total' => total, 'quoteTotal' => quoteTotal,
+            'groupIds' => groupIds, 'memberIds' => memberIds,
+            'byGroup' => byGroup,
+            'byConnectionType' => buckets(quoteId, groupIds, memberIds, 'vlocity_cmt__BroadbandConnectionType__c', 20),
+            'byCity' => buckets(quoteId, groupIds, memberIds, 'vlocity_cmt__City__c', 10),
+            'byAddressStatus' => buckets(quoteId, groupIds, memberIds, 'vlocity_cmt__AddressValidationResult__c', 10)
+        };
+        List<Map<String, Object>> members = new List<Map<String, Object>>(); // kept for compatibility; use /members for paging
+        // promotions already applied on the quote
+        List<Map<String, Object>> promos = new List<Map<String, Object>>();
+        try {
+            for (SObject r : Database.query(
+                'SELECT Id, Name, vlocity_cmt__PromotionId__r.Name, vlocity_cmt__Status__c ' +
+                'FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 100')) {
+                promos.add(new Map<String, Object>{
+                    'id' => r.Id, 'name' => r.getSObject('vlocity_cmt__PromotionId__r') == null ? null : (String) r.getSObject('vlocity_cmt__PromotionId__r').get('Name'),
+                    'status' => (String) r.get('vlocity_cmt__Status__c')
+                });
+            }
+        } catch (Exception e) { /* object not present in this org version */ }
+
+        return new Map<String, Object>{
+            'quote' => new Map<String, Object>{
+                'id' => q.Id, 'name' => q.Name, 'status' => q.Status,
+                'accountId' => q.AccountId, 'accountName' => q.Account.Name,
+                'priceListId' => q.vlocity_cmt__PriceListId__c, 'priceList' => q.vlocity_cmt__PriceListId__r.Name,
+                'oneTimeTotal' => rootTotal(quoteId, 'vlocity_cmt__OneTimeCalculatedPrice__c'), 'recurringTotal' => rootTotal(quoteId, 'vlocity_cmt__RecurringCalculatedPrice__c')
+            },
+            'members' => members,
+            'scope' => scope,
+            'appliedPromotions' => promos,
+            'quoteAdjustments' => quoteAdjustments(quoteId)
+        };
+    }
+
+    // ================= price waterfall support =================
+    private static Decimal num(Object o) { return o == null ? null : Decimal.valueOf(String.valueOf(o)); }
+    private static String charge(String code) { return code != null && code.startsWith('OT') ? 'oneTime' : 'recurring'; }
+    private static String method(String code) { return code != null && code.endsWith('_PCT') ? 'percent' : 'amount'; }
+
+    /** Promotions and discounts on the Enterprise Quote, as rules the UI can use to ESTIMATE new working-cart lines. */
+    private static List<Map<String, Object>> quoteAdjustments(String quoteId) {
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        try {
+            for (SObject d : Database.query(
+                'SELECT Id, Name, vlocity_cmt__DiscountType__c, vlocity_cmt__AppliesToAllItems__c, vlocity_cmt__Status__c, vlocity_cmt__Description__c, vlocity_cmt__ApprovalStatus__c, ' +
+                'vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__EffectiveEndDate__c, vlocity_cmt__Duration__c, vlocity_cmt__DurationUnitOfMeasure__c, CreatedBy.Name, CreatedDate, ' +
+                '(SELECT vlocity_cmt__AdjustmentValue__c, vlocity_cmt__Amount__c, vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c FROM vlocity_cmt__QuoteDiscountPricing__r), ' +
+                '(SELECT vlocity_cmt__ProductId__c, vlocity_cmt__ProductId__r.Name FROM vlocity_cmt__QuoteDiscountItems__r) ' +
+                'FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 50')) {
+                List<String> prods = new List<String>(); List<String> prodNames = new List<String>();
+                List<SObject> items = d.getSObjects('vlocity_cmt__QuoteDiscountItems__r');
+                if (items != null) for (SObject i : items) if (i.get('vlocity_cmt__ProductId__c') != null) {
+                    prods.add((String) i.get('vlocity_cmt__ProductId__c'));
+                    SObject pr0 = i.getSObject('vlocity_cmt__ProductId__r'); if (pr0 != null) prodNames.add((String) pr0.get('Name'));
+                }
+                SObject creator = d.getSObject('CreatedBy');
+                List<SObject> prices = d.getSObjects('vlocity_cmt__QuoteDiscountPricing__r');
+                if (prices == null) continue;
+                for (SObject pr : prices) {
+                    SObject pv = pr.getSObject('vlocity_cmt__PricingVariableId__r');
+                    String code = pv == null ? null : (String) pv.get('vlocity_cmt__Code__c');
+                    Decimal v = num(pr.get('vlocity_cmt__AdjustmentValue__c'));
+                    if (v == null) v = num(pr.get('vlocity_cmt__Amount__c'));
+                    if (v == null) continue;
+                    out.add(new Map<String, Object>{
+                        'id' => d.Id, 'name' => (String) d.get('Name'), 'kind' => 'discount', 'charge' => charge(code), 'method' => method(code),
+                        'value' => v, 'appliesToAll' => d.get('vlocity_cmt__AppliesToAllItems__c') == true, 'productIds' => prods, 'applied' => true,
+                        'status' => (String) d.get('vlocity_cmt__Status__c'), 'scope' => (String) d.get('vlocity_cmt__DiscountType__c'),
+                        'description' => (String) d.get('vlocity_cmt__Description__c'), 'approvalStatus' => (String) d.get('vlocity_cmt__ApprovalStatus__c'),
+                        'startDate' => d.get('vlocity_cmt__EffectiveStartDate__c'), 'endDate' => d.get('vlocity_cmt__EffectiveEndDate__c'),
+                        'duration' => d.get('vlocity_cmt__Duration__c'), 'durationUnit' => (String) d.get('vlocity_cmt__DurationUnitOfMeasure__c'),
+                        'productNames' => prodNames, 'createdBy' => creator == null ? null : (String) creator.get('Name'), 'createdDate' => d.get('CreatedDate')
+                    });
+                }
+            }
+        } catch (Exception e) { /* discounts not available in this org */ }
+        try {
+            Set<Id> applied = new Set<Id>();
+            for (SObject ap : Database.query('SELECT vlocity_cmt__PromotionId__c FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__PromotionId__c != null LIMIT 200'))
+                applied.add((Id) ap.get('vlocity_cmt__PromotionId__c'));
+            // promotions available on the quote's price list (eligible), so new lines can be estimated before they are applied
+            Id plId = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId].vlocity_cmt__PriceListId__c;
+            Set<Id> promoIds = new Set<Id>(applied);
+            for (SObject e : Database.query('SELECT vlocity_cmt__PromotionId__c FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__PriceListId__c = :plId AND vlocity_cmt__PromotionId__c != null AND vlocity_cmt__ProductId__c != null AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__r.vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__r.RecordType.DeveloperName = \'Promotion\' LIMIT 500'))
+                promoIds.add((Id) e.get('vlocity_cmt__PromotionId__c'));
+            if (!promoIds.isEmpty()) {
+                for (SObject e : Database.query(
+                    'SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PromotionId__c, vlocity_cmt__PromotionId__r.Name, ' +
+                    'vlocity_cmt__PricingElementId__r.vlocity_cmt__AdjustmentValue__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c, ' +
+                    'vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c ' +
+                    'FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__PromotionId__c IN :promoIds AND vlocity_cmt__ProductId__c != null AND vlocity_cmt__IsActive__c = true LIMIT 500')) {
+                    SObject pe = e.getSObject('vlocity_cmt__PricingElementId__r');
+                    if (pe == null) continue;
+                    SObject pv = pe.getSObject('vlocity_cmt__PricingVariableId__r');
+                    String code = pv == null ? null : (String) pv.get('vlocity_cmt__Code__c');
+                    Decimal v = num(pe.get('vlocity_cmt__AdjustmentValue__c'));
+                    if (v == null) v = num(pe.get('vlocity_cmt__Amount__c'));
+                    if (v == null) continue;
+                    SObject pm = e.getSObject('vlocity_cmt__PromotionId__r');
+                    out.add(new Map<String, Object>{
+                        'id' => e.get('vlocity_cmt__PromotionId__c'), 'name' => pm == null ? 'Promotion' : (String) pm.get('Name'), 'kind' => 'promotion',
+                        'charge' => charge(code), 'method' => method(code), 'value' => v, 'appliesToAll' => false,
+                        'applied' => applied.contains((Id) e.get('vlocity_cmt__PromotionId__c')),
+                        'productIds' => new List<String>{ (String) e.get('vlocity_cmt__ProductId__c') }
+                    });
+                }
+            }
+        } catch (Exception e) { /* promotions not available */ }
+        return out;
+    }
+
+    /**
+     * Products already on the Enterprise Quote for the locations in scope, with the ACTUAL step-by-step price waterfall
+     * read from each line's pricing log (list -> promotion -> discount -> manual adjustment -> net).
+     * Lines are grouped by product and net price so a product on 1,000 locations returns a handful of variants, not 1,000 rows.
+     */
+    global static Map<String, Object> getQuoteLines(String quoteId, String groupCsv, String memberCsv) {
+        List<Id> groupIds = idList(groupCsv);
+        List<Id> memberIds = idList(memberCsv);
+        // scope = lines on the selected locations, plus group-level lines on the selected quote groups
+        List<Id> scopeMemberIds = new List<Id>();
+        if (!groupIds.isEmpty() || !memberIds.isEmpty())
+            for (SObject m : Database.query('SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE ' + scopeWhere(groupIds, memberIds) + ' LIMIT 5000')) scopeMemberIds.add(m.Id);
+        String mw = (groupIds.isEmpty() && memberIds.isEmpty()) ? '' :
+            ' AND (vlocity_cmt__QuoteMemberId__c IN :scopeMemberIds' + (groupIds.isEmpty() ? '' : ' OR vlocity_cmt__QuoteGroupId__c IN :groupIds') + ')';
+        String priced = ' AND (vlocity_cmt__RecurringCalculatedPrice__c != 0 OR vlocity_cmt__OneTimeCalculatedPrice__c != 0)';
+        Boolean isCart = [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :quoteId].RecordType.DeveloperName == 'WorkingCart';
+        // count lines per product, then bucket each product's lines by net price (price fields are not groupable in SOQL)
+        List<AggregateResult> prodAgg = Database.query(
+            'SELECT Product2Id pid, Product2.Name pname, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId' + priced + mw +
+            ' GROUP BY Product2Id, Product2.Name ORDER BY ' + (isCart ? 'MIN(vlocity_cmt__LineNumber__c) ASC' : 'COUNT(Id) DESC') + ' LIMIT 25'); // working cart: in the order added (line number), as in ESM
+        List<Map<String, Object>> groups = new List<Map<String, Object>>();
+        for (AggregateResult pa : prodAgg) {
+            Id pid = (Id) pa.get('pid');
+            Map<String, Map<String, Object>> buckets = new Map<String, Map<String, Object>>();
+            // a line on a quote group stands for every location in the group; a member line for one location
+            for (QuoteLineItem l : Database.query('SELECT Id, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :pid AND vlocity_cmt__ParentItemId__c = null' + priced + mw + ' LIMIT 5000')) {
+                String grp = l.vlocity_cmt__QuoteGroupId__c == null ? '' : String.valueOf(l.vlocity_cmt__QuoteGroupId__c);
+                // in a working cart every root line is its own line (clones, separate configurations); on the quote, identical lines are summarised
+                String k = isCart ? String.valueOf(l.Id) : String.valueOf(l.vlocity_cmt__RecurringCalculatedPrice__c) + '|' + String.valueOf(l.vlocity_cmt__OneTimeCalculatedPrice__c) + '|' + grp;
+                Integer n = l.vlocity_cmt__QuoteGroupId__c != null && l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c != null ? Integer.valueOf(l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c) : 1;
+                if (!buckets.containsKey(k)) buckets.put(k, new Map<String, Object>{ 'pid' => pid, 'pname' => pa.get('pname'), 'r' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'o' => l.vlocity_cmt__OneTimeCalculatedPrice__c, 'c' => 0, 'rep' => l.Id,
+                    'member' => l.vlocity_cmt__QuoteGroupId__c != null ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
+                    'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => new List<Object>(),
+                    'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null });
+                Map<String, Object> bk = buckets.get(k); bk.put('c', (Integer) bk.get('c') + n);
+                if (l.vlocity_cmt__QuoteGroupId__c == null && l.vlocity_cmt__QuoteMemberId__c != null && ((List<Object>) bk.get('memberIds')).size() < 2000) ((List<Object>) bk.get('memberIds')).add(l.vlocity_cmt__QuoteMemberId__c);
+            }
+            Integer n = 0;
+            for (Map<String, Object> bk : buckets.values()) { if (n++ < 6) groups.add(bk); }
+        }
+        Set<Id> repIds = new Set<Id>();
+        for (Map<String, Object> g : groups) repIds.add((Id) g.get('rep'));
+        List<QuoteLineItem> reps = [SELECT Id, Product2Id, Quantity, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c,
+                                    vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RootItemId__c,
+                                    vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c
+                                    FROM QuoteLineItem WHERE Id IN :repIds];
+        // components under each representative root line: only lines with components use the bundle (effective) totals
+        Set<String> rootRefs = new Set<String>();
+        for (QuoteLineItem l : reps) if (l.vlocity_cmt__RootItemId__c != null) rootRefs.add(l.vlocity_cmt__RootItemId__c);
+        Map<String, Integer> componentCount = new Map<String, Integer>();
+        for (AggregateResult ar : [SELECT vlocity_cmt__RootItemId__c r, COUNT(Id) c FROM QuoteLineItem
+                                   WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c IN :rootRefs AND vlocity_cmt__ParentItemId__c != null
+                                   GROUP BY vlocity_cmt__RootItemId__c])
+            componentCount.put((String) ar.get('r'), (Integer) ar.get('c'));
+        Map<Id, Map<String, Object>> logs = new Map<Id, Map<String, Object>>();
+        Set<String> promoIds = new Set<String>();
+        for (QuoteLineItem l : reps) {
+            Map<String, Object> ld = new Map<String, Object>();
+            try {
+                Map<String, Object> pl = (Map<String, Object>) System.JSON.deserializeUntyped(l.vlocity_cmt__PricingLogData__c);
+                if (pl.get('LogData') != null) ld = (Map<String, Object>) pl.get('LogData');
+            } catch (Exception e) { }
+            logs.put(l.Id, ld);
+            for (String code : new List<String>{ 'REC_MNTH_STD_PRC', 'OT_STD_PRC' }) {
+                List<Object> es = (List<Object>) ld.get(code);
+                if (es != null) for (Object e : es) { Object pr = ((Map<String, Object>) e).get('PromotionId'); if (pr != null) promoIds.add(String.valueOf(pr)); }
+            }
+        }
+        Map<String, String> promoNames = new Map<String, String>();
+        if (!promoIds.isEmpty()) {
+            try { for (SObject pm : Database.query('SELECT Id, Name FROM vlocity_cmt__Promotion__c WHERE Id IN :promoIds')) promoNames.put(String.valueOf(pm.Id).left(15), (String) pm.get('Name')); }
+            catch (Exception e) { }
+        }
+        Map<Id, Map<String, Object>> byProduct = new Map<Id, Map<String, Object>>();
+        List<Id> order = new List<Id>();
+        Integer i = 0;
+        for (Map<String, Object> g : groups) {
+            Id pid = (Id) g.get('pid');
+            if (!byProduct.containsKey(pid)) {
+                byProduct.put(pid, new Map<String, Object>{ 'productId' => pid, 'name' => (String) g.get('pname'), 'lines' => 0, 'variants' => new List<Object>() });
+                order.add(pid);
+            }
+            Map<String, Object> prod = byProduct.get(pid);
+            Integer c = (Integer) g.get('c');
+            prod.put('lines', (Integer) prod.get('lines') + c);
+            Object memberLabel = g.get('member'); Object siteLabel = g.get('site');
+            QuoteLineItem rep = null;
+            for (QuoteLineItem l : reps) if (l.Id == (Id) g.get('rep')) { rep = l; break; }
+            Map<String, Object> ld = rep == null ? new Map<String, Object>() : logs.get(rep.Id);
+            ((List<Object>) prod.get('variants')).add(new Map<String, Object>{
+                'count' => c, 'lineId' => rep == null ? null : rep.Id, 'member' => memberLabel, 'site' => siteLabel,
+                'quantity' => rep == null ? 1 : rep.Quantity, 'groupId' => g.get('groupId'), 'memberIds' => g.get('memberIds'),
+                'components' => rep == null || !componentCount.containsKey(rep.vlocity_cmt__RootItemId__c) ? 0 : componentCount.get(rep.vlocity_cmt__RootItemId__c),
+                'recurringNet' => g.get('r'), 'oneTimeNet' => g.get('o'),
+                // bundle totals (the offer with all its components and add-ons), from the root line's effective totals
+                'bundleRecurring' => rep == null ? null : rep.vlocity_cmt__EffectiveRecurringTotal__c, 'bundleOneTime' => rep == null ? null : rep.vlocity_cmt__EffectiveOneTimeTotal__c,
+                'recurringTrail' => logTrail(ld, 'REC_MNTH_STD_PRC', rep == null ? null : rep.vlocity_cmt__RecurringManualDiscount__c, (Decimal) g.get('r'), promoNames),
+                'oneTimeTrail' => logTrail(ld, 'OT_STD_PRC', rep == null ? null : rep.vlocity_cmt__OneTimeManualDiscount__c, (Decimal) g.get('o'), promoNames)
+            });
+        }
+        List<Object> products = new List<Object>();
+        for (Id pid : order) products.add(byProduct.get(pid));
+        return new Map<String, Object>{ 'products' => products };
+    }
+
+    /** Summary tab, as in ESM: one row per root line (a location or a quote group), never merged; paged and in line order. */
+    global static Map<String, Object> getSummaryLines(String quoteId, String pageS, String sizeS, String search) {
+        Integer page = String.isBlank(pageS) ? 1 : Integer.valueOf(pageS);
+        Integer size = String.isBlank(sizeS) ? 10 : Math.min(200, Integer.valueOf(sizeS));
+        Integer offsetRows = (page - 1) * size;
+        String filterSoql = ' WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null';
+        String likeText = String.isBlank(search) ? null : '%' + String.escapeSingleQuotes(search.trim()) + '%';
+        if (likeText != null) filterSoql += ' AND (Product2.Name LIKE :likeText OR vlocity_cmt__QuoteMemberId__r.Name LIKE :likeText OR vlocity_cmt__QuoteGroupId__r.Name LIKE :likeText)';
+        Integer total = Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql);
+        List<QuoteLineItem> ls = Database.query('SELECT Id, Product2Id, Product2.Name, Quantity, vlocity_cmt__Action__c, vlocity_cmt__LineNumber__c, vlocity_cmt__RootItemId__c, ' +
+            'vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, ' +
+            'vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c, ' +
+            'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name ' +
+            'FROM QuoteLineItem' + filterSoql + ' ORDER BY vlocity_cmt__LineNumber__c, CreatedDate LIMIT :size OFFSET :offsetRows');
+        Set<String> rootRefs = new Set<String>();
+        for (QuoteLineItem l : ls) if (l.vlocity_cmt__RootItemId__c != null) rootRefs.add(l.vlocity_cmt__RootItemId__c);
+        Map<String, Integer> componentCount = new Map<String, Integer>();
+        for (AggregateResult ar : [SELECT vlocity_cmt__RootItemId__c r, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c IN :rootRefs AND vlocity_cmt__ParentItemId__c != null GROUP BY vlocity_cmt__RootItemId__c])
+            componentCount.put((String) ar.get('r'), (Integer) ar.get('c'));
+        Map<Id, Map<String, Object>> logs = new Map<Id, Map<String, Object>>(); Set<String> promoIds = new Set<String>();
+        for (QuoteLineItem l : ls) {
+            Map<String, Object> ld = new Map<String, Object>();
+            try { Map<String, Object> pl = (Map<String, Object>) System.JSON.deserializeUntyped(l.vlocity_cmt__PricingLogData__c); if (pl.get('LogData') != null) ld = (Map<String, Object>) pl.get('LogData'); } catch (Exception e) { }
+            logs.put(l.Id, ld);
+            for (String code : new List<String>{ 'REC_MNTH_STD_PRC', 'OT_STD_PRC' }) {
+                List<Object> es = (List<Object>) ld.get(code);
+                if (es != null) for (Object e : es) { Object pr = ((Map<String, Object>) e).get('PromotionId'); if (pr != null) promoIds.add(String.valueOf(pr)); }
+            }
+        }
+        Map<String, String> promoNames = new Map<String, String>();
+        if (!promoIds.isEmpty()) { try { for (SObject pm : Database.query('SELECT Id, Name FROM vlocity_cmt__Promotion__c WHERE Id IN :promoIds')) promoNames.put(String.valueOf(pm.Id).left(15), (String) pm.get('Name')); } catch (Exception e) { } }
+        List<Object> rows = new List<Object>();
+        for (QuoteLineItem l : ls) {
+            Boolean isGroup = l.vlocity_cmt__QuoteGroupId__c != null;
+            Integer n = isGroup && l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c != null ? Integer.valueOf(l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c) : 1;
+            Map<String, Object> ld = logs.get(l.Id);
+            rows.add(new Map<String, Object>{
+                'productId' => l.Product2Id, 'name' => l.Product2.Name, 'lines' => n, 'variants' => new List<Object>{ new Map<String, Object>{
+                    'count' => n, 'lineId' => l.Id, 'lineNumber' => l.vlocity_cmt__LineNumber__c, 'action' => l.vlocity_cmt__Action__c,
+                    'member' => isGroup ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
+                    'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null,
+                    'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => l.vlocity_cmt__QuoteMemberId__c == null ? new List<Object>() : new List<Object>{ l.vlocity_cmt__QuoteMemberId__c },
+                    'quantity' => l.Quantity,
+                    'components' => l.vlocity_cmt__RootItemId__c != null && componentCount.containsKey(l.vlocity_cmt__RootItemId__c) ? componentCount.get(l.vlocity_cmt__RootItemId__c) : 0,
+                    'recurringNet' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'oneTimeNet' => l.vlocity_cmt__OneTimeCalculatedPrice__c,
+                    'bundleRecurring' => l.vlocity_cmt__EffectiveRecurringTotal__c, 'bundleOneTime' => l.vlocity_cmt__EffectiveOneTimeTotal__c,
+                    'recurringTrail' => logTrail(ld, 'REC_MNTH_STD_PRC', l.vlocity_cmt__RecurringManualDiscount__c, l.vlocity_cmt__RecurringCalculatedPrice__c, promoNames),
+                    'oneTimeTrail' => logTrail(ld, 'OT_STD_PRC', l.vlocity_cmt__OneTimeManualDiscount__c, l.vlocity_cmt__OneTimeCalculatedPrice__c, promoNames)
+                } }
+            });
+        }
+        return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => size, 'rows' => rows };
+    }
+
+    /** Sum of a total field over root lines (what the ESM header shows), so totals are right even before a roll-up runs. */
+    private static Decimal rootTotal(String quoteId, String field) {
+        AggregateResult ar = (AggregateResult) Database.query('SELECT SUM(' + field + ') s FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null')[0];
+        return ar.get('s') == null ? 0 : (Decimal) ar.get('s');
+    }
+
+    /** Location ids for a configuration's target (quote groups, access technology, city) within the selected scope. */
+    global static Map<String, Object> getMemberIds(String quoteId, String groupCsv, String memberCsv, String targetGroupCsv, String connectionType, String city) {
+        List<Id> groupIds = idList(groupCsv); List<Id> memberIds = idList(memberCsv); List<Id> targetGroupIds = idList(targetGroupCsv);
+        String w = scopeWhere(groupIds, memberIds);
+        if (!targetGroupIds.isEmpty()) w += ' AND vlocity_cmt__QuoteGroupId__c IN :targetGroupIds';
+        if (String.isNotBlank(connectionType)) w += ' AND vlocity_cmt__BroadbandConnectionType__c = :connectionType';
+        if (String.isNotBlank(city)) w += ' AND vlocity_cmt__City__c = :city';
+        List<String> ids = new List<String>();
+        for (SObject m : Database.query('SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 5000')) ids.add(m.Id);
+        return new Map<String, Object>{ 'ids' => ids, 'total' => ids.size() };
+    }
+
+    /**
+     * Completes an edit started with CloneSalesQToWC_Discounts: after CloneModifyTo_SalesQLIs has copied the modified lines back,
+     * removes the replaced original root lines and the working cart if the managed procedure stopped before doing so.
+     * Only removes an original line when a replacement for the same product and group exists.
+     */
+    global static Map<String, Object> finishEdit(Map<String, Object> b) {
+        Id quoteId = (Id) b.get('quoteId');
+        Id wcId = b.get('workingCartId') == null ? null : (Id) b.get('workingCartId');
+        List<Id> oldIds = new List<Id>();
+        for (Object o : (List<Object>) b.get('oldRootIds')) oldIds.add((Id) String.valueOf(o));
+        List<QuoteLineItem> olds = [SELECT Id, Product2Id, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteMemberId__c FROM QuoteLineItem WHERE Id IN :oldIds AND QuoteId = :quoteId];
+        List<Id> toDelete = new List<Id>();
+        for (QuoteLineItem o : olds) {
+            Integer same = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id = :o.Product2Id
+                            AND vlocity_cmt__QuoteGroupId__c = :o.vlocity_cmt__QuoteGroupId__c AND vlocity_cmt__QuoteMemberId__c = :o.vlocity_cmt__QuoteMemberId__c AND Id != :o.Id];
+            if (same > 0) toDelete.add(o.Id);
+        }
+        Integer removed = 0;
+        if (!toDelete.isEmpty()) {
+            List<QuoteLineItem> del = [SELECT Id FROM QuoteLineItem WHERE Id IN :toDelete OR vlocity_cmt__RootItemId__c IN :toDelete];
+            removed = del.size(); delete del;
+        }
+        Boolean cartRemoved = false;
+        if (wcId != null) {
+            List<Quote> wc = [SELECT Id FROM Quote WHERE Id = :wcId AND RecordType.DeveloperName = 'WorkingCart'];
+            if (!wc.isEmpty()) { delete wc; cartRemoved = true; }
+        }
+        return new Map<String, Object>{ 'removedLines' => removed, 'workingCartRemoved' => cartRemoved };
+    }
+
+    /** Turns one pricing-variable log into ordered steps with a running price after each step. */
+    private static List<Map<String, Object>> logTrail(Map<String, Object> ld, String code, Decimal manualPct, Decimal net, Map<String, String> promoNames) {
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        List<Object> raw = ld == null ? null : (List<Object>) ld.get(code);
+        if (raw == null || raw.isEmpty()) {
+            if (net != null && net != 0) { Map<String, Object> s = step('list', 'list', 'Price', 'No pricing log on this line', net); s.put('running', net); out.add(s); }
+            return out;
+        }
+        List<Map<String, Object>> es = new List<Map<String, Object>>();
+        for (Object o : raw) es.add((Map<String, Object>) o);
+        for (Integer a = 1; a < es.size(); a++) {           // order by LogSequence
+            Map<String, Object> cur = es[a]; Integer b = a - 1;
+            while (b >= 0 && num(es[b].get('LogSequence')) > num(cur.get('LogSequence'))) { es[b + 1] = es[b]; b--; }
+            es[b + 1] = cur;
+        }
+        Decimal running = null; Decimal listValue = null;
+        for (Map<String, Object> e : es) {
+            String lt = (String) e.get('LogType');
+            String text = e.get('DisplayText') == null ? '' : String.valueOf(e.get('DisplayText'));
+            if (lt == 'PRICE') {
+                running = num(e.get('EndValue')); listValue = running;
+                Map<String, Object> s = step('list', 'list', 'List price', text.startsWith('Priced from') ? text : 'Price list', running);
+                s.put('running', running); out.add(s);
+            } else if (lt == 'ADJUSTMENT') {
+                Decimal sv = num(e.get('StartValue')); Decimal ev = num(e.get('EndValue'));
+                if (sv == null || ev == null) continue;
+                // classify from the pricing log: promotion, quote discount, or manual adjustment by a sales user
+                String promo = e.get('PromotionId') == null ? null : String.valueOf(e.get('PromotionId'));
+                Boolean isDiscount = e.get('DiscountId') != null;
+                Boolean isManual = e.get('PricingAdjustmentId') != null || e.get('Source') == 'Agent';
+                String kind = promo != null ? 'promotion' : isDiscount ? 'discount' : isManual ? 'adjustment' : 'rule';
+                String name = promo != null && promoNames.containsKey(promo.left(15)) ? promoNames.get(promo.left(15)) : text;
+                String label = kind == 'promotion' ? 'Promotion · ' + name : kind == 'discount' ? 'Quote discount · ' + name : kind == 'rule' ? 'Pricing rule · ' + name : 'Price adjustment';
+                Decimal av = num(e.get('AdjustmentValue'));
+                // the base the engine used: a percentage can apply to the list price rather than the running price (several discounts on one line)
+                Decimal base = sv;
+                if (av != null && av != 0 && listValue != null) {
+                    Decimal implied = (ev - sv).abs() * 100 / av.abs();
+                    if ((implied - listValue).abs() < (implied - sv).abs()) base = listValue;
+                }
+                base = base.setScale(2);
+                String how = (String) e.get('AdjustmentMethod') == 'Percent' && av != null ? (av.abs().stripTrailingZeros().toPlainString() + '% of ' + base.toPlainString())
+                           : isManual ? ('Entered by ' + (e.get('AppliedBy') == null ? 'sales user' : String.valueOf(e.get('AppliedBy'))) + (av != null ? ' · ' + av.setScale(2).toPlainString() : ''))
+                           : 'Fixed amount';
+                Map<String, Object> s = step(isManual ? 'cart' : kind == 'rule' ? 'list' : 'quote', kind, label, how, ev - sv);
+                s.put('running', ev);
+                // ids let the UI remove a line-level promotion or manual adjustment with the standard cart calls
+                if (promo != null) s.put('promotionId', promo);
+                if (e.get('PricingAdjustmentId') != null) s.put('adjustmentId', String.valueOf(e.get('PricingAdjustmentId')));
+                if (isDiscount) s.put('discountId', String.valueOf(e.get('DiscountId')));
+                out.add(s);
+                running = ev;
+            }
+        }
+        if (running == null) return new List<Map<String, Object>>(); // no price for this charge type
+        if (net != null && (net - running).abs() >= 0.01 && (net - running.setScale(2)).abs() >= 0.01) {
+            Map<String, Object> s = step('cart', 'adjustment', 'Price adjustment',
+                manualPct != null && manualPct != 0 ? (manualPct.stripTrailingZeros().toPlainString() + '% entered by a sales user') : 'Price changed by a sales user', net - running);
+            s.put('running', net); out.add(s);
+        }
+        return out;
+    }
+
+    // ================= paginated members for the review drawer =================
+    global static Map<String, Object> getMembers(String quoteId, String groupCsv, String memberCsv, String search,
+                                                 String groupId, String pageStr, String pageSizeStr,
+                                                 String targetGroupCsv, String connectionType, String city) {
+        List<Id> groupIds = idList(groupCsv);
+        List<Id> memberIds = idList(memberCsv);
+        Integer pageSize = String.isBlank(pageSizeStr) ? 25 : Math.min(200, Integer.valueOf(pageSizeStr));
+        Integer page = String.isBlank(pageStr) ? 1 : Math.max(1, Integer.valueOf(pageStr));
+        String w = scopeWhere(groupIds, memberIds);
+        String term = String.isBlank(search) ? null : '%' + search + '%';
+        if (term != null) w += ' AND (Name LIKE :term OR vlocity_cmt__City__c LIKE :term OR vlocity_cmt__PostalCode__c LIKE :term)';
+        Id gid = String.isBlank(groupId) ? null : (Id) groupId;
+        if (gid != null) w += ' AND vlocity_cmt__QuoteGroupId__c = :gid';
+        // configuration target: a subset of the scope (quote groups, access technology, city)
+        List<Id> targetGroupIds = idList(targetGroupCsv);
+        if (!targetGroupIds.isEmpty()) w += ' AND vlocity_cmt__QuoteGroupId__c IN :targetGroupIds';
+        if (String.isNotBlank(connectionType)) w += ' AND vlocity_cmt__BroadbandConnectionType__c = :connectionType';
+        if (String.isNotBlank(city)) w += ' AND vlocity_cmt__City__c = :city';
+        Integer total = Database.countQuery('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + w);
+        Integer offsetRows = Math.min(2000, (page - 1) * pageSize);
+        List<Map<String, Object>> rows = new List<Map<String, Object>>();
+        for (vlocity_cmt__QuoteMember__c m : Database.query(
+            'SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, ' +
+            'vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w +
+            ' ORDER BY Name LIMIT :pageSize OFFSET :offsetRows')) {
+            rows.add(new Map<String, Object>{
+                'id' => m.Id, 'name' => m.Name, 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c,
+                'country' => m.vlocity_cmt__Country__c, 'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c,
+                'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c, 'addressStatus' => m.vlocity_cmt__AddressValidationResult__c,
+                'group' => m.vlocity_cmt__QuoteGroupId__r.Name
+            });
+        }
+        return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => pageSize, 'rows' => rows };
+    }
+
+    // ================= catalog: products WITH prices (today they are invisible) =================
+    global static Map<String, Object> getCatalog(String quoteId, String search) {
+        Quote q = [SELECT Id, vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId LIMIT 1];
+        String searchTerm = String.isBlank(search) ? null : '%' + search + '%';
+
+        // offers that carry a base price on the quote's price list (what the cart can sell)
+        Id plIdQ = q.vlocity_cmt__PriceListId__c;
+        Set<Id> pids = new Set<Id>();
+        for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__PriceListEntry__c
+                WHERE vlocity_cmt__PriceListId__c = :plIdQ AND vlocity_cmt__PromotionId__c = null AND vlocity_cmt__ProductId__c != null AND vlocity_cmt__IsActive__c = true LIMIT 2000])
+            pids.add(e.vlocity_cmt__ProductId__c);
+        String soql = 'SELECT Id, Name, ProductCode, Family, Description, vlocity_cmt__IsOrderable__c, vlocity_cmt__JSONAttribute__c, vlocity_cmt__SpecificationType__c ' +
+                      'FROM Product2 WHERE IsActive = true AND vlocity_cmt__IsOrderable__c = true AND Id IN :pids';
+        if (searchTerm != null) soql += ' AND Name LIKE :searchTerm';
+        soql += ' ORDER BY Family, Name LIMIT 300';
+        List<Product2> prods = Database.query(soql);
+        Id pbId = [SELECT Pricebook2Id FROM Quote WHERE Id = :quoteId].Pricebook2Id;
+        Map<Id, Id> pbe = new Map<Id, Id>();
+        for (PricebookEntry e : [SELECT Id, Product2Id FROM PricebookEntry WHERE Pricebook2Id = :pbId AND Product2Id IN :pids AND IsActive = true]) pbe.put(e.Product2Id, e.Id);
+
+        // list prices from the quote's price list (PriceListEntry -> PricingElement -> PricingVariable)
+        Map<Id, Map<String, Decimal>> priceByProduct = new Map<Id, Map<String, Decimal>>();
+        Id plId = q.vlocity_cmt__PriceListId__c;
+        if (plId != null) {
+            for (vlocity_cmt__PriceListEntry__c e : [
+                SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PricingElementAmount__c,
+                       vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__ChargeType__c
+                FROM vlocity_cmt__PriceListEntry__c
+                WHERE vlocity_cmt__PriceListId__c = :plId
+                  AND vlocity_cmt__ProductId__c IN :pids
+                  AND vlocity_cmt__PromotionId__c = null
+                  AND vlocity_cmt__IsActive__c = true
+                LIMIT 2000
+            ]) {
+                Id pid = e.vlocity_cmt__ProductId__c;
+                if (pid == null) continue;
+                Map<String, Decimal> m = priceByProduct.containsKey(pid)
+                    ? priceByProduct.get(pid)
+                    : new Map<String, Decimal>{ 'recurring' => 0, 'oneTime' => 0 };
+                String ct = null;
+                if (e.vlocity_cmt__PricingElementId__r != null
+                    && e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r != null) {
+                    ct = e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__ChargeType__c;
+                }
+                Decimal amt = e.vlocity_cmt__PricingElementAmount__c == null ? 0 : e.vlocity_cmt__PricingElementAmount__c;
+                if (ct == 'Recurring') m.put('recurring', amt);
+                else if (ct == 'One-time') m.put('oneTime', amt);
+                priceByProduct.put(pid, m);
+            }
+        }
+
+        // the catalog each offer is published in (what ESM users choose before picking a product), and its parent catalog
+        Map<Id, Id> leafOf = new Map<Id, Id>();
+        Map<Id, String> catName = new Map<Id, String>();
+        for (vlocity_cmt__CatalogProductRelationship__c r : [SELECT vlocity_cmt__Product2Id__c, vlocity_cmt__CatalogId__c, vlocity_cmt__CatalogId__r.Name FROM vlocity_cmt__CatalogProductRelationship__c
+                WHERE vlocity_cmt__Product2Id__c IN :pids AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__CatalogId__r.vlocity_cmt__IsActive__c = true ORDER BY vlocity_cmt__SequenceNumber__c LIMIT 3000]) {
+            if (!leafOf.containsKey(r.vlocity_cmt__Product2Id__c)) leafOf.put(r.vlocity_cmt__Product2Id__c, r.vlocity_cmt__CatalogId__c);
+            catName.put(r.vlocity_cmt__CatalogId__c, r.vlocity_cmt__CatalogId__r.Name);
+        }
+        Map<Id, Id> parentOf = new Map<Id, Id>(); Set<Id> roots = new Set<Id>();
+        for (vlocity_cmt__CatalogRelationship__c r : [SELECT vlocity_cmt__ChildCatalogId__c, vlocity_cmt__ParentCatalogId__c, vlocity_cmt__ParentCatalogId__r.Name, vlocity_cmt__ParentCatalogId__r.vlocity_cmt__IsCatalogRoot__c FROM vlocity_cmt__CatalogRelationship__c LIMIT 2000]) {
+            parentOf.put(r.vlocity_cmt__ChildCatalogId__c, r.vlocity_cmt__ParentCatalogId__c);
+            catName.put(r.vlocity_cmt__ParentCatalogId__c, r.vlocity_cmt__ParentCatalogId__r.Name);
+            if (r.vlocity_cmt__ParentCatalogId__r.vlocity_cmt__IsCatalogRoot__c == true) roots.add(r.vlocity_cmt__ParentCatalogId__c);
+        }
+        List<Map<String, Object>> items = new List<Map<String, Object>>();
+        for (Product2 p : prods) {
+            Id leaf = leafOf.get(p.Id); Id parent = leaf == null ? null : parentOf.get(leaf);
+            Boolean nested = parent != null;
+            String topCatalog = leaf == null ? null : (nested ? catName.get(parent) : catName.get(leaf));
+            String subCatalog = nested ? catName.get(leaf) : null;
+            Map<String, Decimal> pr = priceByProduct.get(p.Id);
+            items.add(new Map<String, Object>{
+                'id' => p.Id, 'name' => p.Name, 'code' => p.ProductCode, 'family' => p.Family, 'catalog' => topCatalog, 'subCatalog' => subCatalog, 'pricebookEntryId' => pbe.get(p.Id),
+                'description' => p.Description,
+                'attributes' => filterableAttributes(p.vlocity_cmt__JSONAttribute__c),
+                'recurring' => pr == null ? null : pr.get('recurring'),
+                'oneTime' => pr == null ? null : pr.get('oneTime')
+            });
+        }
+        return new Map<String, Object>{ 'products' => items };
+    }
+
+    /**
+     * Turns the EPC attribute JSON on a product into { label: value | [values] } for faceted filtering.
+     * Every attribute with a default or a small set of allowed values becomes a filter candidate;
+     * the UI only shows facets that actually vary across the products of the selected family.
+     */
+    private static Map<String, Object> filterableAttributes(String attrJson) {
+        Map<String, Object> out = new Map<String, Object>();
+        if (String.isBlank(attrJson)) return out;
+        try {
+            Map<String, Object> cats = (Map<String, Object>) JSON.deserializeUntyped(attrJson);
+            for (Object catVal : cats.values()) {
+                if (!(catVal instanceof List<Object>)) continue;
+                for (Object a : (List<Object>) catVal) {
+                    Map<String, Object> attr = (Map<String, Object>) a;
+                    // only attributes the catalog team marks as filterable become filters
+                    if (attr.get('attributefilterable__c') != true) continue;
+                    String label = (String) attr.get('attributedisplayname__c');
+                    if (String.isBlank(label)) label = (String) attr.get('attributeuniquecode__c');
+                    if (String.isBlank(label)) continue;
+                    Object rt = attr.get('attributeRunTimeInfo');
+                    Object val = null;
+                    if (rt instanceof Map<String, Object>) {
+                        Map<String, Object> info = (Map<String, Object>) rt;
+                        val = info.get('default');
+                        if (val instanceof List<Object>) {
+                            List<String> vals = new List<String>();
+                            for (Object v : (List<Object>) val) {
+                                if (v instanceof Map<String, Object>) vals.add(String.valueOf(((Map<String, Object>) v).get('displayText')));
+                                else vals.add(String.valueOf(v));
+                            }
+                            val = vals;
+                        }
+                    }
+                    if (val == null) val = attr.get('value__c');
+                    if (val != null && String.valueOf(val) != '') out.put(label, val);
+                }
+            }
+        } catch (Exception e) { /* attribute JSON shape differs; no facets for this product */ }
+        return out;
+    }
+
+    // ================= cart: lines + attributes + PRICE TRAIL =================
+    global static Map<String, Object> getCart(String cartId) {
+        Quote cart = [
+            SELECT Id, Name, vlocity_cmt__OneTimeTotal__c, vlocity_cmt__RecurringTotal__c,
+                   vlocity_cmt__ParentQuoteId__c
+            FROM Quote WHERE Id = :cartId LIMIT 1
+        ];
+        List<QuoteLineItem> lines = [
+            SELECT Id, QuoteId, Product2Id, Product2.Name, Product2.ProductCode, Quantity,
+                   vlocity_cmt__LineNumber__c, vlocity_cmt__ParentItemId__c, vlocity_cmt__RootItemId__c,
+                   vlocity_cmt__Action__c, vlocity_cmt__SubAction__c, vlocity_cmt__ProductHierarchyPath__c,
+                   vlocity_cmt__BaseRecurringCharge__c, vlocity_cmt__RecurringCalculatedPrice__c,
+                   vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__RecurringCharge__c,
+                   vlocity_cmt__EffectiveRecurringTotal__c,
+                   vlocity_cmt__BaseOneTimeCharge__c, vlocity_cmt__OneTimeCalculatedPrice__c,
+                   vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__OneTimeCharge__c,
+                   vlocity_cmt__EffectiveOneTimeTotal__c,
+                   vlocity_cmt__PricingLogData__c, vlocity_cmt__AttributeSelectedValues__c,
+                   vlocity_cmt__JSONAttribute__c
+            FROM QuoteLineItem WHERE QuoteId = :cartId
+            ORDER BY vlocity_cmt__LineNumber__c LIMIT 500
+        ];
+
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        for (QuoteLineItem li : lines) {
+            // ---- recurring trail ----
+            Decimal rList = fld(li, 'vlocity_cmt__BaseRecurringCharge__c');
+            Decimal rCalc = fld(li, 'vlocity_cmt__RecurringCalculatedPrice__c');
+            Decimal rManual = fld(li, 'vlocity_cmt__RecurringManualDiscount__c');
+            Decimal rNet = fld(li, 'vlocity_cmt__RecurringCharge__c');
+            List<Map<String, Object>> rTrail = new List<Map<String, Object>>();
+            if (rList != 0 || rNet != 0) {
+                rTrail.add(step('list', 'list', 'List price', 'Price list', rList));
+                Decimal rulesDelta = (rCalc == 0 ? rNet : rCalc) - rList;
+                if (rulesDelta != 0) rTrail.add(step('quote', 'promotion', 'Promotions and discounts from the quote', 'Applied by pricing rules on the Enterprise Quote', rulesDelta));
+                if (rManual != 0) rTrail.add(step('cart', 'adjustment', 'Price adjustment', 'Entered on this line', -rManual));
+                rTrail.add(step('net', 'net', 'Net monthly', '', rNet));
+            }
+            // ---- one-time trail ----
+            Decimal oList = fld(li, 'vlocity_cmt__BaseOneTimeCharge__c');
+            Decimal oCalc = fld(li, 'vlocity_cmt__OneTimeCalculatedPrice__c');
+            Decimal oManual = fld(li, 'vlocity_cmt__OneTimeManualDiscount__c');
+            Decimal oNet = fld(li, 'vlocity_cmt__OneTimeCharge__c');
+            List<Map<String, Object>> oTrail = new List<Map<String, Object>>();
+            if (oList != 0 || oNet != 0) {
+                oTrail.add(step('list', 'list', 'List price', 'Price list', oList));
+                Decimal oDelta = (oCalc == 0 ? oNet : oCalc) - oList;
+                if (oDelta != 0) oTrail.add(step('quote', 'promotion', 'Promotions and discounts from the quote', 'Applied by pricing rules on the Enterprise Quote', oDelta));
+                if (oManual != 0) oTrail.add(step('cart', 'adjustment', 'Price adjustment', 'Entered on this line', -oManual));
+                oTrail.add(step('net', 'net', 'Net one-time', '', oNet));
+            }
+
+            Object attrs = null;
+            if (String.isNotBlank(li.vlocity_cmt__JSONAttribute__c)) {
+                try { attrs = JSON.deserializeUntyped(li.vlocity_cmt__JSONAttribute__c); } catch (Exception e) { attrs = null; }
+            }
+            Object pricingLog = null;
+            if (String.isNotBlank(li.vlocity_cmt__PricingLogData__c)) {
+                try { pricingLog = JSON.deserializeUntyped(li.vlocity_cmt__PricingLogData__c); } catch (Exception e) { pricingLog = null; }
+            }
+
+            out.add(new Map<String, Object>{
+                'id' => li.Id, 'productId' => li.Product2Id, 'name' => li.Product2.Name,
+                'code' => li.Product2.ProductCode, 'quantity' => li.Quantity,
+                'lineNumber' => li.vlocity_cmt__LineNumber__c,
+                'parentId' => li.vlocity_cmt__ParentItemId__c, 'rootId' => li.vlocity_cmt__RootItemId__c,
+                'action' => li.vlocity_cmt__Action__c, 'subAction' => li.vlocity_cmt__SubAction__c,
+                
+                'recurringTrail' => rTrail, 'oneTimeTrail' => oTrail,
+                'recurringNet' => rNet, 'oneTimeNet' => oNet,
+                'attributeSummary' => li.vlocity_cmt__AttributeSelectedValues__c,
+                'attributes' => attrs, 'pricingLog' => pricingLog
+            });
+        }
+        return new Map<String, Object>{
+            'cart' => new Map<String, Object>{
+                'id' => cart.Id, 'name' => cart.Name,
+                'oneTimeTotal' => cart.vlocity_cmt__OneTimeTotal__c,
+                'recurringTotal' => cart.vlocity_cmt__RecurringTotal__c,
+                'parentQuoteId' => cart.vlocity_cmt__ParentQuoteId__c
+            },
+            'lines' => out
+        };
+    }
+
+    // ================= CPQ operations =================
+    /**
+     * Cart operations (add product, update attributes, price) are performed by the
+     * Communications package Cart-Based REST APIs, called directly from the UI:
+     *   POST /services/apexrest/vlocity_cmt/v2/cpq/carts/{cartId}/items
+     *   PUT  /services/apexrest/vlocity_cmt/v2/cpq/carts/{cartId}/items
+     *   GET  /services/apexrest/vlocity_cmt/v2/cpq/carts/{cartId}
+     * This class deliberately avoids a compile-time dependency on vlocity_cmt classes.
+     */
+    global static Map<String, Object> saveToQuote(Map<String, Object> b) {
+        // Working cart lines are copied back to the enterprise quote by the ESM integration procedure.
+        return new Map<String, Object>{
+            'status' => 'not-implemented-here',
+            'message' => 'Call the ESM CloneTo_SalesQLIs integration procedure to copy the working cart back to the quote.'
+        };
+    }
+}

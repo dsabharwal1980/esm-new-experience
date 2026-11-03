@@ -1,0 +1,23 @@
+{
+    "%vlocity_namespace%__CatalogCode__c": "BT_CAT_BROADBAND",
+    "%vlocity_namespace%__CatalogProductRelationship__c": "BT-Broadband_CatalogProductRelationships.json",
+    "%vlocity_namespace%__DefaultPriceListId__c": {
+        "%vlocity_namespace%__Code__c": "VEPC_PRICELIST_B2B_PRICELIST",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "%vlocity_namespace%__PriceList__c/VEPC_PRICELIST_B2B_PRICELIST",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__PriceList__c"
+    },
+    "%vlocity_namespace%__Description__c": "BT Broadband offers",
+    "%vlocity_namespace%__EndDateTime__c": "",
+    "%vlocity_namespace%__GlobalKey__c": "bbb88a16-ed3c-4793-b7f0-00096fb7f906",
+    "%vlocity_namespace%__IsActive__c": true,
+    "%vlocity_namespace%__IsCatalogRoot__c": false,
+    "%vlocity_namespace%__IsDefault__c": false,
+    "%vlocity_namespace%__SourceType__c": "",
+    "%vlocity_namespace%__StartDateTime__c": "2026-01-01T00:00:00.000Z",
+    "%vlocity_namespace%__VendorAccount__c": "",
+    "Name": "BT Broadband",
+    "VlocityDataPackType": "SObject",
+    "VlocityRecordSObjectType": "%vlocity_namespace%__Catalog__c",
+    "VlocityRecordSourceKey": "%vlocity_namespace%__Catalog__c/bbb88a16-ed3c-4793-b7f0-00096fb7f906"
+}

@@ -1,0 +1,54 @@
+{
+  "targetOrg": "my-sandbox",
+  "apiVersion": "62.0",
+  "priceListCode": "VEPC_PRICELIST_B2B_PRICELIST",
+  "pricebookName": "Standard Price Book",
+  "rootCatalogCode": "EnterpriseCatalog",
+  "btCatalogCodes": [
+    "BT_CAT_BROADBAND",
+    "BT_CAT_VOICE",
+    "BT_CAT_BTNET"
+  ],
+  "eligibilityMatrixName": "ProductEligibilityMatrix",
+  "account": "Northgate Retail Group",
+  "opportunity": "Northgate Retail - Connectivity Refresh",
+  "quotes": {
+    "estate": "Northgate Retail Estate",
+    "demo": "Northgate Retail - New Sites (demo)"
+  },
+  "groups": [
+    {
+      "name": "Retail stores",
+      "count": 820,
+      "prefix": "Store"
+    },
+    {
+      "name": "Regional offices",
+      "count": 360,
+      "prefix": "Office"
+    },
+    {
+      "name": "Distribution centres",
+      "count": 60,
+      "prefix": "DC"
+    }
+  ],
+  "discounts": {
+    "estate": [
+      "BT_ENT_10_REC"
+    ],
+    "demo": [
+      "BT_ENT_10_REC",
+      "BT_NET_ACC_RTR_20"
+    ]
+  },
+  "promotionCode": "BT_FULL_FIBRE_LAUNCH",
+  "cpqSettings": {
+    "ResetUserValueForPCP": "true",
+    "ESMBulkAttributeUpdateEnabled": "true",
+    "ESMBulkPriceUpdateEnabled": "true",
+    "ESMUILoaderEnabled": "true",
+    "enableApplyConfigToMatchingLines": "true",
+    "enableApplyConfigToMatchingLinesConfig": "{\"batchLimitForAddLineItems\":5,\"batchLimitForMACDLineItems\":1}"
+  }
+}

@@ -1,0 +1,22 @@
+{
+    "%vlocity_namespace%__Description__c": "When Access speed is 100 Mbps, Port speed is limited to and set to 100 Mbps",
+    "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+    "%vlocity_namespace%__EndDate__c": "",
+    "%vlocity_namespace%__Expression__c": "",
+    "%vlocity_namespace%__FailureMessage__c": "",
+    "%vlocity_namespace%__FallbackId__c": "",
+    "%vlocity_namespace%__GlobalKey__c": "1b8651ff-a6d4-d680-c98a-bd4a06904e65",
+    "%vlocity_namespace%__HeaderId__c": "",
+    "%vlocity_namespace%__IsActive__c": true,
+    "%vlocity_namespace%__ObjectName__c": "QuoteLineItem",
+    "%vlocity_namespace%__Operation__c": "And",
+    "%vlocity_namespace%__RuleAction__c": "BT-Net-1G-Access-speed-100-Mbps-sets-Port-speed_RuleActions.json",
+    "%vlocity_namespace%__RuleFilter__c": "BT-Net-1G-Access-speed-100-Mbps-sets-Port-speed_RuleFilters.json",
+    "%vlocity_namespace%__RulePurpose__c": "",
+    "%vlocity_namespace%__RuleType__c": "Qualification",
+    "%vlocity_namespace%__Type__c": "Configuration",
+    "Name": "BT Net 1G - Access speed 100 Mbps sets Port speed",
+    "VlocityDataPackType": "SObject",
+    "VlocityRecordSObjectType": "%vlocity_namespace%__Rule__c",
+    "VlocityRecordSourceKey": "%vlocity_namespace%__Rule__c/1b8651ff-a6d4-d680-c98a-bd4a06904e65"
+}

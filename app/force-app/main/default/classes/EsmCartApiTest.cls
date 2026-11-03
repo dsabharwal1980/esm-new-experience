@@ -1,0 +1,224 @@
+@IsTest
+private class EsmCartApiTest {
+
+    @TestSetup
+    static void setup() {
+        Account a = new Account(Name = 'Test Retail');
+        insert a;
+        Opportunity o = new Opportunity(Name = 'Test Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
+        insert o;
+        Id eqRt = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName().containsKey('EnterpriseQuote')
+            ? Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName().get('EnterpriseQuote').getRecordTypeId() : null;
+        Quote q = new Quote(Name = 'Test EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        if (eqRt != null) q.RecordTypeId = eqRt;
+        insert q;
+        Product2 p = new Product2(Name = 'Full Fibre 500 Pro', ProductCode = 'TEST_FF500', IsActive = true, Family = 'Broadband',
+            vlocity_cmt__JSONAttribute__c = '{"CAT":[{"attributedisplayname__c":"Download speed","attributefilterable__c":true,"value__c":"500 Mbps"}]}');
+        insert p;
+        PricebookEntry pbe = new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = p.Id, UnitPrice = 0, IsActive = true);
+        insert pbe;
+        vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = 'Retail stores', vlocity_cmt__QuoteId__c = q.Id);
+        insert g;
+        insert new vlocity_cmt__QuoteMember__c(Name = 'Store 0001', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id,
+            vlocity_cmt__City__c = 'London', vlocity_cmt__BroadbandConnectionType__c = 'Fiber');
+        insert new QuoteLineItem(QuoteId = q.Id, Product2Id = p.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0,
+            vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__RecurringCalculatedPrice__c = 65.66,
+            vlocity_cmt__PricingLogData__c = '{"LogData":{"REC_MNTH_STD_PRC":[{"LogSequence":0,"LogType":"PRICE","StartValue":72.95,"EndValue":72.95,"DisplayText":"72.95"},'
+                + '{"LogSequence":1,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Percent","AdjustmentValue":-10,"StartValue":72.95,"EndValue":65.66,"DisplayText":"10% off","DiscountId":"x"}]}}');
+    }
+
+    private static Map<String, Object> callGet(String path, Map<String, String> params) {
+        RestRequest req = new RestRequest();
+        req.requestURI = '/services/apexrest/esmcart/' + path;
+        req.httpMethod = 'GET';
+        if (params != null) req.params.putAll(params);
+        RestContext.request = req;
+        RestContext.response = new RestResponse();
+        EsmCartApi.doGet();
+        return (Map<String, Object>) JSON.deserializeUntyped(RestContext.response.responseBody.toString());
+    }
+    private static Map<String, Object> callPost(String path, Map<String, Object> body) {
+        RestRequest req = new RestRequest();
+        req.requestURI = '/services/apexrest/esmcart/' + path;
+        req.httpMethod = 'POST';
+        req.requestBody = Blob.valueOf(JSON.serialize(body));
+        RestContext.request = req;
+        RestContext.response = new RestResponse();
+        EsmCartApi.doPost();
+        return (Map<String, Object>) JSON.deserializeUntyped(RestContext.response.responseBody.toString());
+    }
+
+    @IsTest
+    static void readRoutes() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Test.startTest();
+        System.assertNotEquals(null, callGet('quotes', null).get('quotes'));
+        Map<String, Object> ctx = callGet('context', new Map<String, String>{ 'quoteId' => q.Id });
+        System.assertNotEquals(null, ctx.get('scope'));
+        Map<String, Object> members = callGet('members', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Store', 'page' => '1', 'pageSize' => '10', 'connectionType' => 'Fiber' });
+        System.assertEquals(1, (Integer) members.get('total'));
+        System.assertEquals(1, (Integer) callGet('memberids', new Map<String, String>{ 'quoteId' => q.Id, 'city' => 'London' }).get('total'));
+        callGet('catalog', new Map<String, String>{ 'quoteId' => q.Id });
+        Map<String, Object> lines = callGet('quotelines', new Map<String, String>{ 'quoteId' => q.Id });
+        List<Object> products = (List<Object>) lines.get('products');
+        System.assertEquals(1, products.size());
+        Map<String, Object> v = (Map<String, Object>) ((List<Object>) ((Map<String, Object>) products[0]).get('variants'))[0];
+        System.assertEquals(2, ((List<Object>) v.get('recurringTrail')).size(), 'list price + discount step');
+        // Summary as in ESM: one row per root line, paged
+        Map<String, Object> sum = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'page' => '1', 'pageSize' => '10' });
+        System.assertEquals(1, (Integer) sum.get('total'));
+        System.assertEquals(1, ((List<Object>) sum.get('rows')).size());
+        System.assertEquals(0, ((List<Object>) callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'zzz-none' }).get('rows')).size());
+        System.assertEquals(404, (callGet('nope', null).containsKey('error') ? 404 : 0));
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void finishEditKeepsLineWithoutReplacement() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem l = [SELECT Id FROM QuoteLineItem LIMIT 1];
+        Test.startTest();
+        Map<String, Object> r = callPost('finishedit', new Map<String, Object>{ 'quoteId' => q.Id, 'oldRootIds' => new List<Object>{ l.Id } });
+        Test.stopTest();
+        System.assertEquals(0, (Integer) r.get('removedLines'), 'no replacement exists, so the line is kept');
+        System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem]);
+    }
+
+    @IsTest
+    static void cartAndDiscountRoutes() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = '10% off recurring', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__AppliesToAllItems__c = true);
+        insert d;
+        List<vlocity_cmt__PricingVariable__c> pv = [SELECT Id FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_PCT' LIMIT 1];
+        if (!pv.isEmpty()) insert new vlocity_cmt__QuoteDiscountPricing__c(vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -10, vlocity_cmt__PricingVariableId__c = pv[0].Id);
+        Test.startTest();
+        Map<String, Object> ctx = callGet('context', new Map<String, String>{ 'quoteId' => q.Id });
+        System.assertNotEquals(null, ctx.get('quoteAdjustments'));
+        Map<String, Object> cart = callGet('cart', new Map<String, String>{ 'cartId' => q.Id });
+        System.assertNotEquals(null, cart);
+        callPost('save', new Map<String, Object>{ 'cartId' => q.Id, 'quoteId' => q.Id });
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void scopedRoutes() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        vlocity_cmt__QuoteGroup__c g = [SELECT Id FROM vlocity_cmt__QuoteGroup__c LIMIT 1];
+        vlocity_cmt__QuoteMember__c m = [SELECT Id FROM vlocity_cmt__QuoteMember__c LIMIT 1];
+        Test.startTest();
+        Map<String, String> both = new Map<String, String>{ 'quoteId' => q.Id, 'groupIds' => g.Id, 'memberIds' => m.Id };
+        System.assertEquals(1, (Integer) ((Map<String, Object>) callGet('context', both).get('scope')).get('total'));
+        callGet('context', new Map<String, String>{ 'quoteId' => q.Id, 'memberIds' => m.Id });
+        callGet('members', new Map<String, String>{ 'quoteId' => q.Id, 'groupIds' => g.Id, 'groupId' => g.Id, 'targetGroupIds' => g.Id });
+        callGet('memberids', new Map<String, String>{ 'quoteId' => q.Id, 'groupIds' => g.Id, 'targetGroupIds' => g.Id, 'connectionType' => 'Fiber' });
+        System.assertEquals(1, ((List<Object>) callGet('quotelines', new Map<String, String>{ 'quoteId' => q.Id, 'groupIds' => g.Id }).get('products')).size());
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void promotionAndManualSteps() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem l = [SELECT Id FROM QuoteLineItem LIMIT 1];
+        vlocity_cmt__Promotion__c pr = new vlocity_cmt__Promotion__c(Name = 'Launch 15% off', vlocity_cmt__Code__c = 'TEST_PROMO', vlocity_cmt__IsActive__c = true);
+        insert pr;
+        l.vlocity_cmt__RecurringCalculatedPrice__c = 52.71;
+        l.vlocity_cmt__PricingLogData__c = '{"LogData":{"REC_MNTH_STD_PRC":['
+            + '{"LogSequence":0,"LogType":"PRICE","StartValue":72.95,"EndValue":72.95,"DisplayText":"72.95"},'
+            + '{"LogSequence":2,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Percent","AdjustmentValue":-15,"StartValue":65.66,"EndValue":55.81,"DisplayText":"15% off","PromotionId":"' + pr.Id + '"},'
+            + '{"LogSequence":1,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Percent","AdjustmentValue":-10,"StartValue":72.95,"EndValue":65.66,"DisplayText":"10% off","DiscountId":"x"},'
+            + '{"LogSequence":3,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Absolute","AdjustmentValue":-2,"StartValue":55.81,"EndValue":53.81,"DisplayText":"Discount applied by Admin","Source":"Agent","AppliedBy":"Admin","PricingAdjustmentId":"y"}]}}';
+        update l;
+        insert new vlocity_cmt__QuoteAppliedPromotion__c(vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__PromotionId__c = pr.Id);
+        Test.startTest();
+        Map<String, Object> lines = callGet('quotelines', new Map<String, String>{ 'quoteId' => q.Id });
+        Map<String, Object> v = (Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) lines.get('products'))[0]).get('variants'))[0];
+        List<Object> trail = (List<Object>) v.get('recurringTrail');
+        System.assertEquals(5, trail.size(), 'list, discount, promotion, manual, and the remaining manual difference to net');
+        System.assertEquals('promotion', ((Map<String, Object>) trail[2]).get('kind'));
+        System.assertNotEquals(null, ((Map<String, Object>) trail[2]).get('promotionId'));
+        System.assertNotEquals(null, ((Map<String, Object>) trail[3]).get('adjustmentId'));
+        callGet('context', new Map<String, String>{ 'quoteId' => q.Id });
+        System.assertNotEquals(null, callGet('linetree', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => l.Id }).get('items'));
+        System.assertEquals(1, ((List<Object>) callGet('appliedpromotions', new Map<String, String>{ 'cartId' => q.Id }).get('promotions')).size());
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void bundleTreeWithRules() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem root = [SELECT Id, Product2Id FROM QuoteLineItem LIMIT 1];
+        Product2 child = new Product2(Name = 'Backup Router', ProductCode = 'TEST_BACKUP', IsActive = true);
+        insert child;
+        insert new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = child.Id, UnitPrice = 0, IsActive = true);
+        insert new vlocity_cmt__ProductChildItem__c(Name = 'Backup Router', vlocity_cmt__ParentProductId__c = root.Product2Id, vlocity_cmt__ChildProductId__c = child.Id,
+            vlocity_cmt__MinQuantity__c = 0, vlocity_cmt__MaxQuantity__c = 1, vlocity_cmt__Quantity__c = 0, vlocity_cmt__ChildLineNumber__c = '10');
+        vlocity_cmt__ProductRelationship__c rel = new vlocity_cmt__ProductRelationship__c(Name = 'Dual adds backup', vlocity_cmt__Product2Id__c = root.Product2Id,
+            vlocity_cmt__RelatedProductId__c = child.Id, vlocity_cmt__RelationshipType__c = 'Auto-Add', vlocity_cmt__MinQuantity__c = 0, vlocity_cmt__MaxQuantity__c = 1, vlocity_cmt__DefaultQuantity__c = 1);
+        insert rel;
+        insert new vlocity_cmt__ProductRelationship__c(Name = 'Relies', vlocity_cmt__Product2Id__c = child.Id, vlocity_cmt__RelatedProductId__c = root.Product2Id,
+            vlocity_cmt__RelationshipType__c = 'ReliesOn', vlocity_cmt__MinQuantity__c = 0, vlocity_cmt__MaxQuantity__c = 1, vlocity_cmt__DefaultQuantity__c = 1);
+        vlocity_cmt__Rule__c rule = new vlocity_cmt__Rule__c(Name = 'Dual adds backup', vlocity_cmt__IsActive__c = true);
+        insert rule;
+        vlocity_cmt__EntityFilter__c ef = new vlocity_cmt__EntityFilter__c(Name = 'Resilience Dual', vlocity_cmt__IsActive__c = true);
+        insert ef;
+        insert new vlocity_cmt__EntityFilterCondition__c(vlocity_cmt__EntityFilterId__c = ef.Id, vlocity_cmt__Type__c = 'Attribute',
+            vlocity_cmt__FieldName__c = 'Cat:CAT.Service resilience:ATTR', vlocity_cmt__Operator__c = '=', vlocity_cmt__Value__c = 'Dual', vlocity_cmt__Index__c = 0);
+        insert new vlocity_cmt__RuleFilter__c(vlocity_cmt__RuleId__c = rule.Id, vlocity_cmt__EntityFilterId__c = ef.Id, vlocity_cmt__Sequence__c = 10);
+        insert new vlocity_cmt__RuleAction__c(vlocity_cmt__RuleId__c = rule.Id, vlocity_cmt__ProductRelationshipId__c = rel.Id, vlocity_cmt__Index__c = 1);
+        Test.startTest();
+        Map<String, Object> t = callGet('linetree', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => root.Id });
+        Test.stopTest();
+        List<Object> autos = (List<Object>) t.get('autoAdds');
+        System.assertEquals(1, autos.size());
+        System.assertEquals('Service resilience is Dual', ((Map<String, Object>) autos[0]).get('because'));
+        System.assertEquals(1, ((List<Object>) t.get('structure')).size());
+        System.assertEquals(1, ((List<Object>) t.get('reliesOn')).size());
+    }
+
+    @IsTest
+    static void cartTemplates() {
+        Quote q = [SELECT Id, OpportunityId, Pricebook2Id FROM Quote LIMIT 1];
+        Quote tq = new Quote(Name = 'Retail store template', OpportunityId = q.OpportunityId, Pricebook2Id = q.Pricebook2Id);
+        insert tq;
+        QuoteLineItem src = [SELECT Product2Id, PricebookEntryId FROM QuoteLineItem LIMIT 1];
+        insert new QuoteLineItem(QuoteId = tq.Id, Product2Id = src.Product2Id, PricebookEntryId = src.PricebookEntryId, Quantity = 2, UnitPrice = 0,
+            vlocity_cmt__AttributeSelectedValues__c = '{"CAT_SPEED":"500 Mbps"}', vlocity_cmt__PricingLogData__c = '{"PricingAdjustmentId":"y"}');
+        insert new vlocity_cmt__SalesConfigTemplate__c(Name = 'Retail store', vlocity_cmt__Status__c = 'Approved', vlocity_cmt__Category__c = 'Retail', vlocity_cmt__TemplateQuoteId__c = tq.Id);
+        EsmCartApi.mockHandler = new Map<String, Object>{ 'success' => true, 'result' => new Map<String, Object>{ 'records' => new List<Object>(), 'messages' => new List<Object>{ new Map<String, Object>{ 'message' => 'ok' } } } };
+        Test.startTest();
+        Map<String, Object> r = callGet('templates', new Map<String, String>{ 'quoteId' => q.Id });
+        Map<String, Object> applied = callPost('applytemplate', new Map<String, Object>{ 'cartId' => q.Id, 'templateId' => 'x' });
+        Test.stopTest();
+        List<Object> ts = (List<Object>) r.get('templates');
+        System.assertEquals(1, ts.size());
+        Map<String, Object> t = (Map<String, Object>) ts[0];
+        System.assertEquals(1, ((List<Object>) t.get('products')).size());
+        System.assertEquals(1, t.get('adjustedLines'));
+        System.assertEquals(true, applied.get('success'));
+        System.assertEquals('ok', ((List<Object>) applied.get('messages'))[0]);
+    }
+
+    @IsTest
+    static void eligibilityFromMatrix() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        vlocity_cmt__CalculationMatrix__c mx = new vlocity_cmt__CalculationMatrix__c(Name = 'ProductEligibilityMatrix');
+        insert mx;
+        vlocity_cmt__CalculationMatrixVersion__c ver = new vlocity_cmt__CalculationMatrixVersion__c(Name = 'v1', vlocity_cmt__CalculationMatrixId__c = mx.Id, vlocity_cmt__VersionNumber__c = 1, vlocity_cmt__IsEnabled__c = true);
+        insert ver;
+        insert new vlocity_cmt__CalculationMatrixRow__c(Name = 'r1', vlocity_cmt__CalculationMatrixVersionId__c = ver.Id, vlocity_cmt__InputData__c = '{"ProductCode":"TEST_FF500"}',
+            vlocity_cmt__OutputData__c = '{"ErrorMessage":"Needs fibre","Expression":"FUNCTION(\'ESMCustomMatrixEligibilityImpl\', \'containsAny\', BroadbandConnectionType, \'Copper\')","Result":"true"}');
+        Test.startTest();
+        Map<String, Object> r = callGet('eligibility', new Map<String, String>{ 'quoteId' => q.Id });
+        Test.stopTest();
+        System.assertEquals(1, (Integer) r.get('total'));
+        Map<String, Object> pr = (Map<String, Object>) ((Map<String, Object>) r.get('products')).get('TEST_FF500');
+        System.assertEquals(1, (Integer) pr.get('ineligible'), 'the only member is on Fiber, the rule requires Copper');
+    }
+
+    @IsTest
+    static void unknownPostRoute() {
+        Test.startTest();
+        System.assert(callPost('nope', new Map<String, Object>()).containsKey('error'));
+        Test.stopTest();
+    }
+}

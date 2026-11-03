@@ -1,0 +1,152 @@
+[
+ {
+  "input": {
+   "ProductCode": "BT_BB_500_ENHANCED"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_150_ENHANCED"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_150_ESSENTIAL"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_150_PRO"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_1_6G_ENHANCED"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_1_6G_ESSENTIAL"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_1_6G_PRO"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_300_ENHANCED"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_300_ESSENTIAL"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_300_PRO"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_500_ESSENTIAL"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_500_PRO"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_900_ENHANCED"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_900_ESSENTIAL"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ },
+ {
+  "input": {
+   "ProductCode": "BT_BB_900_PRO"
+  },
+  "output": {
+   "ErrorMessage": "Full Fibre needs fibre access at the location",
+   "Expression": "FUNCTION('ESMCustomMatrixEligibilityImpl', 'containsAny', BroadbandConnectionType, 'Fiber')",
+   "Result": "true"
+  }
+ }
+]

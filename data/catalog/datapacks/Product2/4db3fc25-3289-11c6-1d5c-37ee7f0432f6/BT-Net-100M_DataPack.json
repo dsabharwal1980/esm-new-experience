@@ -1,0 +1,366 @@
+{
+    "%vlocity_namespace%__ApprovedBy__c": "",
+    "%vlocity_namespace%__ApprovedOn__c": "",
+    "%vlocity_namespace%__AttributeAssignment__c": "BT-Net-100M_AttributeAssignments.json",
+    "%vlocity_namespace%__AttributeDefaultValues__c": {
+        "BT_ATTR_ACCESS_SPEED": "100 Mbps",
+        "BT_ATTR_PORT_SPEED": "100 Mbps",
+        "BT_ATTR_RESILIENCE": "Single"
+    },
+    "%vlocity_namespace%__AttributeMetadata__c": {
+        "messages": [
+        ],
+        "records": [
+            {
+                "Code__c": "BT_ATTR_CAT_BTNET",
+                "Name": "BT Net Details",
+                "displaySequence": 6310,
+                "id": "a0YWs00000Ed2TKMAZ",
+                "messages": [
+                ],
+                "productAttributes": {
+                    "messages": [
+                    ],
+                    "records": [
+                        {
+                            "attributeId": "a0ZWs000006QahCMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_ACCESS_SPEED",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 10,
+                            "filterable": true,
+                            "hasRules": true,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Access speed",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "2dd5e04f-b44c-93d6-cdde-c1ae5ac83d3b",
+                                    "label": "1 Gbps",
+                                    "name": "2dd5e04f-b44c-93d6-cdde-c1ae5ac83d3b",
+                                    "readonly": false,
+                                    "value": "1 Gbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "3d542de9-c0dc-4f09-7b45-d3227b33a644",
+                                    "label": "10 Gbps",
+                                    "name": "3d542de9-c0dc-4f09-7b45-d3227b33a644",
+                                    "readonly": false,
+                                    "value": "10 Gbps"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "44600019-2692-cf71-13fa-d0a24528ca4f",
+                                    "label": "100 Mbps",
+                                    "name": "44600019-2692-cf71-13fa-d0a24528ca4f",
+                                    "readonly": false,
+                                    "value": "100 Mbps"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahDMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_PORT_SPEED",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 20,
+                            "filterable": true,
+                            "hasRules": true,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Port speed",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "4055ace5-10fe-eaf8-e69b-f12e27b0dbd1",
+                                    "label": "10 Gbps",
+                                    "name": "4055ace5-10fe-eaf8-e69b-f12e27b0dbd1",
+                                    "readonly": false,
+                                    "value": "10 Gbps"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "4d5d6451-5843-deeb-3e61-74c9eeb226fc",
+                                    "label": "100 Mbps",
+                                    "name": "4d5d6451-5843-deeb-3e61-74c9eeb226fc",
+                                    "readonly": false,
+                                    "value": "100 Mbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "da3dd6ae-4c8f-8401-ee59-a22d3dbfd188",
+                                    "label": "1 Gbps",
+                                    "name": "da3dd6ae-4c8f-8401-ee59-a22d3dbfd188",
+                                    "readonly": false,
+                                    "value": "1 Gbps"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahEMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_RESILIENCE",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 30,
+                            "filterable": true,
+                            "hasRules": true,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Resilience",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "1a7a7de6-cc5f-9737-0fb7-b5f5a8cf313c",
+                                    "label": "Dual",
+                                    "name": "1a7a7de6-cc5f-9737-0fb7-b5f5a8cf313c",
+                                    "readonly": false,
+                                    "value": "Dual"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "25333e60-dae1-3635-f703-dd238b6a91ec",
+                                    "label": "Single",
+                                    "name": "25333e60-dae1-3635-f703-dd238b6a91ec",
+                                    "readonly": false,
+                                    "value": "Single"
+                                }
+                            ]
+                        }
+                    ],
+                    "totalSize": 3
+                },
+                "shouldIncludeInTrimMode": false
+            }
+        ],
+        "totalSize": 1
+    },
+    "%vlocity_namespace%__AttributeRules__c": "",
+    "%vlocity_namespace%__AttributesMarkupConfig__c": "",
+    "%vlocity_namespace%__CategoryData__c": [
+        {
+            "actions": {
+            },
+            "childCategories": [
+                {
+                    "actions": {
+                    },
+                    "childCategories": [
+                    ],
+                    "displaySequence": -1,
+                    "fields": {
+                    },
+                    "id": "a16Ws000003o7vqIAA",
+                    "messages": [
+                    ],
+                    "name": "BT Net",
+                    "nameResult": {
+                    },
+                    "uiStates": {
+                    }
+                }
+            ],
+            "displaySequence": -1,
+            "fields": {
+            },
+            "id": "a16Ws000003NUWsIAO",
+            "messages": [
+            ],
+            "name": "Enterprise Catalog",
+            "nameResult": {
+            },
+            "uiStates": {
+            }
+        }
+    ],
+    "%vlocity_namespace%__ChangeDetectorImplementation__c": "",
+    "%vlocity_namespace%__ClassId__c": "",
+    "%vlocity_namespace%__DefaultImageId__c": "",
+    "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+    "%vlocity_namespace%__EndDate__c": "",
+    "%vlocity_namespace%__EndOfLifeDate__c": "",
+    "%vlocity_namespace%__FulfilmentStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__GlobalGroupKey__c": "2b47497d-b8f9-974d-95c5-bb16e6ebbe33",
+    "%vlocity_namespace%__GlobalKey__c": "4db3fc25-3289-11c6-1d5c-37ee7f0432f6",
+    "%vlocity_namespace%__HeaderData__c": "",
+    "%vlocity_namespace%__HelpText__c": "",
+    "%vlocity_namespace%__IsConfigurable__c": true,
+    "%vlocity_namespace%__IsCustomerSubscription__c": false,
+    "%vlocity_namespace%__IsLocationDependent__c": false,
+    "%vlocity_namespace%__IsNotAssetizable__c": false,
+    "%vlocity_namespace%__IsOrderable__c": true,
+    "%vlocity_namespace%__JeopardySafetyIntervalUnit__c": "Seconds",
+    "%vlocity_namespace%__JeopardySafetyInterval__c": "",
+    "%vlocity_namespace%__LifecycleStatus__c": "",
+    "%vlocity_namespace%__MainFeatureQuantityUom__c": "",
+    "%vlocity_namespace%__MainFeatureQuantity__c": "",
+    "%vlocity_namespace%__MainFeatureTermInDays__c": "",
+    "%vlocity_namespace%__Modification__c": "",
+    "%vlocity_namespace%__ObjectTypeId__c": {
+        "%vlocity_namespace%__GlobalKey__c": "4d3cf72e-6ce1-48ae-a107-cc4796113171",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "%vlocity_namespace%__ObjectClass__c/4d3cf72e-6ce1-48ae-a107-cc4796113171",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__ObjectClass__c"
+    },
+    "%vlocity_namespace%__ObjectTypeName__c": "BT Net Object Type",
+    "%vlocity_namespace%__ParentClassId__c": "",
+    "%vlocity_namespace%__PriceListEntry__c": "BT-Net-100M_PriceListEntries.json",
+    "%vlocity_namespace%__ProductChildItem__c": "BT-Net-100M_ProductChildItems.json",
+    "%vlocity_namespace%__ProductSpecId__c": "",
+    "%vlocity_namespace%__ProductTemplateProductId__c": "",
+    "%vlocity_namespace%__Scope__c": "Order Item",
+    "%vlocity_namespace%__SellingEndDate__c": "",
+    "%vlocity_namespace%__SellingStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__SpecificationSubType__c": "",
+    "%vlocity_namespace%__SpecificationType__c": "Offer",
+    "%vlocity_namespace%__StandardPremium__c": "",
+    "%vlocity_namespace%__Status__c": "Active",
+    "%vlocity_namespace%__SubType__c": "None",
+    "%vlocity_namespace%__TimeToLive__c": "",
+    "%vlocity_namespace%__TrackAsAgreement__c": false,
+    "%vlocity_namespace%__Type__c": "BT Net",
+    "%vlocity_namespace%__VendorAccountId__c": "",
+    "%vlocity_namespace%__VersionEndDateTime__c": "",
+    "%vlocity_namespace%__VersionLabel__c": "V1",
+    "%vlocity_namespace%__VersionStartDateTime__c": "",
+    "AvailabilityDate": "",
+    "BasedOnId": "",
+    "BusinessBrandId": "",
+    "CanUseQuantitySchedule": false,
+    "CanUseRevenueSchedule": false,
+    "Catalog_Snapshot__c": "",
+    "ConfigureDuringSale": "",
+    "CustomDecompositionScope": "",
+    "Decision_Model_Status__c": "",
+    "Decision_Model__c": "",
+    "DecompositionScope": "",
+    "Description": "Dedicated internet access 100 Mbps with single resilience",
+    "DiscontinuedDate": "",
+    "DisplayUrl": "",
+    "EndOfLifeDate": "",
+    "ExternalDataSourceId": "",
+    "ExternalId": "",
+    "External_ID__c": "",
+    "Family": "BT Net",
+    "FulfillmentQtyCalcMethod": "",
+    "HarmonizedSystemCode": "",
+    "HelpText": "",
+    "IsActive": true,
+    "IsArchived": false,
+    "IsAssetizable": true,
+    "IsEnvrPrtcRegCompliant": false,
+    "IsSerialized": false,
+    "IsSoldOnlyWithOtherProds": false,
+    "MakeName": "",
+    "ManufacturerName": "",
+    "ManufacturerPartNumber": "",
+    "ModelName": "",
+    "ModelYear": "",
+    "ModelYearVersion": "",
+    "Name": "BT Net 100M",
+    "NumberOfQuantityInstallments": "",
+    "NumberOfRevenueInstallments": "",
+    "PricebookEntry": "BT-Net-100M_PricebookEntries.json",
+    "ProductCategoryCode": "",
+    "ProductCode": "BT_NET_100M",
+    "ProductLineCode": "",
+    "QuantityInstallmentPeriod": "",
+    "QuantityScheduleType": "",
+    "QuantityUnitOfMeasure": "",
+    "RecordTypeId": {
+        "DeveloperName": "Product",
+        "SobjectType": "Product2",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "RecordType/Product2/Product",
+        "VlocityRecordSObjectType": "RecordType"
+    },
+    "RevenueInstallmentPeriod": "",
+    "RevenueScheduleType": "",
+    "Sales_Positioning__c": "",
+    "StandardPricebookEntry": [
+        {
+            "%vlocity_namespace%__FloorPrice__c": "",
+            "%vlocity_namespace%__OverageCharge__c": "",
+            "%vlocity_namespace%__OverageUOM__c": "",
+            "%vlocity_namespace%__RecurringPrice__c": "",
+            "%vlocity_namespace%__RecurringUOM__c": "Monthly",
+            "IsActive": true,
+            "IsArchived": false,
+            "IsDerived": false,
+            "Name": "BT Net 100M",
+            "Pricebook2.Name": "Standard Price Book",
+            "Pricebook2Id": {
+                "Name": "Standard Price Book",
+                "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+                "VlocityLookupRecordSourceKey": "Pricebook2/Standard Price Book",
+                "VlocityRecordSObjectType": "Pricebook2"
+            },
+            "Product2.%vlocity_namespace%__GlobalKey__c": "4db3fc25-3289-11c6-1d5c-37ee7f0432f6",
+            "Product2Id": {
+                "%vlocity_namespace%__GlobalKey__c": "4db3fc25-3289-11c6-1d5c-37ee7f0432f6",
+                "VlocityDataPackType": "VlocityMatchingKeyObject",
+                "VlocityMatchingRecordSourceKey": "Product2/4db3fc25-3289-11c6-1d5c-37ee7f0432f6",
+                "VlocityRecordSObjectType": "Product2"
+            },
+            "ProductCode": "BT_NET_100M",
+            "UnitPrice": 0,
+            "UseStandardPrice": false,
+            "VlocityDataPackType": "SObject",
+            "VlocityRecordSObjectType": "PricebookEntry",
+            "VlocityRecordSourceKey": "PricebookEntry/Generated-1795874273"
+        }
+    ],
+    "StockKeepingUnit": "",
+    "TransferRecordMode": "",
+    "Type": "",
+    "UniversalProductCode": "",
+    "UsageModelType": "",
+    "VersionName": "",
+    "VlocityDataPackType": "SObject",
+    "VlocityRecordSObjectType": "Product2",
+    "VlocityRecordSourceKey": "Product2/4db3fc25-3289-11c6-1d5c-37ee7f0432f6"
+}

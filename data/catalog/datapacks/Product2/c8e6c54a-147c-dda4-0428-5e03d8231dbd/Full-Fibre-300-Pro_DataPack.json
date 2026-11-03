@@ -1,0 +1,504 @@
+{
+    "%vlocity_namespace%__ApprovedBy__c": "",
+    "%vlocity_namespace%__ApprovedOn__c": "",
+    "%vlocity_namespace%__AttributeAssignment__c": "Full-Fibre-300-Pro_AttributeAssignments.json",
+    "%vlocity_namespace%__AttributeDefaultValues__c": {
+        "BT_ATTR_BB_PLAN": "Pro",
+        "BT_ATTR_DOWNLOAD": "300 Mbps",
+        "BT_ATTR_EXTRAS": "Complete Wi-Fi + Static IP + Hybrid Backup",
+        "BT_ATTR_TECHNOLOGY": "FTTP",
+        "BT_ATTR_TERM": "24 months"
+    },
+    "%vlocity_namespace%__AttributeMetadata__c": {
+        "messages": [
+        ],
+        "records": [
+            {
+                "Code__c": "BT_ATTR_CAT_BROADBAND",
+                "Name": "BT Broadband Details",
+                "displaySequence": 6300,
+                "id": "a0YWs00000Ed2TJMAZ",
+                "messages": [
+                ],
+                "productAttributes": {
+                    "messages": [
+                    ],
+                    "records": [
+                        {
+                            "attributeId": "a0ZWs000006Qah7MAC",
+                            "cloneable": true,
+                            "code": "BT_ATTR_TECHNOLOGY",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 10,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Technology type",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "09ac8168-9218-88eb-75b6-9b4c1c702607",
+                                    "label": "FTTP",
+                                    "name": "09ac8168-9218-88eb-75b6-9b4c1c702607",
+                                    "readonly": false,
+                                    "value": "FTTP"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "eb8fab91-9e22-1920-350c-d17a6570f436",
+                                    "label": "SOGEA",
+                                    "name": "eb8fab91-9e22-1920-350c-d17a6570f436",
+                                    "readonly": false,
+                                    "value": "SOGEA"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006Qah8MAC",
+                            "cloneable": true,
+                            "code": "BT_ATTR_DOWNLOAD",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 20,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Download speed",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 40,
+                                    "id": "1df8eed9-8e9c-5957-e70d-1bbe14400575",
+                                    "label": "500 Mbps",
+                                    "name": "1df8eed9-8e9c-5957-e70d-1bbe14400575",
+                                    "readonly": false,
+                                    "value": "500 Mbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 50,
+                                    "id": "27bbb337-1b96-9b02-886c-da55679866ed",
+                                    "label": "900 Mbps",
+                                    "name": "27bbb337-1b96-9b02-886c-da55679866ed",
+                                    "readonly": false,
+                                    "value": "900 Mbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 60,
+                                    "id": "7de880f0-119e-5c66-9ea9-a96d4cff39c5",
+                                    "label": "1.6 Gbps",
+                                    "name": "7de880f0-119e-5c66-9ea9-a96d4cff39c5",
+                                    "readonly": false,
+                                    "value": "1.6 Gbps"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "92ea24c0-a171-c9be-f3f4-986ae547e504",
+                                    "label": "300 Mbps",
+                                    "name": "92ea24c0-a171-c9be-f3f4-986ae547e504",
+                                    "readonly": false,
+                                    "value": "300 Mbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "dc636afa-63c3-5fb4-8939-b829005bebe0",
+                                    "label": "76 Mbps",
+                                    "name": "dc636afa-63c3-5fb4-8939-b829005bebe0",
+                                    "readonly": false,
+                                    "value": "76 Mbps"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "e813830d-f746-b620-dce8-4d50980827d5",
+                                    "label": "150 Mbps",
+                                    "name": "e813830d-f746-b620-dce8-4d50980827d5",
+                                    "readonly": false,
+                                    "value": "150 Mbps"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006Qah9MAC",
+                            "cloneable": true,
+                            "code": "BT_ATTR_BB_PLAN",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 30,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Broadband plan",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "9ec63fe7-e2b2-3115-f6e2-b8eb8795074d",
+                                    "label": "Essential",
+                                    "name": "9ec63fe7-e2b2-3115-f6e2-b8eb8795074d",
+                                    "readonly": false,
+                                    "value": "Essential"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "ef7f4e7e-d494-4835-da18-9f252e951df7",
+                                    "label": "Pro",
+                                    "name": "ef7f4e7e-d494-4835-da18-9f252e951df7",
+                                    "readonly": false,
+                                    "value": "Pro"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "f0b9311e-aacb-c491-fc25-2f698acb1fb4",
+                                    "label": "Enhanced",
+                                    "name": "f0b9311e-aacb-c491-fc25-2f698acb1fb4",
+                                    "readonly": false,
+                                    "value": "Enhanced"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahAMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_EXTRAS",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 40,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Inclusive extras",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "2c47d152-ae9d-9974-cf69-48bfd9eb38e8",
+                                    "label": "Complete Wi-Fi",
+                                    "name": "2c47d152-ae9d-9974-cf69-48bfd9eb38e8",
+                                    "readonly": false,
+                                    "value": "Complete Wi-Fi"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "548d1d03-8bd1-495e-ffd0-13d56476f6fd",
+                                    "label": "None",
+                                    "name": "548d1d03-8bd1-495e-ffd0-13d56476f6fd",
+                                    "readonly": false,
+                                    "value": "None"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "91232dbd-9886-bd41-5426-fd59ad19cee2",
+                                    "label": "Complete Wi-Fi + Static IP + Hybrid Backup",
+                                    "name": "91232dbd-9886-bd41-5426-fd59ad19cee2",
+                                    "readonly": false,
+                                    "value": "Complete Wi-Fi + Static IP + Hybrid Backup"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahBMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_TERM",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 50,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Contract term",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "33357062-e068-7be9-b286-da41ed964937",
+                                    "label": "12 months",
+                                    "name": "33357062-e068-7be9-b286-da41ed964937",
+                                    "readonly": false,
+                                    "value": "12 months"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "6ef80b24-9f1c-bfc8-9933-9d2de6e6fa72",
+                                    "label": "36 months",
+                                    "name": "6ef80b24-9f1c-bfc8-9933-9d2de6e6fa72",
+                                    "readonly": false,
+                                    "value": "36 months"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "935fdd34-5030-c4f2-136e-9f5384a65a30",
+                                    "label": "24 months",
+                                    "name": "935fdd34-5030-c4f2-136e-9f5384a65a30",
+                                    "readonly": false,
+                                    "value": "24 months"
+                                }
+                            ]
+                        }
+                    ],
+                    "totalSize": 5
+                },
+                "shouldIncludeInTrimMode": false
+            }
+        ],
+        "totalSize": 1
+    },
+    "%vlocity_namespace%__AttributeRules__c": "",
+    "%vlocity_namespace%__AttributesMarkupConfig__c": "",
+    "%vlocity_namespace%__CategoryData__c": [
+        {
+            "actions": {
+            },
+            "childCategories": [
+                {
+                    "actions": {
+                    },
+                    "childCategories": [
+                    ],
+                    "displaySequence": -1,
+                    "fields": {
+                    },
+                    "id": "a16Ws000003o7vpIAA",
+                    "messages": [
+                    ],
+                    "name": "BT Broadband",
+                    "nameResult": {
+                    },
+                    "uiStates": {
+                    }
+                }
+            ],
+            "displaySequence": -1,
+            "fields": {
+            },
+            "id": "a16Ws000003NUWsIAO",
+            "messages": [
+            ],
+            "name": "Enterprise Catalog",
+            "nameResult": {
+            },
+            "uiStates": {
+            }
+        }
+    ],
+    "%vlocity_namespace%__ChangeDetectorImplementation__c": "",
+    "%vlocity_namespace%__ClassId__c": "",
+    "%vlocity_namespace%__DefaultImageId__c": "",
+    "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+    "%vlocity_namespace%__EndDate__c": "",
+    "%vlocity_namespace%__EndOfLifeDate__c": "",
+    "%vlocity_namespace%__FulfilmentStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__GlobalGroupKey__c": "2f6144ca-4ce0-60b5-f9ef-620fd4326906",
+    "%vlocity_namespace%__GlobalKey__c": "c8e6c54a-147c-dda4-0428-5e03d8231dbd",
+    "%vlocity_namespace%__HeaderData__c": "",
+    "%vlocity_namespace%__HelpText__c": "",
+    "%vlocity_namespace%__IsConfigurable__c": true,
+    "%vlocity_namespace%__IsCustomerSubscription__c": false,
+    "%vlocity_namespace%__IsLocationDependent__c": false,
+    "%vlocity_namespace%__IsNotAssetizable__c": false,
+    "%vlocity_namespace%__IsOrderable__c": true,
+    "%vlocity_namespace%__JeopardySafetyIntervalUnit__c": "Seconds",
+    "%vlocity_namespace%__JeopardySafetyInterval__c": "",
+    "%vlocity_namespace%__LifecycleStatus__c": "",
+    "%vlocity_namespace%__MainFeatureQuantityUom__c": "",
+    "%vlocity_namespace%__MainFeatureQuantity__c": "",
+    "%vlocity_namespace%__MainFeatureTermInDays__c": "",
+    "%vlocity_namespace%__Modification__c": "",
+    "%vlocity_namespace%__ObjectTypeId__c": {
+        "%vlocity_namespace%__GlobalKey__c": "eb34c717-b34c-4309-b3a1-3ef55594d0e7",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "%vlocity_namespace%__ObjectClass__c/eb34c717-b34c-4309-b3a1-3ef55594d0e7",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__ObjectClass__c"
+    },
+    "%vlocity_namespace%__ObjectTypeName__c": "BT Broadband Object Type",
+    "%vlocity_namespace%__ParentClassId__c": "",
+    "%vlocity_namespace%__PriceListEntry__c": "Full-Fibre-300-Pro_PriceListEntries.json",
+    "%vlocity_namespace%__ProductChildItem__c": "Full-Fibre-300-Pro_ProductChildItems.json",
+    "%vlocity_namespace%__ProductSpecId__c": "",
+    "%vlocity_namespace%__ProductTemplateProductId__c": "",
+    "%vlocity_namespace%__Scope__c": "Order Item",
+    "%vlocity_namespace%__SellingEndDate__c": "",
+    "%vlocity_namespace%__SellingStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__SpecificationSubType__c": "",
+    "%vlocity_namespace%__SpecificationType__c": "Offer",
+    "%vlocity_namespace%__StandardPremium__c": "",
+    "%vlocity_namespace%__Status__c": "Active",
+    "%vlocity_namespace%__SubType__c": "None",
+    "%vlocity_namespace%__TimeToLive__c": "",
+    "%vlocity_namespace%__TrackAsAgreement__c": false,
+    "%vlocity_namespace%__Type__c": "BT Broadband",
+    "%vlocity_namespace%__VendorAccountId__c": "",
+    "%vlocity_namespace%__VersionEndDateTime__c": "",
+    "%vlocity_namespace%__VersionLabel__c": "V1",
+    "%vlocity_namespace%__VersionStartDateTime__c": "",
+    "AvailabilityDate": "",
+    "BasedOnId": "",
+    "BusinessBrandId": "",
+    "CanUseQuantitySchedule": false,
+    "CanUseRevenueSchedule": false,
+    "Catalog_Snapshot__c": "",
+    "ConfigureDuringSale": "",
+    "CustomDecompositionScope": "",
+    "Decision_Model_Status__c": "",
+    "Decision_Model__c": "",
+    "DecompositionScope": "",
+    "Description": "FTTP business broadband, 300 Mbps download, Pro plan",
+    "DiscontinuedDate": "",
+    "DisplayUrl": "",
+    "EndOfLifeDate": "",
+    "ExternalDataSourceId": "",
+    "ExternalId": "",
+    "External_ID__c": "",
+    "Family": "Broadband",
+    "FulfillmentQtyCalcMethod": "",
+    "HarmonizedSystemCode": "",
+    "HelpText": "",
+    "IsActive": true,
+    "IsArchived": false,
+    "IsAssetizable": true,
+    "IsEnvrPrtcRegCompliant": false,
+    "IsSerialized": false,
+    "IsSoldOnlyWithOtherProds": false,
+    "MakeName": "",
+    "ManufacturerName": "",
+    "ManufacturerPartNumber": "",
+    "ModelName": "",
+    "ModelYear": "",
+    "ModelYearVersion": "",
+    "Name": "Full Fibre 300 Pro",
+    "NumberOfQuantityInstallments": "",
+    "NumberOfRevenueInstallments": "",
+    "PricebookEntry": "Full-Fibre-300-Pro_PricebookEntries.json",
+    "ProductCategoryCode": "",
+    "ProductCode": "BT_BB_300_PRO",
+    "ProductLineCode": "",
+    "QuantityInstallmentPeriod": "",
+    "QuantityScheduleType": "",
+    "QuantityUnitOfMeasure": "",
+    "RecordTypeId": {
+        "DeveloperName": "Product",
+        "SobjectType": "Product2",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "RecordType/Product2/Product",
+        "VlocityRecordSObjectType": "RecordType"
+    },
+    "RevenueInstallmentPeriod": "",
+    "RevenueScheduleType": "",
+    "Sales_Positioning__c": "",
+    "StandardPricebookEntry": [
+        {
+            "%vlocity_namespace%__FloorPrice__c": "",
+            "%vlocity_namespace%__OverageCharge__c": "",
+            "%vlocity_namespace%__OverageUOM__c": "",
+            "%vlocity_namespace%__RecurringPrice__c": "",
+            "%vlocity_namespace%__RecurringUOM__c": "Monthly",
+            "IsActive": true,
+            "IsArchived": false,
+            "IsDerived": false,
+            "Name": "Full Fibre 300 Pro",
+            "Pricebook2.Name": "Standard Price Book",
+            "Pricebook2Id": {
+                "Name": "Standard Price Book",
+                "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+                "VlocityLookupRecordSourceKey": "Pricebook2/Standard Price Book",
+                "VlocityRecordSObjectType": "Pricebook2"
+            },
+            "Product2.%vlocity_namespace%__GlobalKey__c": "c8e6c54a-147c-dda4-0428-5e03d8231dbd",
+            "Product2Id": {
+                "%vlocity_namespace%__GlobalKey__c": "c8e6c54a-147c-dda4-0428-5e03d8231dbd",
+                "VlocityDataPackType": "VlocityMatchingKeyObject",
+                "VlocityMatchingRecordSourceKey": "Product2/c8e6c54a-147c-dda4-0428-5e03d8231dbd",
+                "VlocityRecordSObjectType": "Product2"
+            },
+            "ProductCode": "BT_BB_300_PRO",
+            "UnitPrice": 0,
+            "UseStandardPrice": false,
+            "VlocityDataPackType": "SObject",
+            "VlocityRecordSObjectType": "PricebookEntry",
+            "VlocityRecordSourceKey": "PricebookEntry/Generated641220445"
+        }
+    ],
+    "StockKeepingUnit": "",
+    "TransferRecordMode": "",
+    "Type": "",
+    "UniversalProductCode": "",
+    "UsageModelType": "",
+    "VersionName": "",
+    "VlocityDataPackType": "SObject",
+    "VlocityRecordSObjectType": "Product2",
+    "VlocityRecordSourceKey": "Product2/c8e6c54a-147c-dda4-0428-5e03d8231dbd"
+}

@@ -1,0 +1,13 @@
+# Exports the BT demo catalog from a source org (Vlocity Build Tool).
+projectPath: ./datapacks
+expansionPath: .
+queries:
+  - VlocityDataPackType: Product2
+    query: SELECT Id FROM Product2 WHERE ProductCode LIKE 'BT\_%'
+  - VlocityDataPackType: Promotion
+    query: SELECT Id FROM vlocity_cmt__Promotion__c WHERE vlocity_cmt__Code__c IN ('BT_FULL_FIBRE_LAUNCH','BT_ENT_10_REC','BT_NET_ACC_RTR_20')
+  - VlocityDataPackType: Catalog
+    query: SELECT Id FROM vlocity_cmt__Catalog__c WHERE vlocity_cmt__CatalogCode__c IN ('BT_CAT_BROADBAND','BT_CAT_VOICE','BT_CAT_BTNET')
+maxDepth: -1
+continueAfterError: true
+compileOnBuild: false

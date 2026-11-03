@@ -1,0 +1,366 @@
+{
+    "%vlocity_namespace%__ApprovedBy__c": "",
+    "%vlocity_namespace%__ApprovedOn__c": "",
+    "%vlocity_namespace%__AttributeAssignment__c": "Digital-Voice-Premium_AttributeAssignments.json",
+    "%vlocity_namespace%__AttributeDefaultValues__c": {
+        "BT_ATTR_CALLING_PLAN": "UK & International",
+        "BT_ATTR_MAX_USERS": "50",
+        "BT_ATTR_VOICE_PKG": "Premium"
+    },
+    "%vlocity_namespace%__AttributeMetadata__c": {
+        "messages": [
+        ],
+        "records": [
+            {
+                "Code__c": "BT_ATTR_CAT_VOICE",
+                "Name": "BT Voice Details",
+                "displaySequence": 6320,
+                "id": "a0YWs00000Ed2TLMAZ",
+                "messages": [
+                ],
+                "productAttributes": {
+                    "messages": [
+                    ],
+                    "records": [
+                        {
+                            "attributeId": "a0ZWs000006QahFMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_VOICE_PKG",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 10,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Type of package",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "099db4b1-fc14-488e-888f-112d970eee95",
+                                    "label": "Essential",
+                                    "name": "099db4b1-fc14-488e-888f-112d970eee95",
+                                    "readonly": false,
+                                    "value": "Essential"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "53b02004-0529-2153-a959-08994bf6c89d",
+                                    "label": "Standard",
+                                    "name": "53b02004-0529-2153-a959-08994bf6c89d",
+                                    "readonly": false,
+                                    "value": "Standard"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "63a3aa9a-12d1-5973-1b43-c7cfad4db19f",
+                                    "label": "Premium",
+                                    "name": "63a3aa9a-12d1-5973-1b43-c7cfad4db19f",
+                                    "readonly": false,
+                                    "value": "Premium"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahGMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_CALLING_PLAN",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 20,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Calling plan",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "c7ee4e18-6da8-b448-8a39-8d23cb2757bd",
+                                    "label": "UK Unlimited",
+                                    "name": "c7ee4e18-6da8-b448-8a39-8d23cb2757bd",
+                                    "readonly": false,
+                                    "value": "UK Unlimited"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "e28bca22-21f2-73e9-61ad-7da2ae0f6112",
+                                    "label": "UK & International",
+                                    "name": "e28bca22-21f2-73e9-61ad-7da2ae0f6112",
+                                    "readonly": false,
+                                    "value": "UK & International"
+                                }
+                            ]
+                        },
+                        {
+                            "attributeId": "a0ZWs000006QahHMAS",
+                            "cloneable": true,
+                            "code": "BT_ATTR_MAX_USERS",
+                            "dataType": "text",
+                            "disabled": false,
+                            "displaySequence": 30,
+                            "filterable": true,
+                            "hasRules": false,
+                            "hidden": false,
+                            "inputType": "dropdown",
+                            "isNotAssetizable": true,
+                            "isNotTranslatable": false,
+                            "label": "Max users",
+                            "messages": [
+                            ],
+                            "multiselect": false,
+                            "readonly": false,
+                            "required": true,
+                            "userValues": null,
+                            "values": [
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 20,
+                                    "id": "0081aefe-8528-7c3f-3f20-6e71f6ebad5c",
+                                    "label": "25",
+                                    "name": "0081aefe-8528-7c3f-3f20-6e71f6ebad5c",
+                                    "readonly": false,
+                                    "value": "25"
+                                },
+                                {
+                                    "defaultSelected": true,
+                                    "disabled": false,
+                                    "displaySequence": 30,
+                                    "id": "a83d9869-fdd3-d3c1-2171-54d6e7c65d44",
+                                    "label": "50",
+                                    "name": "a83d9869-fdd3-d3c1-2171-54d6e7c65d44",
+                                    "readonly": false,
+                                    "value": "50"
+                                },
+                                {
+                                    "defaultSelected": false,
+                                    "disabled": false,
+                                    "displaySequence": 10,
+                                    "id": "f46ab304-57c6-e755-a317-7655c9e7e67e",
+                                    "label": "11",
+                                    "name": "f46ab304-57c6-e755-a317-7655c9e7e67e",
+                                    "readonly": false,
+                                    "value": "11"
+                                }
+                            ]
+                        }
+                    ],
+                    "totalSize": 3
+                },
+                "shouldIncludeInTrimMode": false
+            }
+        ],
+        "totalSize": 1
+    },
+    "%vlocity_namespace%__AttributeRules__c": "",
+    "%vlocity_namespace%__AttributesMarkupConfig__c": "",
+    "%vlocity_namespace%__CategoryData__c": [
+        {
+            "actions": {
+            },
+            "childCategories": [
+                {
+                    "actions": {
+                    },
+                    "childCategories": [
+                    ],
+                    "displaySequence": -1,
+                    "fields": {
+                    },
+                    "id": "a16Ws000003o7vrIAA",
+                    "messages": [
+                    ],
+                    "name": "BT Digital Voice",
+                    "nameResult": {
+                    },
+                    "uiStates": {
+                    }
+                }
+            ],
+            "displaySequence": -1,
+            "fields": {
+            },
+            "id": "a16Ws000003NUWsIAO",
+            "messages": [
+            ],
+            "name": "Enterprise Catalog",
+            "nameResult": {
+            },
+            "uiStates": {
+            }
+        }
+    ],
+    "%vlocity_namespace%__ChangeDetectorImplementation__c": "",
+    "%vlocity_namespace%__ClassId__c": "",
+    "%vlocity_namespace%__DefaultImageId__c": "",
+    "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+    "%vlocity_namespace%__EndDate__c": "",
+    "%vlocity_namespace%__EndOfLifeDate__c": "",
+    "%vlocity_namespace%__FulfilmentStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__GlobalGroupKey__c": "d1b62008-d37b-ad11-b89c-ecff2bbfe646",
+    "%vlocity_namespace%__GlobalKey__c": "66745d4f-0948-862c-c222-496bfe7f4ef2",
+    "%vlocity_namespace%__HeaderData__c": "",
+    "%vlocity_namespace%__HelpText__c": "",
+    "%vlocity_namespace%__IsConfigurable__c": true,
+    "%vlocity_namespace%__IsCustomerSubscription__c": false,
+    "%vlocity_namespace%__IsLocationDependent__c": false,
+    "%vlocity_namespace%__IsNotAssetizable__c": false,
+    "%vlocity_namespace%__IsOrderable__c": true,
+    "%vlocity_namespace%__JeopardySafetyIntervalUnit__c": "Seconds",
+    "%vlocity_namespace%__JeopardySafetyInterval__c": "",
+    "%vlocity_namespace%__LifecycleStatus__c": "",
+    "%vlocity_namespace%__MainFeatureQuantityUom__c": "",
+    "%vlocity_namespace%__MainFeatureQuantity__c": "",
+    "%vlocity_namespace%__MainFeatureTermInDays__c": "",
+    "%vlocity_namespace%__Modification__c": "",
+    "%vlocity_namespace%__ObjectTypeId__c": {
+        "%vlocity_namespace%__GlobalKey__c": "c9165020-2321-4912-8ba0-0467f31eedf7",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "%vlocity_namespace%__ObjectClass__c/c9165020-2321-4912-8ba0-0467f31eedf7",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__ObjectClass__c"
+    },
+    "%vlocity_namespace%__ObjectTypeName__c": "BT Digital Voice Object Type",
+    "%vlocity_namespace%__ParentClassId__c": "",
+    "%vlocity_namespace%__PriceListEntry__c": "Digital-Voice-Premium_PriceListEntries.json",
+    "%vlocity_namespace%__ProductChildItem__c": "Digital-Voice-Premium_ProductChildItems.json",
+    "%vlocity_namespace%__ProductSpecId__c": "",
+    "%vlocity_namespace%__ProductTemplateProductId__c": "",
+    "%vlocity_namespace%__Scope__c": "Order Item",
+    "%vlocity_namespace%__SellingEndDate__c": "",
+    "%vlocity_namespace%__SellingStartDate__c": "2026-01-01T08:00:00.000Z",
+    "%vlocity_namespace%__SpecificationSubType__c": "",
+    "%vlocity_namespace%__SpecificationType__c": "Offer",
+    "%vlocity_namespace%__StandardPremium__c": "",
+    "%vlocity_namespace%__Status__c": "Active",
+    "%vlocity_namespace%__SubType__c": "None",
+    "%vlocity_namespace%__TimeToLive__c": "",
+    "%vlocity_namespace%__TrackAsAgreement__c": false,
+    "%vlocity_namespace%__Type__c": "BT Digital Voice",
+    "%vlocity_namespace%__VendorAccountId__c": "",
+    "%vlocity_namespace%__VersionEndDateTime__c": "",
+    "%vlocity_namespace%__VersionLabel__c": "V1",
+    "%vlocity_namespace%__VersionStartDateTime__c": "",
+    "AvailabilityDate": "",
+    "BasedOnId": "",
+    "BusinessBrandId": "",
+    "CanUseQuantitySchedule": false,
+    "CanUseRevenueSchedule": false,
+    "Catalog_Snapshot__c": "",
+    "ConfigureDuringSale": "",
+    "CustomDecompositionScope": "",
+    "Decision_Model_Status__c": "",
+    "Decision_Model__c": "",
+    "DecompositionScope": "",
+    "Description": "Cloud voice Premium package with UK & International calling for up to 50 users",
+    "DiscontinuedDate": "",
+    "DisplayUrl": "",
+    "EndOfLifeDate": "",
+    "ExternalDataSourceId": "",
+    "ExternalId": "",
+    "External_ID__c": "",
+    "Family": "Digital Voice",
+    "FulfillmentQtyCalcMethod": "",
+    "HarmonizedSystemCode": "",
+    "HelpText": "",
+    "IsActive": true,
+    "IsArchived": false,
+    "IsAssetizable": true,
+    "IsEnvrPrtcRegCompliant": false,
+    "IsSerialized": false,
+    "IsSoldOnlyWithOtherProds": false,
+    "MakeName": "",
+    "ManufacturerName": "",
+    "ManufacturerPartNumber": "",
+    "ModelName": "",
+    "ModelYear": "",
+    "ModelYearVersion": "",
+    "Name": "Digital Voice Premium",
+    "NumberOfQuantityInstallments": "",
+    "NumberOfRevenueInstallments": "",
+    "PricebookEntry": "Digital-Voice-Premium_PricebookEntries.json",
+    "ProductCategoryCode": "",
+    "ProductCode": "BT_DV_PREMIUM",
+    "ProductLineCode": "",
+    "QuantityInstallmentPeriod": "",
+    "QuantityScheduleType": "",
+    "QuantityUnitOfMeasure": "",
+    "RecordTypeId": {
+        "DeveloperName": "Product",
+        "SobjectType": "Product2",
+        "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+        "VlocityLookupRecordSourceKey": "RecordType/Product2/Product",
+        "VlocityRecordSObjectType": "RecordType"
+    },
+    "RevenueInstallmentPeriod": "",
+    "RevenueScheduleType": "",
+    "Sales_Positioning__c": "",
+    "StandardPricebookEntry": [
+        {
+            "%vlocity_namespace%__FloorPrice__c": "",
+            "%vlocity_namespace%__OverageCharge__c": "",
+            "%vlocity_namespace%__OverageUOM__c": "",
+            "%vlocity_namespace%__RecurringPrice__c": "",
+            "%vlocity_namespace%__RecurringUOM__c": "Monthly",
+            "IsActive": true,
+            "IsArchived": false,
+            "IsDerived": false,
+            "Name": "Digital Voice Premium",
+            "Pricebook2.Name": "Standard Price Book",
+            "Pricebook2Id": {
+                "Name": "Standard Price Book",
+                "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+                "VlocityLookupRecordSourceKey": "Pricebook2/Standard Price Book",
+                "VlocityRecordSObjectType": "Pricebook2"
+            },
+            "Product2.%vlocity_namespace%__GlobalKey__c": "66745d4f-0948-862c-c222-496bfe7f4ef2",
+            "Product2Id": {
+                "%vlocity_namespace%__GlobalKey__c": "66745d4f-0948-862c-c222-496bfe7f4ef2",
+                "VlocityDataPackType": "VlocityMatchingKeyObject",
+                "VlocityMatchingRecordSourceKey": "Product2/66745d4f-0948-862c-c222-496bfe7f4ef2",
+                "VlocityRecordSObjectType": "Product2"
+            },
+            "ProductCode": "BT_DV_PREMIUM",
+            "UnitPrice": 0,
+            "UseStandardPrice": false,
+            "VlocityDataPackType": "SObject",
+            "VlocityRecordSObjectType": "PricebookEntry",
+            "VlocityRecordSourceKey": "PricebookEntry/Generated1568109215"
+        }
+    ],
+    "StockKeepingUnit": "",
+    "TransferRecordMode": "",
+    "Type": "",
+    "UniversalProductCode": "",
+    "UsageModelType": "",
+    "VersionName": "",
+    "VlocityDataPackType": "SObject",
+    "VlocityRecordSObjectType": "Product2",
+    "VlocityRecordSourceKey": "Product2/66745d4f-0948-862c-c222-496bfe7f4ef2"
+}

@@ -1,0 +1,8 @@
+# Deploys the BT demo catalog into a target org (Vlocity Build Tool). Upserts by global key; never deletes existing records.
+projectPath: ./datapacks
+expansionPath: .
+delete: false
+activate: true
+autoRetryErrors: true
+continueAfterError: true
+compileOnBuild: false

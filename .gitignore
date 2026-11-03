@@ -1,0 +1,11 @@
+node_modules/
+__pycache__/
+*.pyc
+.sf/
+.sfdx/
+data/catalog/staging/
+data/catalog/vlocity-temp/
+VlocityBuildLog.yaml
+VlocityBuildErrors.log
+*.log
+.DS_Store

@@ -1,0 +1,16 @@
+[
+    "ObjectClass/104d9898c04874d0fbac36e125fa1369",
+    "ObjectClass/20b4f77bd00b4f63a49ec8e08f3bf6a6",
+    "ObjectClass/517349a3cdc1acf50617693e3ba33988",
+    "PricingVariable/OT_STD_CST",
+    "PricingVariable/OT_STD_PRC",
+    "PricingVariable/OT_STD_PRC_ADJ_ABS",
+    "PricingVariable/OT_STD_PRC_ADJ_PCT",
+    "PricingVariable/REC_MNTH_STD_CST",
+    "PricingVariable/REC_MNTH_STD_PRC",
+    "PricingVariable/REC_MNTH_STD_PRC_ADJ_ABS",
+    "PricingVariable/REC_MNTH_STD_PRC_ADJ_PCT",
+    "Promotion/1eeb2e0e-2b3f-2bd2-f1f8-f30aab183fd6",
+    "Promotion/53d4839f-1fc9-9e50-9209-73c881c5d6c6",
+    "Promotion/dfb38767-3761-da58-9166-dcf75c595938"
+]

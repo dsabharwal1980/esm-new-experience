@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil } from 'lucide-react';
+import { api, type Context, type Product, type QuoteLineProduct, type QuoteSummary, type ScopeParams } from '@/api/esmCart';
+import FindProducts, { type Configuration, newConfiguration, hasContent } from './FindProducts';
+import WorkingCart from './WorkingCart';
+import LocationsTab from './LocationsTab';
+import SummaryTab from './SummaryTab';
+import { registerDiscounts } from './Waterfall';
+import { IconTile } from './ui';
+
+type Tab = 'summary' | 'locations' | 'subscribers' | 'add';
+const params = () => new URLSearchParams(window.location.search);
+const qp = (k: string) => params().get(k) || params().get(`c__${k}`);
+function scopeFromUrl(): ScopeParams {
+  const list = (k: string) => (qp(k) || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return { groupIds: list('groupIds'), memberIds: list('memberIds') };
+}
+/** Opening from the ESM Locations tab passes the selection, so the user lands straight on Add products. */
+function initialTab(): Tab {
+  const t = qp('tab') as Tab | null;
+  if (t && ['summary', 'locations', 'subscribers', 'add'].includes(t)) return t;
+  const s = scopeFromUrl();
+  return s.groupIds?.length || s.memberIds?.length || qp('step') ? 'add' : 'summary';
+}
+
+export default function Home() {
+  const [quotes, setQuotes] = useState<QuoteSummary[]>([]);
+  const [quoteId, setQuoteId] = useState<string | null>(qp('quoteId'));
+  const [quoteCtx, setQuoteCtx] = useState<Context | null>(null);   // whole quote (Summary, Locations)
+  const [ctx, setCtx] = useState<Context | null>(null);             // selected locations (Add products)
+  const [products, setProducts] = useState<Product[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(initialTab());
+  const [scope, setScope] = useState<ScopeParams>(scopeFromUrl());
+  const [step, setStep] = useState<'find' | 'configure'>('find');
+  const [configs, setConfigs] = useState<Configuration[]>([newConfiguration(0)]);
+  const [edit, setEdit] = useState<QuoteLineProduct | null>(null);
+  const [summaryCount, setSummaryCount] = useState<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const ready = configs.filter(hasContent);
+  /* one rule for every way out of the working cart: confirm and cancel it first */
+  const leaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const registerLeave = (fn: (() => Promise<boolean>) | null) => { leaveRef.current = fn; };
+  const go = async (fn: () => void) => { if (leaveRef.current && !(await leaveRef.current())) return; leaveRef.current = null; fn(); };
+  const scopeKey = JSON.stringify(scope);
+
+  useEffect(() => {
+    api.quotes().then((data) => {
+      setQuotes(data.quotes);
+      if (!quoteId && data.quotes.length) setQuoteId((data.quotes.find((q) => q.members > 0) ?? data.quotes[0]).id);
+    }).catch((e) => setError(String(e.message ?? e)));
+  }, []);
+  useEffect(() => {
+    if (!quoteId) return;
+    if (!refresh) setQuoteCtx(null);
+    setError(null);
+    Promise.all([api.context(quoteId), api.catalog(quoteId)])
+      .then(([c, p]) => { registerDiscounts((c.quoteAdjustments ?? []).filter((a) => a.kind === 'discount')); setQuoteCtx(c); setProducts(p.products); })
+      .catch((e) => setError(String(e.message ?? e)));
+  }, [quoteId, refresh]);
+  useEffect(() => {
+    if (!quoteId) return;
+    setCtx(null); setStep('find'); setConfigs([newConfiguration(0)]);
+    api.context(quoteId, scope).then((c) => setCtx(c)).catch((e) => setError(String(e.message ?? e)));
+  }, [quoteId, scopeKey]);
+
+  const openAddProducts = (s: ScopeParams) => { setEdit(null); setScope(s); setTab('add'); };
+  const openEdit = (p: QuoteLineProduct) => { setEdit(p); setTab('add'); };
+
+  const head = quoteCtx;
+  const TABS: { key: Tab; label: string; icon: typeof ListOrdered }[] = [
+    { key: 'summary', label: `Summary (${summaryCount ?? '…'})`, icon: ListOrdered },
+    { key: 'locations', label: `Location (${head ? head.scope.quoteTotal.toLocaleString() : '…'})`, icon: MapPin },
+    { key: 'subscribers', label: 'Subscriber (0)', icon: Users },
+    ...(tab === 'add' ? [{ key: 'add' as Tab, label: edit ? `Working cart · editing ${edit.name}` : 'Working cart · add products', icon: edit ? Pencil : ShoppingCart }] : []),
+  ];
+
+  const PATH = [
+    { key: 'locations', label: 'Locations selected', done: true },
+    { key: 'find', label: 'Find products', icon: Search },
+    { key: 'configure', label: 'Configure & price', icon: SlidersHorizontal },
+  ] as const;
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-sm text-gray-900">
+      {/* ESM enterprise quote header (as today) + tabs */}
+      <header className="mx-4 mt-4 rounded-md border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-start gap-3 px-4 pt-4">
+          <IconTile icon={FileText} color="bg-[#88c651]" size="lg" solid />
+          <div className="grid gap-0.5">
+            <span className="text-xs text-brand">{head ? `${head.quote.accountName} > ${head.quote.name}` : ''}</span>
+            <h1 className="text-lg font-bold">{head ? head.quote.name : 'Loading quote…'}</h1>
+            <span className="text-xs text-gray-500">Enterprise Quote</span>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {quotes.length > 1 && (
+              <select title="Switch quote (prototype only)" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs" value={quoteId ?? ''} onChange={(e) => { const v = e.target.value; go(() => { setQuoteId(v); setEdit(null); }); }}>
+                {quotes.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+              </select>
+            )}
+            <div className="flex">
+              <button disabled className="rounded-l-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Add Assets</button>
+              <button onClick={() => go(() => { setEdit(null); setStep('find'); setTab('locations'); })} className="rounded-r-full border-y border-r border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50">Add Products</button>
+            </div>
+            <div className="flex">
+              <button disabled className="rounded-l-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Configure Enterprise Guided Quote</button>
+              <button disabled className="border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Price Changes</button>
+              <button disabled className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Create Final Orders</button>
+            </div>
+          </div>
+        </div>
+        {head && (
+          <dl className="flex flex-wrap gap-x-8 gap-y-2 px-4 pt-3">
+            {[['One Time Total', head.quote.oneTimeTotal], ['Monthly Total', head.quote.recurringTotal], ['Quote Total', head.quote.oneTimeTotal]].map(([l, v]) => (
+              <div key={l as string} className="grid gap-0.5"><dt className="text-xs text-gray-500">{l}</dt><dd className="font-bold tabular-nums">{v == null ? '—' : '€' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd></div>
+            ))}
+          </dl>
+        )}
+        <nav className="mt-3 flex gap-1 border-t border-gray-200 px-4">
+          {TABS.map((t) => (
+            <button key={t.key} onClick={() => { if (t.key === tab) return; go(() => { if (t.key !== 'add') setEdit(null); setTab(t.key); }); }}
+              className={'-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 ' + (tab === t.key ? 'border-brand font-bold text-brand' : 'border-transparent text-gray-700 hover:border-gray-300')}>
+              {t.key === 'add' && <t.icon className="size-4" />}{t.label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="grid gap-4 p-4">
+        {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
+        {!quoteCtx ? (
+          <div className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" /> Loading quote, locations and catalog…</div>
+        ) : tab === 'summary' ? (
+          <SummaryTab key={refresh} ctx={quoteCtx} onEdit={openEdit} onCount={setSummaryCount} />
+        ) : tab === 'locations' ? (
+          <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} />
+        ) : tab === 'subscribers' ? (
+          <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="grid gap-0.5 text-xs text-gray-600">Group by<select className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900"><option>No Grouping</option></select></label>
+            </div>
+            <table className="w-full text-left text-sm"><thead className="bg-gray-50 text-xs font-semibold text-gray-700"><tr><th className="w-8 p-2" /><th className="p-2">Member/Group</th><th className="p-2">Subscriber Name</th><th className="p-2">Phone Number</th><th className="p-2">Email</th></tr></thead>
+              <tbody><tr className="border-t border-gray-200"><td colSpan={5} className="p-3 text-gray-500"><Info className="mr-1 inline size-4" />No subscribers on this quote. This tab is unchanged: select subscribers here and click Add Products, the same as for locations.</td></tr></tbody></table>
+          </section>
+        ) : edit ? (
+          <WorkingCart registerLeave={registerLeave} ctx={quoteCtx} scope={{}} products={products} configs={[]} edit={edit} onBack={() => { setEdit(null); setTab('summary'); }} onDone={() => { setEdit(null); setRefresh((n) => n + 1); setTab('summary'); }} />
+        ) : !ctx ? (
+          <div className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" /> Loading selected locations…</div>
+        ) : (
+          <>
+            {/* Lightning path for the add-products journey */}
+            <nav className="flex gap-1">
+              {PATH.map((p, i) => {
+                const current = p.key === step;
+                const done = 'done' in p || (p.key === 'find' && step === 'configure');
+                const clickable = p.key === 'locations' || p.key === 'find' || (p.key === 'configure' && ready.length > 0);
+                return (
+                  <button key={p.key} disabled={!clickable} onClick={() => { if (current) return; if (p.key === 'locations') go(() => { setStep('find'); setTab('locations'); }); else if (p.key === 'find') go(() => setStep('find')); else setStep('configure'); }}
+                    className={'flex flex-1 items-center justify-center gap-1.5 py-2 text-xs font-medium ' + (i === 0 ? 'rounded-l-full ' : '') + (i === PATH.length - 1 ? 'rounded-r-full ' : '') +
+                      (current ? 'bg-brand-dark text-white' : done ? 'bg-green-700 text-white' : 'bg-gray-200 text-gray-700')}>
+                    {done && !current ? <Check className="size-3.5" /> : 'icon' in p ? <p.icon className="size-3.5" /> : null}
+                    {p.key === 'locations' ? (() => { const gs = ctx.scope.byGroup.filter((g) => g.key !== 'Not in a group'); return `${gs.length ? gs.map((g) => `${g.key} (${g.count.toLocaleString()})`).join(' + ') + ' · ' : ''}${ctx.scope.total.toLocaleString()} locations selected`; })() : p.label}
+                  </button>
+                );
+              })}
+            </nav>
+            {step === 'find' ? (
+              <FindProducts ctx={ctx} scope={scope} products={products} configs={configs} onChange={setConfigs} onConfigure={() => setStep('configure')} />
+            ) : (
+              <WorkingCart registerLeave={registerLeave} ctx={ctx} scope={scope} products={products} configs={ready} onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))} onBack={() => setStep('find')} onDone={() => { setRefresh((n) => n + 1); setTab('summary'); }}
+                onNext={(ids) => { setRefresh((n) => n + 1); if (ids && ids.length) openAddProducts({ memberIds: ids }); else { setStep('find'); setConfigs([newConfiguration(0)]); setTab('locations'); } }} />
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,83 @@
+[
+    {
+        "%vlocity_namespace%__CatalogId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Catalog__c/eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Catalog__c"
+        },
+        "%vlocity_namespace%__CatalogId__r.%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+        "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+        "%vlocity_namespace%__EndDate__c": "",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__ItemType__c": "Product",
+        "%vlocity_namespace%__Product2Id__c": {
+            "%vlocity_namespace%__GlobalKey__c": "047e7c1e-e802-55e0-c6f4-a35fb8acaf82",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/047e7c1e-e802-55e0-c6f4-a35fb8acaf82",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__Product2Id__r.%vlocity_namespace%__GlobalKey__c": "047e7c1e-e802-55e0-c6f4-a35fb8acaf82",
+        "%vlocity_namespace%__ProductGroupKey__c": "66b2edab-ef13-7887-d2b3-c912cda23249",
+        "%vlocity_namespace%__PromotionId__c": "",
+        "%vlocity_namespace%__SequenceNumber__c": 230,
+        "Name": "Digital Voice Essential",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__CatalogProductRelationship__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__CatalogProductRelationship__c/Generated1071285524"
+    },
+    {
+        "%vlocity_namespace%__CatalogId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Catalog__c/eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Catalog__c"
+        },
+        "%vlocity_namespace%__CatalogId__r.%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+        "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+        "%vlocity_namespace%__EndDate__c": "",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__ItemType__c": "Product",
+        "%vlocity_namespace%__Product2Id__c": {
+            "%vlocity_namespace%__GlobalKey__c": "66745d4f-0948-862c-c222-496bfe7f4ef2",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/66745d4f-0948-862c-c222-496bfe7f4ef2",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__Product2Id__r.%vlocity_namespace%__GlobalKey__c": "66745d4f-0948-862c-c222-496bfe7f4ef2",
+        "%vlocity_namespace%__ProductGroupKey__c": "d1b62008-d37b-ad11-b89c-ecff2bbfe646",
+        "%vlocity_namespace%__PromotionId__c": "",
+        "%vlocity_namespace%__SequenceNumber__c": 250,
+        "Name": "Digital Voice Premium",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__CatalogProductRelationship__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__CatalogProductRelationship__c/Generated1922501249"
+    },
+    {
+        "%vlocity_namespace%__CatalogId__c": {
+            "%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityDataPackType": "VlocityMatchingKeyObject",
+            "VlocityMatchingRecordSourceKey": "%vlocity_namespace%__Catalog__c/eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+            "VlocityRecordSObjectType": "%vlocity_namespace%__Catalog__c"
+        },
+        "%vlocity_namespace%__CatalogId__r.%vlocity_namespace%__GlobalKey__c": "eaa22b7e-7caf-44bd-9023-5524e3cf3555",
+        "%vlocity_namespace%__EffectiveDate__c": "2026-01-01",
+        "%vlocity_namespace%__EndDate__c": "",
+        "%vlocity_namespace%__IsActive__c": true,
+        "%vlocity_namespace%__ItemType__c": "Product",
+        "%vlocity_namespace%__Product2Id__c": {
+            "%vlocity_namespace%__GlobalKey__c": "d3176a13-9d00-dabd-61b9-623a8407f9e4",
+            "VlocityDataPackType": "VlocityLookupMatchingKeyObject",
+            "VlocityLookupRecordSourceKey": "Product2/d3176a13-9d00-dabd-61b9-623a8407f9e4",
+            "VlocityRecordSObjectType": "Product2"
+        },
+        "%vlocity_namespace%__Product2Id__r.%vlocity_namespace%__GlobalKey__c": "d3176a13-9d00-dabd-61b9-623a8407f9e4",
+        "%vlocity_namespace%__ProductGroupKey__c": "b6d50b6b-54cb-fe48-9f76-fd1723da9748",
+        "%vlocity_namespace%__PromotionId__c": "",
+        "%vlocity_namespace%__SequenceNumber__c": 240,
+        "Name": "Digital Voice Standard",
+        "VlocityDataPackType": "SObject",
+        "VlocityRecordSObjectType": "%vlocity_namespace%__CatalogProductRelationship__c",
+        "VlocityRecordSourceKey": "%vlocity_namespace%__CatalogProductRelationship__c/Generated-917908129"
+    }
+]
