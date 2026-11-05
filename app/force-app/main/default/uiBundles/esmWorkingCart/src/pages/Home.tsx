@@ -133,7 +133,7 @@ export default function Home() {
         ) : tab === 'summary' ? (
           <SummaryTab key={refresh} ctx={quoteCtx} onEdit={openEdit} onCount={setSummaryCount} />
         ) : tab === 'locations' ? (
-          <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} />
+          <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} onChanged={() => setRefresh((r) => r + 1)} />
         ) : tab === 'subscribers' ? (
           <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-end gap-3">

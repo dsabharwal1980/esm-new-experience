@@ -11,6 +11,7 @@ import { createDataSDK } from '@salesforce/platform-sdk';
 export type Member = {
   id: string; name: string; type?: string; street?: string; city?: string; postalCode?: string;
   country?: string; addressStatus?: string; connectionType?: string; maxDownload?: string | number; maxUpload?: string | number; group?: string;
+  groupId?: string; createdDate?: string;
 };
 export type QuoteInfo = { id: string; name: string; status: string; accountName: string; accountId?: string; priceList: string; priceListId?: string; oneTimeTotal: number; recurringTotal: number; totalSalesValue?: number };
 export type Bucket = { key: string; count: number; id?: string };
@@ -23,10 +24,21 @@ export type QuoteAdjustment = {
   productNames?: string[]; createdBy?: string; createdDate?: string;
 };
 export type TrailStep = { source: 'list' | 'quote' | 'cart'; kind: 'list' | 'promotion' | 'discount' | 'adjustment' | 'rule'; label: string; how: string; amount: number; running?: number; promotionId?: string; adjustmentId?: string; discountId?: string };
-export type QuoteLineVariant = { count: number; lineNumber?: string; action?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null };
+export type QuoteLineVariant = { count: number; lineNumber?: string; action?: string; createdDate?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null };
 export type QuoteLineProduct = { productId: string; name: string; lines: number; variants: QuoteLineVariant[] };
 export type Context = { quote: QuoteInfo; members: Member[]; scope: Scope; appliedPromotions: { id: string; name: string; status?: string }[]; quoteAdjustments?: QuoteAdjustment[] };
 export type MemberPage = { total: number; page: number; pageSize: number; rows: Member[] };
+/* ---------- Summary and Location tab filters ---------- */
+export type Facet = { id?: string; name: string; count: number };
+export type SummaryFacets = { rootProducts: Facet[]; childProducts: Facet[]; groups: Facet[]; actions: Facet[]; firstAdded?: string; lastAdded?: string; total: number };
+export type SummaryFilters = { addedFrom?: string; addedTo?: string; rootProductIds?: string[]; childProductId?: string; appliedTo?: '' | 'group' | 'location';
+  groupIds?: string[]; actions?: string[]; minMonthly?: string; maxMonthly?: string; priceChanges?: string[]; sort?: string };
+export type MemberFacets = { groups: Facet[]; cities: Facet[]; connectionTypes: Facet[]; addressStatuses: Facet[]; offers?: Facet[]; notChecked?: number; quoted?: number; notQuoted?: number; firstAdded?: string; lastAdded?: string };
+export type MemberIdResult = { ids: string[]; total: number; unmatched: string[]; inGroups: Facet[]; ungrouped: number; ungroupedIds: string[] };
+export type MemberFilters = { addedFrom?: string; addedTo?: string; groupIds?: string[]; cities?: string[]; connectionTypes?: string[]; addressStatuses?: string[];
+  products?: '' | 'with' | 'without'; list?: string[]; offerIds?: string[]; sort?: string };
+const cleanF = (f?: object) => Object.fromEntries(Object.entries(f ?? {}).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)));
+const filtersQs = (f?: object) => { const clean = cleanF(f); return Object.keys(clean).length ? `&filters=${encodeURIComponent(JSON.stringify(clean))}` : ''; };
 export type ScopeParams = { groupIds?: string[]; memberIds?: string[] };
 export type MemberQuery = { scope?: ScopeParams; search?: string; groupId?: string; page?: number; pageSize?: number; targetGroupIds?: string[]; connectionType?: string; city?: string };
 export type Product = { id: string; name: string; code: string; family?: string; description?: string; recurring?: number | null; oneTime?: number | null; pricebookEntryId?: string; catalog?: string; subCatalog?: string; attributes?: Record<string, string | string[]> };
@@ -161,7 +173,14 @@ export const api = {
   catalog: (quoteId: string) => get<{ products: Product[] }>(`${BASE}/catalog?quoteId=${encodeURIComponent(quoteId)}`),
   /** Lines of a quote or working cart with the actual price waterfall from the pricing log. */
   /** Summary tab: one row per root line (a location or a quote group), paged, as in ESM. */
-  summaryLines: (quoteId: string, page = 1, pageSize = 10, search = '') => get<{ total: number; page: number; pageSize: number; rows: QuoteLineProduct[] }>(`${BASE}/summarylines?quoteId=${encodeURIComponent(quoteId)}&page=${page}&pageSize=${pageSize}${search ? `&search=${encodeURIComponent(search)}` : ''}`),
+  summaryLines: (quoteId: string, page = 1, pageSize = 10, search = '', filters?: SummaryFilters) => get<{ total: number; page: number; pageSize: number; rows: QuoteLineProduct[]; recurringTotal?: number; oneTimeTotal?: number }>(`${BASE}/summarylines?quoteId=${encodeURIComponent(quoteId)}&page=${page}&pageSize=${pageSize}${search ? `&search=${encodeURIComponent(search)}` : ''}${filtersQs(filters)}`),
+  summaryFacets: (quoteId: string, rootProductIds: string[] = []) => get<SummaryFacets>(`${BASE}/summaryfacets?quoteId=${encodeURIComponent(quoteId)}${rootProductIds.length ? `&rootProductIds=${rootProductIds.join(',')}` : ''}`),
+  /* POST so a pasted list of hundreds of sites fits */
+  memberList: (quoteId: string, page: number, pageSize: number, search: string, filters?: MemberFilters) => post<MemberPage>(`${BASE}/memberlist`, { quoteId, page, pageSize, search, filters: cleanF(filters) }),
+  memberListIds: (quoteId: string, search: string, filters?: MemberFilters) => post<MemberIdResult>(`${BASE}/memberlistids`, { quoteId, search, filters: cleanF(filters) }),
+  /** Standard ESM procedure: creates a quote group and moves the given locations into it. */
+  createGroup: (quoteId: string, name: string, memberIds: string[]) => post<any>(`${IP}/create_NewGroupAssignMembers/`, { GroupName: name, MemberType: 'Location', SalesQuoteId: quoteId, Members: memberIds.map((Id) => ({ Id })) }),
+  memberFacets: (quoteId: string) => get<MemberFacets>(`${BASE}/memberfacets?quoteId=${encodeURIComponent(quoteId)}`),
   quoteLines: (quoteId: string, scope?: ScopeParams) => get<{ products: QuoteLineProduct[] }>(`${BASE}/quotelines?quoteId=${encodeURIComponent(quoteId)}${scopeQs(scope)}`),
 
   /* ---------- standard ESM procedures ---------- */

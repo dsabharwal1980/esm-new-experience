@@ -51,7 +51,11 @@ global with sharing class EsmCartApi {
             else if (a == 'catalog') out = getCatalog(p.get('quoteId'), p.get('search'));
             else if (a == 'cart')    out = getCart(p.get('cartId'));
             else if (a == 'quotelines') out = getQuoteLines(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'));
-            else if (a == 'summarylines') out = getSummaryLines(p.get('quoteId'), p.get('page'), p.get('pageSize'), p.get('search'));
+            else if (a == 'summarylines') out = getSummaryLines(p.get('quoteId'), p.get('page'), p.get('pageSize'), p.get('search'), p.get('filters'));
+            else if (a == 'summaryfacets') out = getSummaryFacets(p.get('quoteId'), p.get('rootProductIds'));
+            else if (a == 'memberlist') out = getMemberList(p.get('quoteId'), p.get('page'), p.get('pageSize'), p.get('search'), p.get('filters'));
+            else if (a == 'memberlistids') out = getMemberListIds(p.get('quoteId'), p.get('search'), p.get('filters'));
+            else if (a == 'memberfacets') out = getMemberFacets(p.get('quoteId'));
             else if (a == 'appliedpromotions') out = getAppliedPromotions(p.get('cartId'));
             else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'));
             else if (a == 'templates') out = getTemplates(p.get('quoteId'));
@@ -425,6 +429,8 @@ global with sharing class EsmCartApi {
             if (a == 'save')            out = saveToQuote(b);
             else if (a == 'finishedit') out = finishEdit(b);
             else if (a == 'applytemplate') out = applyTemplate(b);
+            else if (a == 'memberlist') out = getMemberList(String.valueOf(b.get('quoteId')), b.get('page') == null ? null : String.valueOf(b.get('page')), b.get('pageSize') == null ? null : String.valueOf(b.get('pageSize')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
+            else if (a == 'memberlistids') out = getMemberListIds(String.valueOf(b.get('quoteId')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
         } catch (Exception e) {
             out = new Map<String, Object>{ 'error' => e.getMessage(), 'line' => e.getLineNumber(), 'type' => e.getTypeName() };
@@ -723,18 +729,273 @@ global with sharing class EsmCartApi {
 
     /** Summary tab, as in ESM: one row per root line (a location or a quote group), never merged; paged and in line order. */
     global static Map<String, Object> getSummaryLines(String quoteId, String pageS, String sizeS, String search) {
+        return getSummaryLines(quoteId, pageS, sizeS, search, null);
+    }
+
+    // ================= filters, sorting and filter options for the Summary and Location tabs =================
+    private static Map<String, Object> parseFilters(String json) {
+        if (String.isBlank(json)) return new Map<String, Object>();
+        try { return (Map<String, Object>) System.JSON.deserializeUntyped(json); } catch (Exception e) { return new Map<String, Object>(); }
+    }
+    private static List<String> strList(Map<String, Object> f, String k) {
+        List<String> out = new List<String>();
+        Object v = f.get(k);
+        if (v instanceof List<Object>) for (Object o : (List<Object>) v) if (o != null && String.isNotBlank(String.valueOf(o))) out.add(String.valueOf(o));
+        return out;
+    }
+    private static String str(Map<String, Object> f, String k) { Object v = f.get(k); return v == null ? null : String.valueOf(v); }
+    /** Search words: every word must match one of the searched fields (up to 5 words). */
+    @TestVisible private static List<String> terms(String search) {
+        List<String> out = new List<String>();
+        if (String.isBlank(search)) return out;
+        for (String t : search.trim().split('\\s+')) if (String.isNotBlank(t) && out.size() < 5) out.add(t);
+        return out;
+    }
+    private static String likeLit(String t) { return '\'%' + String.escapeSingleQuotes(t) + '%\''; }
+    /**
+     * Summary search clause: each term must match the offer (name or code), the line's location (name, city, postcode),
+     * its quote group, or a location inside its quote group (so a postcode finds the group lines that cover it).
+     */
+    private static String summarySearch(String quoteId, List<String> ts) {
+        String out = '';
+        for (String t : ts) {
+            String lt = likeLit(t);
+            Set<Id> viaGroup = new Set<Id>();
+            for (AggregateResult ar : Database.query('SELECT vlocity_cmt__QuoteGroupId__c g FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null AND (Name LIKE ' + lt +
+                    ' OR vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__PostalCode__c LIKE ' + lt + ' OR vlocity_cmt__StreetAddress__c LIKE ' + lt + ') GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 500'))
+                viaGroup.add((Id) ar.get('g'));
+            out += ' AND (Product2.Name LIKE ' + lt + ' OR Product2.ProductCode LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.Name LIKE ' + lt +
+                ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__PostalCode__c LIKE ' + lt +
+                ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__StreetAddress__c LIKE ' + lt + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE ' + lt +
+                (viaGroup.isEmpty() ? '' : ' OR vlocity_cmt__QuoteGroupId__c IN ' + idList(viaGroup)) + ')';
+        }
+        return out;
+    }
+    private static String idList(Set<Id> ids) {
+        if (ids.isEmpty()) return '(\'000000000000000\')';
+        List<String> q = new List<String>(); for (Id i : ids) q.add('\'' + i + '\'');
+        return '(' + String.join(q, ',') + ')';
+    }
+    /** Added on or after / before a day (yyyy-mm-dd, the user's time zone); the end day is included. */
+    private static Datetime dayStart(String d) { return String.isBlank(d) ? null : Datetime.newInstance(Date.valueOf(d), Time.newInstance(0, 0, 0, 0)); }
+    @TestVisible private static String toIso(Datetime d) { return d == null ? null : d.formatGmt('yyyy-MM-dd\'T\'HH:mm:ss\'Z\''); }
+
+    /** Filter options for the Summary tab: root products, child products (optionally under the chosen roots), groups, actions, dates. */
+    global static Map<String, Object> getSummaryFacets(String quoteId, String rootCsv) {
+        List<Object> roots = new List<Object>(), groups = new List<Object>(), actions = new List<Object>(), children = new List<Object>();
+        for (AggregateResult ar : [SELECT Product2Id p, Product2.Name n, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null GROUP BY Product2Id, Product2.Name ORDER BY Product2.Name LIMIT 200])
+            roots.add(new Map<String, Object>{ 'id' => ar.get('p'), 'name' => ar.get('n'), 'count' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g, vlocity_cmt__QuoteGroupId__r.Name n, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteGroupId__c != null GROUP BY vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ORDER BY vlocity_cmt__QuoteGroupId__r.Name LIMIT 200])
+            groups.add(new Map<String, Object>{ 'id' => ar.get('g'), 'name' => ar.get('n'), 'count' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__Action__c a, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null GROUP BY vlocity_cmt__Action__c LIMIT 20])
+            actions.add(new Map<String, Object>{ 'name' => ar.get('a') == null ? 'Add' : ar.get('a'), 'count' => ar.get('c') });
+        // child products, counted once per root line; limited to the chosen root products when given
+        List<String> rootProducts = String.isBlank(rootCsv) ? new List<String>() : rootCsv.split(',');
+        Set<String> refs = new Set<String>();
+        if (!rootProducts.isEmpty())
+            for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id IN :rootProducts AND vlocity_cmt__RootItemId__c != null LIMIT 10000])
+                refs.add(l.vlocity_cmt__RootItemId__c);
+        String cq = 'SELECT Product2Id p, Product2.Name n, COUNT_DISTINCT(vlocity_cmt__RootItemId__c) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c != null' +
+                    (rootProducts.isEmpty() ? '' : ' AND vlocity_cmt__RootItemId__c IN :refs') + ' GROUP BY Product2Id, Product2.Name ORDER BY Product2.Name LIMIT 300';
+        for (AggregateResult ar : (List<AggregateResult>) Database.query(cq))
+            children.add(new Map<String, Object>{ 'id' => ar.get('p'), 'name' => ar.get('n'), 'count' => ar.get('c') });
+        AggregateResult span = [SELECT MIN(CreatedDate) mn, MAX(CreatedDate) mx, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null];
+        return new Map<String, Object>{ 'rootProducts' => roots, 'childProducts' => children, 'groups' => groups, 'actions' => actions,
+            'firstAdded' => toIso((Datetime) span.get('mn')), 'lastAdded' => toIso((Datetime) span.get('mx')), 'total' => span.get('c') };
+    }
+
+    /** WHERE clause for the Location tab list from the search text and filters; binds are returned in the map. */
+    private static String memberWhere(String quoteId, String search, Map<String, Object> f, Map<String, Object> binds) {
+        String w = 'vlocity_cmt__QuoteId__c = \'' + String.escapeSingleQuotes(quoteId) + '\'';
+        Integer ti = 0;
+        for (String t : terms(search)) {
+            String b = 'term' + ti++; binds.put(b, '%' + t + '%');
+            w += ' AND (Name LIKE :' + b + ' OR vlocity_cmt__StreetAddress__c LIKE :' + b + ' OR vlocity_cmt__City__c LIKE :' + b + ' OR vlocity_cmt__PostalCode__c LIKE :' + b + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE :' + b + ')';
+        }
+        // a pasted list (from Excel): exact location names, postcodes or street addresses
+        List<String> pasted = strList(f, 'list');
+        if (!pasted.isEmpty()) { binds.put('pasted', pasted); w += ' AND (Name IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted)'; }
+        // locations that already have one of these offers on the quote, directly or through their quote group
+        List<String> offers = strList(f, 'offerIds');
+        if (!offers.isEmpty()) {
+            Set<Id> om = new Set<Id>(), og = new Set<Id>();
+            for (AggregateResult ar : [SELECT vlocity_cmt__QuoteMemberId__c m FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id IN :offers AND vlocity_cmt__QuoteMemberId__c != null GROUP BY vlocity_cmt__QuoteMemberId__c LIMIT 2000]) om.add((Id) ar.get('m'));
+            for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id IN :offers AND vlocity_cmt__QuoteGroupId__c != null GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 2000]) og.add((Id) ar.get('g'));
+            binds.put('om', om); binds.put('og', og);
+            w += ' AND (Id IN :om OR vlocity_cmt__QuoteGroupId__c IN :og)';
+        }
+        Datetime fromDt = dayStart(str(f, 'addedFrom')), toDt = dayStart(str(f, 'addedTo'));
+        if (fromDt != null) { binds.put('fromDt', fromDt); w += ' AND CreatedDate >= :fromDt'; }
+        if (toDt != null) { binds.put('toDt', toDt.addDays(1)); w += ' AND CreatedDate < :toDt'; }
+        List<String> g = strList(f, 'groupIds');
+        if (!g.isEmpty()) {
+            Boolean none = g.contains('none'); List<String> ids = new List<String>();
+            for (String x : g) if (x != 'none') ids.add(x);
+            binds.put('gids', ids);
+            w += none ? (ids.isEmpty() ? ' AND vlocity_cmt__QuoteGroupId__c = null' : ' AND (vlocity_cmt__QuoteGroupId__c = null OR vlocity_cmt__QuoteGroupId__c IN :gids)') : ' AND vlocity_cmt__QuoteGroupId__c IN :gids';
+        }
+        List<String> cities = strList(f, 'cities'); if (!cities.isEmpty()) { binds.put('cities', cities); w += ' AND vlocity_cmt__City__c IN :cities'; }
+        // access is only known after the address is verified and serviceability checked; 'notchecked' selects the rest
+        List<String> conn = strList(f, 'connectionTypes');
+        if (!conn.isEmpty()) {
+            Boolean notChecked = conn.contains('notchecked'); List<String> types = new List<String>();
+            for (String x : conn) if (x != 'notchecked') types.add(x);
+            List<String> parts = new List<String>();
+            if (!types.isEmpty()) { binds.put('conn', types); parts.add('(vlocity_cmt__AddressValidationResult__c = \'Valid\' AND vlocity_cmt__BroadbandConnectionType__c IN :conn)'); }
+            if (notChecked) parts.add('(vlocity_cmt__AddressValidationResult__c != \'Valid\' OR vlocity_cmt__BroadbandConnectionType__c = null)');
+            w += ' AND (' + String.join(parts, ' OR ') + ')';
+        }
+        List<String> addr = strList(f, 'addressStatuses'); if (!addr.isEmpty()) { binds.put('addr', addr); w += ' AND vlocity_cmt__AddressValidationResult__c IN :addr'; }
+        String prods = str(f, 'products');
+        if (prods == 'with' || prods == 'without') {
+            Set<Id> mids = new Set<Id>(), gidsWith = new Set<Id>();
+            for (AggregateResult ar : [SELECT vlocity_cmt__QuoteMemberId__c m FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteMemberId__c != null GROUP BY vlocity_cmt__QuoteMemberId__c LIMIT 2000]) mids.add((Id) ar.get('m'));
+            for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteGroupId__c != null GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 2000]) gidsWith.add((Id) ar.get('g'));
+            binds.put('mids', mids); binds.put('gidsWith', gidsWith);
+            w += prods == 'with' ? ' AND (Id IN :mids OR vlocity_cmt__QuoteGroupId__c IN :gidsWith)'
+                                 : ' AND Id NOT IN :mids AND (vlocity_cmt__QuoteGroupId__c = null OR vlocity_cmt__QuoteGroupId__c NOT IN :gidsWith)';
+        }
+        return w;
+    }
+    private static String memberOrder(String sortKey) {
+        if (sortKey == 'newest') return ' ORDER BY CreatedDate DESC, Name';
+        if (sortKey == 'oldest') return ' ORDER BY CreatedDate ASC, Name';
+        if (sortKey == 'city') return ' ORDER BY vlocity_cmt__City__c, Name';
+        if (sortKey == 'group') return ' ORDER BY vlocity_cmt__QuoteGroupId__r.Name NULLS LAST, Name';
+        return ' ORDER BY Name';
+    }
+
+    /** Location tab: locations of the quote with search, filters (added date, group, city, access, address status, with or without products) and sorting. */
+    global static Map<String, Object> getMemberList(String quoteId, String pageS, String sizeS, String search, String filters) {
+        Map<String, Object> f = parseFilters(filters), binds = new Map<String, Object>();
+        Integer pageSize = String.isBlank(sizeS) ? 15 : Math.min(200, Integer.valueOf(sizeS));
+        Integer page = String.isBlank(pageS) ? 1 : Math.max(1, Integer.valueOf(pageS));
+        String w = memberWhere(quoteId, search, f, binds);
+        Integer total = Database.countQueryWithBinds('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + w, binds, AccessLevel.SYSTEM_MODE);
+        binds.put('pageSize', pageSize); binds.put('offsetRows', Math.min(2000, (page - 1) * pageSize));
+        List<Map<String, Object>> rows = new List<Map<String, Object>>();
+        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds(
+            'SELECT Id, Name, CreatedDate, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ' +
+            'FROM vlocity_cmt__QuoteMember__c WHERE ' + w + memberOrder(str(f, 'sort')) + ' LIMIT :pageSize OFFSET :offsetRows', binds, AccessLevel.SYSTEM_MODE)) {
+            rows.add(new Map<String, Object>{
+                'id' => m.Id, 'name' => m.Name, 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c, 'country' => m.vlocity_cmt__Country__c,
+                'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c, 'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c,
+                'addressStatus' => m.vlocity_cmt__AddressValidationResult__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name, 'groupId' => m.vlocity_cmt__QuoteGroupId__c,
+                'createdDate' => toIso(m.CreatedDate)
+            });
+        }
+        return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => pageSize, 'rows' => rows };
+    }
+
+    /** Ids of every location matching the Location tab search and filters (up to 10,000), for "select all matching". */
+    global static Map<String, Object> getMemberListIds(String quoteId, String search, String filters) {
+        Map<String, Object> binds = new Map<String, Object>();
+        String w = memberWhere(quoteId, search, parseFilters(filters), binds);
+        Map<String, Object> f = parseFilters(filters);
+        List<String> ids = new List<String>();
+        Set<String> seen = new Set<String>();
+        Map<String, Integer> inGroups = new Map<String, Integer>();
+        Integer ungrouped = 0;
+        List<String> ungroupedIds = new List<String>();
+        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__PostalCode__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 10000', binds, AccessLevel.SYSTEM_MODE)) {
+            ids.add(m.Id);
+            for (String v : new List<String>{ m.Name, m.vlocity_cmt__PostalCode__c, m.vlocity_cmt__StreetAddress__c }) if (v != null) seen.add(v.toLowerCase());
+            String g = m.vlocity_cmt__QuoteGroupId__r.Name;
+            if (g == null) { ungrouped++; ungroupedIds.add(m.Id); } else inGroups.put(g, (inGroups.containsKey(g) ? inGroups.get(g) : 0) + 1);
+        }
+        List<String> unmatched = new List<String>();
+        for (String v : strList(f, 'list')) if (!seen.contains(v.toLowerCase())) unmatched.add(v);
+        List<Object> groups = new List<Object>();
+        for (String g : inGroups.keySet()) groups.add(new Map<String, Object>{ 'name' => g, 'count' => inGroups.get(g) });
+        return new Map<String, Object>{ 'ids' => ids, 'total' => ids.size(), 'unmatched' => unmatched, 'inGroups' => groups, 'ungrouped' => ungrouped, 'ungroupedIds' => ungroupedIds };
+    }
+
+    /** Filter options for the Location tab with counts. */
+    global static Map<String, Object> getMemberFacets(String quoteId) {
+        List<Object> groups = new List<Object>(), cities = new List<Object>(), conn = new List<Object>(), addr = new List<Object>();
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g, vlocity_cmt__QuoteGroupId__r.Name n, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId GROUP BY vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ORDER BY vlocity_cmt__QuoteGroupId__r.Name NULLS LAST LIMIT 200])
+            groups.add(new Map<String, Object>{ 'id' => ar.get('g') == null ? 'none' : ar.get('g'), 'name' => ar.get('n') == null ? 'Not in a group' : ar.get('n'), 'count' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__City__c k, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__City__c != null GROUP BY vlocity_cmt__City__c ORDER BY vlocity_cmt__City__c LIMIT 200])
+            cities.add(new Map<String, Object>{ 'name' => ar.get('k'), 'count' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__BroadbandConnectionType__c k, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__BroadbandConnectionType__c != null AND vlocity_cmt__AddressValidationResult__c = 'Valid' GROUP BY vlocity_cmt__BroadbandConnectionType__c LIMIT 50])
+            conn.add(new Map<String, Object>{ 'name' => ar.get('k'), 'count' => ar.get('c') });
+        Integer notChecked = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND (vlocity_cmt__AddressValidationResult__c != 'Valid' OR vlocity_cmt__BroadbandConnectionType__c = null)];
+        Map<String, Object> bq = new Map<String, Object>(), bn = new Map<String, Object>();
+        Integer quoted = Database.countQueryWithBinds('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + memberWhere(quoteId, null, new Map<String, Object>{ 'products' => 'with' }, bq), bq, AccessLevel.SYSTEM_MODE);
+        Integer notQuoted = Database.countQueryWithBinds('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + memberWhere(quoteId, null, new Map<String, Object>{ 'products' => 'without' }, bn), bn, AccessLevel.SYSTEM_MODE);
+        for (AggregateResult ar : [SELECT vlocity_cmt__AddressValidationResult__c k, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__AddressValidationResult__c != null GROUP BY vlocity_cmt__AddressValidationResult__c LIMIT 50])
+            addr.add(new Map<String, Object>{ 'name' => ar.get('k'), 'count' => ar.get('c') });
+        List<Object> offers = new List<Object>();
+        for (AggregateResult ar : [SELECT Product2Id p, Product2.Name n, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null GROUP BY Product2Id, Product2.Name ORDER BY Product2.Name LIMIT 200])
+            offers.add(new Map<String, Object>{ 'id' => ar.get('p'), 'name' => ar.get('n'), 'count' => ar.get('c') });
+        AggregateResult span = [SELECT MIN(CreatedDate) mn, MAX(CreatedDate) mx FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId];
+        return new Map<String, Object>{ 'groups' => groups, 'cities' => cities, 'connectionTypes' => conn, 'addressStatuses' => addr,
+            'notChecked' => notChecked, 'quoted' => quoted, 'notQuoted' => notQuoted, 'offers' => offers,
+            'firstAdded' => toIso((Datetime) span.get('mn')), 'lastAdded' => toIso((Datetime) span.get('mx')) };
+    }
+
+    /** Summary tab: root lines with search, filters (added date, root product, child product, group or location, action, monthly price) and sorting. */
+    global static Map<String, Object> getSummaryLines(String quoteId, String pageS, String sizeS, String search, String filters) {
+        Map<String, Object> f = parseFilters(filters);
         Integer page = String.isBlank(pageS) ? 1 : Integer.valueOf(pageS);
         Integer size = String.isBlank(sizeS) ? 10 : Math.min(200, Integer.valueOf(sizeS));
         Integer offsetRows = (page - 1) * size;
         String filterSoql = ' WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null';
         String likeText = String.isBlank(search) ? null : '%' + String.escapeSingleQuotes(search.trim()) + '%';
-        if (likeText != null) filterSoql += ' AND (Product2.Name LIKE :likeText OR vlocity_cmt__QuoteMemberId__r.Name LIKE :likeText OR vlocity_cmt__QuoteGroupId__r.Name LIKE :likeText)';
+        Datetime fromDt = dayStart(str(f, 'addedFrom')), toDt = dayStart(str(f, 'addedTo'));
+        if (fromDt != null) filterSoql += ' AND CreatedDate >= :fromDt';
+        if (toDt != null) { toDt = toDt.addDays(1); filterSoql += ' AND CreatedDate < :toDt'; }
+        List<String> rootProductIds = strList(f, 'rootProductIds');
+        if (!rootProductIds.isEmpty()) filterSoql += ' AND Product2Id IN :rootProductIds';
+        String childProductId = str(f, 'childProductId');
+        Set<String> childRefs = new Set<String>();
+        if (String.isNotBlank(childProductId)) {
+            for (AggregateResult ar : [SELECT vlocity_cmt__RootItemId__c r FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c != null AND Product2Id = :childProductId GROUP BY vlocity_cmt__RootItemId__c LIMIT 2000])
+                childRefs.add((String) ar.get('r'));
+            filterSoql += ' AND vlocity_cmt__RootItemId__c IN :childRefs';
+        }
+        String appliedTo = str(f, 'appliedTo');
+        if (appliedTo == 'group') filterSoql += ' AND vlocity_cmt__QuoteGroupId__c != null';
+        else if (appliedTo == 'location') filterSoql += ' AND vlocity_cmt__QuoteGroupId__c = null';
+        List<String> groupIds = strList(f, 'groupIds');
+        if (!groupIds.isEmpty()) filterSoql += ' AND vlocity_cmt__QuoteGroupId__c IN :groupIds';
+        List<String> actionList = strList(f, 'actions');
+        Boolean addIncluded = actionList.contains('Add');
+        if (!actionList.isEmpty()) filterSoql += addIncluded ? ' AND (vlocity_cmt__Action__c IN :actionList OR vlocity_cmt__Action__c = null)' : ' AND vlocity_cmt__Action__c IN :actionList';
+        Decimal minMonthly = f.get('minMonthly') == null || String.valueOf(f.get('minMonthly')) == '' ? null : Decimal.valueOf(String.valueOf(f.get('minMonthly')));
+        Decimal maxMonthly = f.get('maxMonthly') == null || String.valueOf(f.get('maxMonthly')) == '' ? null : Decimal.valueOf(String.valueOf(f.get('maxMonthly')));
+        if (minMonthly != null) filterSoql += ' AND vlocity_cmt__RecurringCalculatedPrice__c >= :minMonthly';
+        if (maxMonthly != null) filterSoql += ' AND vlocity_cmt__RecurringCalculatedPrice__c <= :maxMonthly';
+        // price changes recorded on the line or inside its bundle: promotion, quote discount, manual price adjustment
+        List<String> sources = new List<String>();
+        for (String pc : strList(f, 'priceChanges')) sources.add(pc == 'promotion' ? 'Promotion' : pc == 'manual' ? 'Agent' : pc == 'discount' ? 'Discount' : pc);
+        Set<String> priceRefs = new Set<String>();
+        if (!sources.isEmpty()) {
+            for (AggregateResult ar : [SELECT vlocity_cmt__QuoteItemId__r.vlocity_cmt__RootItemId__c r FROM vlocity_cmt__QuotePricingAdjustment__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteItemId__c != null AND vlocity_cmt__Source__c IN :sources GROUP BY vlocity_cmt__QuoteItemId__r.vlocity_cmt__RootItemId__c LIMIT 5000])
+                priceRefs.add((String) ar.get('r'));
+            filterSoql += ' AND vlocity_cmt__RootItemId__c IN :priceRefs';
+        }
+        String sortKey = str(f, 'sort');
+        String orderBy = sortKey == 'newest' ? ' ORDER BY CreatedDate DESC, vlocity_cmt__LineNumber__c'
+                       : sortKey == 'oldest' ? ' ORDER BY CreatedDate ASC, vlocity_cmt__LineNumber__c'
+                       : sortKey == 'product' ? ' ORDER BY Product2.Name, vlocity_cmt__LineNumber__c'
+                       : sortKey == 'priceDesc' ? ' ORDER BY vlocity_cmt__RecurringCalculatedPrice__c DESC NULLS LAST, vlocity_cmt__LineNumber__c'
+                       : sortKey == 'priceAsc' ? ' ORDER BY vlocity_cmt__RecurringCalculatedPrice__c ASC NULLS FIRST, vlocity_cmt__LineNumber__c'
+                       : ' ORDER BY vlocity_cmt__LineNumber__c, CreatedDate';
+        List<String> ws = terms(search);
+        if (!ws.isEmpty()) {
+            String phrase = summarySearch(quoteId, new List<String>{ search.trim() });
+            filterSoql += (ws.size() == 1 || Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql + phrase) > 0) ? phrase : summarySearch(quoteId, ws);
+        }
         Integer total = Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql);
+        AggregateResult sums = (AggregateResult) Database.query('SELECT SUM(vlocity_cmt__RecurringCalculatedPrice__c) r, SUM(vlocity_cmt__OneTimeCalculatedPrice__c) o FROM QuoteLineItem' + filterSoql)[0];
         List<QuoteLineItem> ls = Database.query('SELECT Id, Product2Id, Product2.Name, Quantity, vlocity_cmt__Action__c, vlocity_cmt__LineNumber__c, vlocity_cmt__RootItemId__c, ' +
             'vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, ' +
             'vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c, ' +
-            'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name ' +
-            'FROM QuoteLineItem' + filterSoql + ' ORDER BY vlocity_cmt__LineNumber__c, CreatedDate LIMIT :size OFFSET :offsetRows');
+            'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name, ' +
+            'CreatedDate, Product2.ProductCode FROM QuoteLineItem' + filterSoql + orderBy + ' LIMIT :size OFFSET :offsetRows');
         Set<String> rootRefs = new Set<String>();
         for (QuoteLineItem l : ls) if (l.vlocity_cmt__RootItemId__c != null) rootRefs.add(l.vlocity_cmt__RootItemId__c);
         Map<String, Integer> componentCount = new Map<String, Integer>();
@@ -759,7 +1020,7 @@ global with sharing class EsmCartApi {
             Map<String, Object> ld = logs.get(l.Id);
             rows.add(new Map<String, Object>{
                 'productId' => l.Product2Id, 'name' => l.Product2.Name, 'lines' => n, 'variants' => new List<Object>{ new Map<String, Object>{
-                    'count' => n, 'lineId' => l.Id, 'lineNumber' => l.vlocity_cmt__LineNumber__c, 'action' => l.vlocity_cmt__Action__c,
+                    'count' => n, 'lineId' => l.Id, 'lineNumber' => l.vlocity_cmt__LineNumber__c, 'action' => l.vlocity_cmt__Action__c, 'createdDate' => toIso(l.CreatedDate),
                     'member' => isGroup ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
                     'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null,
                     'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => l.vlocity_cmt__QuoteMemberId__c == null ? new List<Object>() : new List<Object>{ l.vlocity_cmt__QuoteMemberId__c },
@@ -772,7 +1033,8 @@ global with sharing class EsmCartApi {
                 } }
             });
         }
-        return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => size, 'rows' => rows };
+        return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => size, 'rows' => rows,
+            'recurringTotal' => sums.get('r') == null ? 0 : sums.get('r'), 'oneTimeTotal' => sums.get('o') == null ? 0 : sums.get('o') };
     }
 
     /** Sum of a total field over root lines (what the ESM header shows), so totals are right even before a roll-up runs. */

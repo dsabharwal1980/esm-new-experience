@@ -221,4 +221,50 @@ private class EsmCartApiTest {
         System.assert(callPost('nope', new Map<String, Object>()).containsKey('error'));
         Test.stopTest();
     }
+
+    @IsTest
+    static void summaryAndLocationFilters() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Id g = [SELECT Id FROM vlocity_cmt__QuoteGroup__c LIMIT 1].Id;
+        Id prod = [SELECT Id FROM Product2 WHERE ProductCode = 'TEST_FF500'].Id;
+        String today = String.valueOf(Date.today());
+        Test.startTest();
+        Map<String, Object> facets = callGet('summaryfacets', new Map<String, String>{ 'quoteId' => q.Id, 'rootProductIds' => prod });
+        String f = JSON.serialize(new Map<String, Object>{ 'addedFrom' => today, 'addedTo' => today, 'rootProductIds' => new List<String>{ prod },
+            'appliedTo' => 'group', 'groupIds' => new List<String>{ g }, 'actions' => new List<String>{ 'Add' }, 'minMonthly' => '10', 'maxMonthly' => '100', 'sort' => 'newest' });
+        Map<String, Object> hit = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => f });
+        Map<String, Object> miss = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'childProductId' => prod, 'appliedTo' => 'location', 'sort' => 'priceDesc' }) });
+        String mf = JSON.serialize(new Map<String, Object>{ 'addedFrom' => today, 'addedTo' => today, 'groupIds' => new List<String>{ g, 'none' }, 'cities' => new List<String>{ 'London' },
+            'connectionTypes' => new List<String>{ 'Fiber', 'notchecked' }, 'products' => 'with', 'sort' => 'newest' });
+        Map<String, Object> members = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Store', 'filters' => mf });
+        Map<String, Object> without = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'products' => 'without', 'addressStatuses' => new List<String>{ 'Valid' }, 'sort' => 'city' }) });
+        Map<String, Object> ids = callGet('memberlistids', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'groupIds' => new List<String>{ 'none' }, 'sort' => 'group' }) });
+        Map<String, Object> mfacets = callGet('memberfacets', new Map<String, String>{ 'quoteId' => q.Id });
+        Map<String, Object> words = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Fibre London', 'filters' => JSON.serialize(new Map<String, Object>{ 'priceChanges' => new List<String>{ 'promotion', 'manual' } }) });
+        Map<String, Object> pasted = callPost('memberlistids', new Map<String, Object>{ 'quoteId' => q.Id, 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001', 'Store 9999' }, 'offerIds' => new List<String>{ prod } } });
+        Map<String, Object> pastedPage = callPost('memberlist', new Map<String, Object>{ 'quoteId' => q.Id, 'page' => 1, 'pageSize' => 10, 'search' => 'Store London', 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001' } } });
+        Test.stopTest();
+        System.assertEquals(1, ((List<Object>) facets.get('rootProducts')).size());
+        System.assertEquals(1, ((List<Object>) facets.get('groups')).size());
+        System.assertNotEquals(null, facets.get('lastAdded'));
+        System.assertEquals(1, hit.get('total'));
+        System.assertNotEquals(null, ((Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) hit.get('rows'))[0]).get('variants'))[0]).get('createdDate'));
+        System.assertEquals(0, miss.get('total'));
+        System.assertEquals(1, members.get('total'));
+        System.assertEquals('Retail stores', ((Map<String, Object>) ((List<Object>) members.get('rows'))[0]).get('group'));
+        System.assertEquals(0, without.get('total'));
+        System.assertEquals(0, ids.get('total'));
+        System.assertEquals(1, ((List<Object>) mfacets.get('cities')).size());
+        System.assertEquals(1, ((List<Object>) mfacets.get('groups')).size());
+        System.assertEquals(1, mfacets.get('notChecked'));
+        System.assertEquals(1, mfacets.get('quoted'));
+        System.assertEquals(0, mfacets.get('notQuoted'));
+        System.assertEquals(1, ((List<Object>) mfacets.get('offers')).size());
+        System.assertEquals(0, words.get('total'));
+        System.assertNotEquals(null, words.get('recurringTotal'));
+        System.assertEquals(1, pasted.get('total'));
+        System.assertEquals('Store 9999', ((List<Object>) pasted.get('unmatched'))[0]);
+        System.assertEquals(1, ((List<Object>) pasted.get('inGroups')).size());
+        System.assertEquals(1, pastedPage.get('total'));
+    }
 }
