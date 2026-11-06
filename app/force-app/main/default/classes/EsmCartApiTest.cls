@@ -240,6 +240,8 @@ private class EsmCartApiTest {
         Map<String, Object> without = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'products' => 'without', 'addressStatuses' => new List<String>{ 'Valid' }, 'sort' => 'city' }) });
         Map<String, Object> ids = callGet('memberlistids', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'groupIds' => new List<String>{ 'none' }, 'sort' => 'group' }) });
         Map<String, Object> mfacets = callGet('memberfacets', new Map<String, String>{ 'quoteId' => q.Id });
+        String nowIso = Datetime.now().addHours(-1).formatGmt('yyyy-MM-dd\'T\'HH:mm:ss.SSS\'Z\''), laterIso = Datetime.now().addHours(1).formatGmt('yyyy-MM-dd\'T\'HH:mm:ss.SSS\'Z\'');
+        Map<String, Object> exact = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'addedFrom' => nowIso, 'addedTo' => laterIso }) });
         Map<String, Object> words = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Fibre London', 'filters' => JSON.serialize(new Map<String, Object>{ 'priceChanges' => new List<String>{ 'promotion', 'manual' } }) });
         Map<String, Object> pasted = callPost('memberlistids', new Map<String, Object>{ 'quoteId' => q.Id, 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001', 'Store 9999' }, 'offerIds' => new List<String>{ prod } } });
         Map<String, Object> pastedPage = callPost('memberlist', new Map<String, Object>{ 'quoteId' => q.Id, 'page' => 1, 'pageSize' => 10, 'search' => 'Store London', 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001' } } });
@@ -261,6 +263,7 @@ private class EsmCartApiTest {
         System.assertEquals(0, mfacets.get('notQuoted'));
         System.assertEquals(1, ((List<Object>) mfacets.get('offers')).size());
         System.assertEquals(0, words.get('total'));
+        System.assertEquals(1, exact.get('total'));
         System.assertNotEquals(null, words.get('recurringTotal'));
         System.assertEquals(1, pasted.get('total'));
         System.assertEquals('Store 9999', ((List<Object>) pasted.get('unmatched'))[0]);

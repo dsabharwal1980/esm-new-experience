@@ -776,8 +776,18 @@ global with sharing class EsmCartApi {
         List<String> q = new List<String>(); for (Id i : ids) q.add('\'' + i + '\'');
         return '(' + String.join(q, ',') + ')';
     }
-    /** Added on or after / before a day (yyyy-mm-dd, the user's time zone); the end day is included. */
-    private static Datetime dayStart(String d) { return String.isBlank(d) ? null : Datetime.newInstance(Date.valueOf(d), Time.newInstance(0, 0, 0, 0)); }
+    /**
+     * "Added" bounds. The screen sends exact UTC times (start of the user's day in their browser, end exclusive), so the
+     * result does not depend on the Salesforce user's time zone; a plain day (yyyy-mm-dd) is still accepted (end day included).
+     */
+    @TestVisible private static Datetime addedFrom(String d) {
+        if (String.isBlank(d)) return null;
+        return d.contains('T') ? (Datetime) System.JSON.deserialize('"' + d + '"', Datetime.class) : Datetime.newInstance(Date.valueOf(d), Time.newInstance(0, 0, 0, 0));
+    }
+    @TestVisible private static Datetime addedTo(String d) {
+        if (String.isBlank(d)) return null;
+        return d.contains('T') ? (Datetime) System.JSON.deserialize('"' + d + '"', Datetime.class) : Datetime.newInstance(Date.valueOf(d), Time.newInstance(0, 0, 0, 0)).addDays(1);
+    }
     @TestVisible private static String toIso(Datetime d) { return d == null ? null : d.formatGmt('yyyy-MM-dd\'T\'HH:mm:ss\'Z\''); }
 
     /** Filter options for the Summary tab: root products, child products (optionally under the chosen roots), groups, actions, dates. */
@@ -824,9 +834,9 @@ global with sharing class EsmCartApi {
             binds.put('om', om); binds.put('og', og);
             w += ' AND (Id IN :om OR vlocity_cmt__QuoteGroupId__c IN :og)';
         }
-        Datetime fromDt = dayStart(str(f, 'addedFrom')), toDt = dayStart(str(f, 'addedTo'));
+        Datetime fromDt = addedFrom(str(f, 'addedFrom')), toDt = addedTo(str(f, 'addedTo'));
         if (fromDt != null) { binds.put('fromDt', fromDt); w += ' AND CreatedDate >= :fromDt'; }
-        if (toDt != null) { binds.put('toDt', toDt.addDays(1)); w += ' AND CreatedDate < :toDt'; }
+        if (toDt != null) { binds.put('toDt', toDt); w += ' AND CreatedDate < :toDt'; }
         List<String> g = strList(f, 'groupIds');
         if (!g.isEmpty()) {
             Boolean none = g.contains('none'); List<String> ids = new List<String>();
@@ -944,9 +954,9 @@ global with sharing class EsmCartApi {
         Integer offsetRows = (page - 1) * size;
         String filterSoql = ' WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null';
         String likeText = String.isBlank(search) ? null : '%' + String.escapeSingleQuotes(search.trim()) + '%';
-        Datetime fromDt = dayStart(str(f, 'addedFrom')), toDt = dayStart(str(f, 'addedTo'));
+        Datetime fromDt = addedFrom(str(f, 'addedFrom')), toDt = addedTo(str(f, 'addedTo'));
         if (fromDt != null) filterSoql += ' AND CreatedDate >= :fromDt';
-        if (toDt != null) { toDt = toDt.addDays(1); filterSoql += ' AND CreatedDate < :toDt'; }
+        if (toDt != null) filterSoql += ' AND CreatedDate < :toDt';
         List<String> rootProductIds = strList(f, 'rootProductIds');
         if (!rootProductIds.isEmpty()) filterSoql += ' AND Product2Id IN :rootProductIds';
         String childProductId = str(f, 'childProductId');

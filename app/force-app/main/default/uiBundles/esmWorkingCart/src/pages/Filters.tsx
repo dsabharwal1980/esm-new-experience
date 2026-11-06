@@ -7,15 +7,20 @@ import { Fragment } from 'react';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export type AddedPreset = 'any' | 'today' | 'yesterday' | '7' | '30' | 'before7' | 'custom';
 export const ADDED_LABEL: Record<AddedPreset, string> = { any: 'Any time', today: 'Today', yesterday: 'Yesterday', '7': 'Last 7 days', '30': 'Last 30 days', before7: 'More than 7 days ago', custom: 'Custom range' };
-/** From/to days (inclusive) for a preset. */
+/**
+ * Exact bounds for a preset, sent as UTC times: the start of the day in the user's own time zone, and an exclusive end.
+ * So "Today" means today where the user is, whatever time zone their Salesforce user has.
+ */
 export function presetRange(p: AddedPreset, custom: { from?: string; to?: string } = {}): { addedFrom?: string; addedTo?: string } {
-  const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
-  if (p === 'today') return { addedFrom: day(0), addedTo: day(0) };
-  if (p === 'yesterday') return { addedFrom: day(1), addedTo: day(1) };
-  if (p === '7') return { addedFrom: day(6), addedTo: day(0) };
-  if (p === '30') return { addedFrom: day(29), addedTo: day(0) };
-  if (p === 'before7') return { addedTo: day(7) };
-  if (p === 'custom') return { addedFrom: custom.from || undefined, addedTo: custom.to || undefined };
+  const startOf = (n: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+  const at = (d: Date) => d.toISOString();
+  const localDay = (v: string, plus = 0) => { const [y, m, dd] = v.split('-').map(Number); return at(new Date(y, m - 1, dd + plus)); };
+  if (p === 'today') return { addedFrom: at(startOf(0)), addedTo: at(startOf(-1)) };
+  if (p === 'yesterday') return { addedFrom: at(startOf(1)), addedTo: at(startOf(0)) };
+  if (p === '7') return { addedFrom: at(startOf(6)), addedTo: at(startOf(-1)) };
+  if (p === '30') return { addedFrom: at(startOf(29)), addedTo: at(startOf(-1)) };
+  if (p === 'before7') return { addedTo: at(startOf(6)) };
+  if (p === 'custom') return { addedFrom: custom.from ? localDay(custom.from) : undefined, addedTo: custom.to ? localDay(custom.to, 1) : undefined };
   return {};
 }
 /** "Today 14:05", "Yesterday 09:12" or "3 Nov 2026 10:40". */
@@ -28,7 +33,8 @@ export function addedLabel(v?: string) {
   if (days === 1) return `Yesterday ${t}`;
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} ${t}`;
 }
-export const isRecent = (v?: string, hours = 24) => !!v && Date.now() - new Date(v).getTime() < hours * 3600000;
+/** Added today (the user's own day): shown as a New badge, matching the Added today filter. */
+export const isRecent = (v?: string) => !!v && iso(new Date(v)) === iso(new Date());
 
 /** Popover with a button that shows the current choice; closes on outside click. */
 function Popover({ label, active, children, width = 'w-72' }: { label: ReactNode; active?: boolean; children: (close: () => void) => ReactNode; width?: string }) {
