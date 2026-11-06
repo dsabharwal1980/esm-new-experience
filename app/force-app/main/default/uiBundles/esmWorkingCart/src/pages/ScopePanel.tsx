@@ -42,7 +42,7 @@ export function ReviewDrawer({ ctx, scope, onClose, title, subtitle, filter }: {
   }, [search, groupId, page]);
   const pages = Math.max(1, Math.ceil(data.total / pageSize));
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
+    <div className="fixed inset-x-0 bottom-0 top-9 z-50 flex justify-end bg-black/30" onClick={onClose}>
       <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-gray-200 p-4">
           <div><p className="font-semibold">{title ?? 'Locations in scope'}</p><p className="text-xs text-gray-500">{subtitle ?? `${fmt(ctx.scope.total)} locations · selected on the ESM Locations tab`}</p></div>
@@ -160,7 +160,7 @@ export function LocationsPicker({ ctx, scope, target, onDone, onClose }: { ctx: 
   };
   const sel = 'rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm';
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
+    <div className="fixed inset-x-0 bottom-0 top-9 z-50 flex justify-end bg-black/30" onClick={onClose}>
       <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-gray-200 p-4">
           <div><p className="font-semibold">Locations in this working cart</p><p className="text-xs text-gray-500">Untick a location to take it out of this working cart; tick it again to put it back.</p></div>

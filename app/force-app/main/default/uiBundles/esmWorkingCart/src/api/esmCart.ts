@@ -154,6 +154,17 @@ export function setAttr(record: any, label: string, value: string) {
   for (const c of record?.attributeCategories?.records ?? []) for (const a of c.productAttributes?.records ?? []) if (a.label === label) a.userValues = value;
 }
 
+
+/* ---------- quote discounts (same records as Price Changes on the Enterprise Quote) ---------- */
+export type DiscountPricing = { charge: 'recurring' | 'oneTime'; method: 'percent' | 'amount'; value: number; label?: string };
+export type QuoteDiscountInfo = { id: string; name: string; description?: string; appliesToAll: boolean; productIds?: string[]; productNames?: string[]; approvalStatus?: string;
+  createdBy?: string; createdDate?: string; templateId?: string; pricing: DiscountPricing[] };
+export type DiscountTemplate = { id: string; name: string; code?: string; description?: string; appliesToAll: boolean; pricing: DiscountPricing[] };
+/** A discount as something that can be created: from a template, or custom. */
+export type DiscountDef = { templateId?: string; name: string; description?: string; charge?: 'recurring' | 'oneTime'; method?: 'percent' | 'amount'; value?: number; productIds?: string[] };
+export type DiscountList = { discounts: QuoteDiscountInfo[]; templates: DiscountTemplate[]; products: { id: string; name: string; count: number }[] };
+export type DiscountPreview = { lines: number; rootLines: number; locations: number; total: number; perLocation: number; charge: 'recurring' | 'oneTime' };
+
 export const api = {
   /* ---------- read model ---------- */
   quotes: () => get<{ quotes: QuoteSummary[] }>(`${BASE}/quotes`),
@@ -185,6 +196,24 @@ export const api = {
   createGroup: (quoteId: string, name: string, memberIds: string[]) => post<any>(`${IP}/create_NewGroupAssignMembers/`, { GroupName: name, MemberType: 'Location', SalesQuoteId: quoteId, Members: memberIds.map((Id) => ({ Id })) }),
   memberFacets: (quoteId: string) => get<MemberFacets>(`${BASE}/memberfacets?quoteId=${encodeURIComponent(quoteId)}`),
   quoteLines: (quoteId: string, scope?: ScopeParams) => get<{ products: QuoteLineProduct[] }>(`${BASE}/quotelines?quoteId=${encodeURIComponent(quoteId)}${scopeQs(scope)}`),
+
+  /* ---------- quote discounts ---------- */
+  discounts: (cartId: string) => get<DiscountList>(`${BASE}/discounts?cartId=${encodeURIComponent(cartId)}`),
+  discountPreview: (cartId: string, d: { charge: 'recurring' | 'oneTime'; method: 'percent' | 'amount'; value: number; productIds?: string[] }) => post<DiscountPreview>(`${BASE}/discountpreview`, { cartId, ...d }),
+  addDiscount: (cartId: string, d: DiscountDef) => post<DiscountList & { createdId?: string }>(`${BASE}/adddiscount`, { cartId, ...d }),
+  removeDiscount: (cartId: string, discountId: string) => post<DiscountList & { removed: DiscountDef }>(`${BASE}/removediscount`, { cartId, discountId }),
+  /** Reprices a quote or cart in batches of 20 root lines (the standard engine's page), reporting progress. */
+  repriceAll: async (cartId: string, onProgress?: (done: number, total: number) => void) => {
+    let next: string | undefined; let done = 0;
+    for (let i = 0; i < 1000; i++) {
+      const r = await post<{ next?: string | null; priced: number; total: number }>(`${BASE}/reprice`, { cartId, lastRecordId: next });
+      done = Math.min(r.total, done + (r.priced || 0)); onProgress?.(done, r.total);
+      if (!r.next || r.next === next) break;
+      next = r.next;
+    }
+  },
+  /** After a working cart is applied: its discount changes reach the Enterprise Quote. */
+  syncDiscounts: (quoteId: string, add: DiscountDef[], remove: string[]) => post<{ added: number; removed: number }>(`${BASE}/syncdiscounts`, { quoteId, add, remove }),
 
   /* ---------- standard ESM procedures ---------- */
   /** Creates a working cart from the Enterprise Quote. The procedure also copies the quote's discounts into it. */

@@ -16,7 +16,7 @@ export function withRunning(steps: TrailStep[]): TrailStep[] {
 const KIND_ICON = { list: FileText, promotion: Tag, discount: Percent, adjustment: Pencil, rule: Settings2 } as const;
 /**
  * Price vocabulary used everywhere in the experience:
- *  - Quote discount: set in Price Changes on the Enterprise Quote; applies to every eligible line, or only to the products it names, including lines added later.
+ *  - Quote discount: added or removed with Discounts in the quote header (Price Changes); applies to every eligible line, or only to the products it names, including lines added later.
  *  - Promotion: an offer added to a line; applies only to the lines it is added to.
  *  - Price adjustment: a change a sales user makes to one line (lower, raise or override); never called a discount.
  *  - Pricing rule: a price-list rule applied automatically by pricing.
@@ -80,8 +80,9 @@ export function WaterfallTable({ steps, title, estimate, where = 'on the Enterpr
             return (
               <tr key={i} className="border-t border-gray-200 align-top">
                 <td className="py-1.5 pr-2"><span className="flex items-center gap-1 font-medium"><Icon className="size-3" />{s.label}
+                  {s.kind === 'discount' && <button onClick={() => window.dispatchEvent(new Event('esm:discounts'))} title="Add or remove quote discounts" className="ml-1 font-normal text-brand hover:underline">Change</button>}
                   {onRemove && (s.kind === 'promotion' || (s.kind === 'adjustment' && s.adjustmentId)) && <button disabled={busy} onClick={() => onRemove(s)} className="ml-1 font-normal text-brand hover:underline disabled:opacity-50">Remove</button>}
-                  </span><span className="text-gray-500">{s.how}{s.kind === 'discount' ? (discountOf(s.label) && !discountOf(s.label)!.appliesToAll ? ' · managed in Price Changes; applies only to the products it names, including ones added later' : ' · managed in Price Changes; also applies to lines added later') : ''}</span></td>
+                  </span><span className="text-gray-500">{s.how}{s.kind === 'discount' ? (discountOf(s.label) && !discountOf(s.label)!.appliesToAll ? ' · applies only to the products it names, including ones added later' : ' · also applies to lines added later') : ''}</span></td>
                 <td className="py-1.5 pr-2">{(() => { const by = SCOPE[s.kind] ?? SCOPE.list;
                   return <span className={'rounded px-1.5 py-0.5 ' + by.cls}>{s.kind === 'discount' ? <Link2 className="mr-0.5 inline size-3" /> : null}{s.kind === 'discount' ? discountScope(s.label) : by.label}</span>; })()}</td>
                 <td className="py-1.5 text-right">{i === 0 ? '' : money(s.amount)}</td>

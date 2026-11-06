@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil, Percent } from 'lucide-react';
 import { api, type Context, type Product, type QuoteLineProduct, type QuoteSummary, type ScopeParams } from '@/api/esmCart';
 import FindProducts, { type Configuration, newConfiguration, hasContent } from './FindProducts';
 import WorkingCart from './WorkingCart';
 import LocationsTab from './LocationsTab';
 import SummaryTab from './SummaryTab';
 import { registerDiscounts } from './Waterfall';
+import DiscountsPanel from './DiscountsPanel';
 import { IconTile } from './ui';
 
 type Tab = 'summary' | 'locations' | 'subscribers' | 'add';
@@ -43,6 +44,12 @@ export default function Home() {
   const registerLeave = (fn: (() => Promise<boolean>) | null) => { leaveRef.current = fn; };
   const go = async (fn: () => void) => { if (leaveRef.current && !(await leaveRef.current())) return; leaveRef.current = null; fn(); };
   const scopeKey = JSON.stringify(scope);
+  /* one Discounts panel: inside an open working cart the cart handles it (changes go with the cart); elsewhere it works on the quote */
+  const [discOpen, setDiscOpen] = useState(false);
+  const cartDiscRef = useRef<(() => void) | null>(null);
+  const registerCartDiscounts = (fn: (() => void) | null) => { cartDiscRef.current = fn; };
+  const openDiscounts = () => { if (cartDiscRef.current) cartDiscRef.current(); else setDiscOpen(true); };
+  useEffect(() => { const h = () => openDiscounts(); window.addEventListener('esm:discounts', h); return () => window.removeEventListener('esm:discounts', h); }, []);
 
   useEffect(() => {
     api.quotes().then((data) => {
@@ -104,7 +111,7 @@ export default function Home() {
             </div>
             <div className="flex">
               <button disabled className="rounded-l-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Configure Enterprise Guided Quote</button>
-              <button disabled className="border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Price Changes</button>
+              <button onClick={openDiscounts} title="Price Changes: add or remove quote discounts" className="inline-flex items-center gap-1 border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50"><Percent className="size-3.5" />Discounts{head ? ` (${new Set((head.quoteAdjustments ?? []).filter((a) => a.kind === 'discount').map((a) => a.id)).size})` : ''}</button>
               <button disabled className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Create Final Orders</button>
             </div>
           </div>
@@ -148,7 +155,7 @@ export default function Home() {
               <tbody><tr className="border-t border-gray-200"><td colSpan={5} className="p-3 text-gray-500"><Info className="mr-1 inline size-4" />No subscribers on this quote. This tab is unchanged: select subscribers here and click Add Products, the same as for locations.</td></tr></tbody></table>
           </section>
         ) : edit ? (
-          <WorkingCart registerLeave={registerLeave} ctx={quoteCtx} scope={{}} products={products} configs={[]} edit={edit} onBack={() => { setEdit(null); setTab('summary'); }} onDone={() => { setEdit(null); setRefresh((n) => n + 1); setTab('summary'); }} />
+          <WorkingCart registerLeave={registerLeave} registerDiscounts={registerCartDiscounts} ctx={quoteCtx} scope={{}} products={products} configs={[]} edit={edit} onBack={() => { setEdit(null); setTab('summary'); }} onDone={() => { setEdit(null); setRefresh((n) => n + 1); setTab('summary'); }} />
         ) : !ctx ? (
           <div className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" /> Loading selected locations…</div>
         ) : (
@@ -172,12 +179,13 @@ export default function Home() {
             {step === 'find' ? (
               <FindProducts ctx={ctx} scope={scope} products={products} configs={configs} onChange={setConfigs} onConfigure={() => setStep('configure')} />
             ) : (
-              <WorkingCart registerLeave={registerLeave} ctx={ctx} scope={scope} products={products} configs={ready} onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))} onBack={() => setStep('find')} onDone={() => { setRefresh((n) => n + 1); setTab('summary'); }}
+              <WorkingCart registerLeave={registerLeave} registerDiscounts={registerCartDiscounts} ctx={ctx} scope={scope} products={products} configs={ready} onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))} onBack={() => setStep('find')} onDone={() => { setRefresh((n) => n + 1); setTab('summary'); }}
                 onNext={(ids) => { setRefresh((n) => n + 1); if (ids && ids.length) openAddProducts({ memberIds: ids }); else { setStep('find'); setConfigs([newConfiguration(0)]); setTab('locations'); } }} />
             )}
           </>
         )}
       </main>
+      {quoteId && <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => setRefresh((n) => n + 1)} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { api, perfAction, type AppliedPromotion, type Context, type Product, typ
 import { type Configuration, type Target, describeTarget } from './FindProducts';
 import { LocationsPicker } from './ScopePanel';
 import { DiscountDetails } from './DiscountDetails';
+import DiscountsPanel, { noPending, pendingCount, type PendingDiscounts } from './DiscountsPanel';
 import { RootBlock, TreeHeader } from './CartTree';
 import { Card, btn } from './ui';
 import { money, netOf, r2 } from './Waterfall';
@@ -57,7 +58,7 @@ function AdjustPanel({ v, busy, onApply }: { v: QuoteLineProduct['variants'][num
         <button disabled={busy || !valid} onClick={() => { onApply({ charge, method, value: signed, label }); setRaw(''); }} className={btn.brand + ' py-1 text-xs'}><Check className="size-3" />Add</button>
       </div>
       <p className="text-gray-600">{after == null ? (method === 'Percent' && n > 100 ? 'A percentage can be at most 100.' : 'Enter a value to see the new price.') : <>New price <span className="font-semibold tabular-nums text-gray-900">{money(current)} → {money(after)}{unit}</span> per location · {label.toLowerCase()}</>}</p>
-      <p className="text-gray-500">A price adjustment changes this line only. It is not a quote discount: quote discounts are set in Price Changes and apply to every eligible line, or to the products they name. You can add several adjustments; each appears as its own step in the price details, where you can remove it.</p>
+      <p className="text-gray-500">A price adjustment changes this line only. It is not a quote discount: quote discounts are added with Discounts in the quote header and apply to every eligible line, or to the products they name. You can add several adjustments; each appears as its own step in the price details, where you can remove it.</p>
     </div>
   );
 }
@@ -133,7 +134,7 @@ function AddProductsDrawer({ products, configName, onAdd, onClose }: { products:
   const cats = Array.from(new Set(products.filter((p) => p.catalog).map((p) => p.subCatalog ?? p.catalog!))).sort();
   const list = products.filter((p) => p.catalog && p.pricebookEntryId && (!cat || (p.subCatalog ?? p.catalog) === cat) && (!q || `${p.name} ${p.code}`.toLowerCase().includes(q.toLowerCase()))).slice(0, 60);
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
+    <div className="fixed inset-x-0 bottom-0 top-9 z-50 flex justify-end bg-black/30" onClick={onClose}>
       <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-gray-200 p-4">
           <div><p className="font-semibold">Add products to {configName}</p><p className="text-xs text-gray-500">Added to this working cart, for the same locations</p></div>
@@ -159,10 +160,12 @@ function AddProductsDrawer({ products, configName, onAdd, onClose }: { products:
   );
 }
 
-export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, registerLeave }: {
+export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, registerLeave, registerDiscounts }: {
   ctx: Context; scope: ScopeParams; products: Product[]; configs: Configuration[]; onBack: () => void; edit?: QuoteLineProduct | null; onDone?: () => void;
   /** lets the page ask before the user leaves: any way out of an unfinished working cart cancels it */
   registerLeave?: (fn: (() => Promise<boolean>) | null) => void;
+  /** the quote header's Discounts button opens this cart's panel while the cart is open */
+  registerDiscounts?: (fn: (() => void) | null) => void;
   onTarget?: (configId: string, target: Target, count: number) => void;
   /** after Apply: start the next working cart for other locations, or for the locations this cart did not cover */
   onNext?: (memberIds?: string[]) => void;
@@ -176,7 +179,12 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   const [carts, setCarts] = useState<Record<string, Cart>>({});
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const adjustments = ctx.quoteAdjustments ?? [];
-  const appliedDiscounts = adjustments.filter((a) => a.kind === 'discount' && a.applied);
+  /* discounts as they are in this working cart (the quote's, plus or minus changes made in the cart) */
+  const [cartAdj, setCartAdj] = useState<QuoteAdjustment[] | null>(null);
+  const [pendingDisc, setPendingDisc] = useState<PendingDiscounts>(noPending);
+  const [discPanel, setDiscPanel] = useState(false);
+  const [discSync, setDiscSync] = useState<{ text: string; error?: boolean } | null>(null);
+  const appliedDiscounts = cartAdj ?? adjustments.filter((a) => a.kind === 'discount' && a.applied);
   const [discOpen, setDiscOpen] = useState<string | null>(null);
   const [discByRoot, setDiscByRoot] = useState<Record<string, Record<string, number>>>({});
   const keys = edit ? ['edit'] : configs.map((c) => c.id);
@@ -196,6 +204,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     return true;
   }
   useEffect(() => { registerLeave?.(leave); return () => registerLeave?.(null); }, []);
+  useEffect(() => { registerDiscounts?.(() => setDiscPanel(true)); return () => registerDiscounts?.(null); }, []);
   const reload = async (k: string, cartId: string) => { const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' }); };
 
   /* build the real working carts */
@@ -242,8 +251,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   }, []);
 
   /* apply: each configuration's working cart to its own target on the Enterprise Quote */
-  async function applyConfig(c: Configuration) {
-    const cart = carts[c.id]; if (!cart?.cartId) return;
+  async function applyConfig(c: Configuration): Promise<boolean> {
+    const cart = carts[c.id]; if (!cart?.cartId) return false;
     try {
       const excluded = new Set(c.target.excludeIds ?? []);
       const wholeGroups = c.target.groupIds.length > 0 && !c.target.connectionType && !c.target.city && !excluded.size;
@@ -263,10 +272,24 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         await api.applyToQuote(ctx.quote.id, cart.cartId, groupIds, memberIds);
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? 'to the group' : `to ${n.toLocaleString()} locations`}` } }));
       }
-    } catch (e: any) { setJobs((j) => ({ ...j, [c.id]: { status: 'Failed', detail: String(e.message ?? e), error: true } })); }
+      return true;
+    } catch (e: any) { setJobs((j) => ({ ...j, [c.id]: { status: 'Failed', detail: String(e.message ?? e), error: true } })); return false; }
+  }
+  /* discount changes made in the cart reach the quote together with the products */
+  async function syncDiscounts() {
+    if (!pendingCount(pendingDisc)) return;
+    setDiscSync({ text: 'Saving your discount changes to the quote and repricing it' });
+    try {
+      const r = await api.syncDiscounts(ctx.quote.id, pendingDisc.add, pendingDisc.remove.map((d) => d.name));
+      await api.repriceAll(ctx.quote.id, (d, t) => setDiscSync({ text: `Repricing the quote with your discount changes: ${d.toLocaleString()} of ${t.toLocaleString()} lines` }));
+      setDiscSync({ text: `Discount changes saved to the quote${r.added ? `: ${r.added} added` : ''}${r.removed ? `${r.added ? ',' : ':'} ${r.removed} removed` : ''}. Lines already on the quote are repriced.` });
+      setPendingDisc(noPending);
+    } catch (e: any) { setDiscSync({ text: `The products were applied, but the discount changes could not be saved: ${String(e.message ?? e)}. Use Discounts in the quote header to make them.`, error: true }); }
   }
   async function applyAll() {
-    for (const c of configs) await applyConfig(c);
+    let ok = false;
+    for (const c of configs) ok = (await applyConfig(c)) || ok;
+    if (ok) await syncDiscounts();
     const c = configs[0];
     if (c && (c.target.connectionType || c.target.city || c.target.groupIds.length || c.target.excludeIds?.length)) {
       try {
@@ -281,6 +304,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     setJobs({ edit: { status: 'Saving to the Enterprise Quote' } });
     try {
       const r = await api.saveEdit(ctx.quote.id, cart.cartId, edit.variants.map((v) => v.lineId!).filter(Boolean));
+      await syncDiscounts();
       setJobs({ edit: { status: 'Saved', detail: r.warning ? 'Saved. The package procedure stopped before its clean-up, so the replaced line and the working cart were removed by the service.' : 'Saved to the Enterprise Quote.' } });
     } catch (e: any) { setJobs({ edit: { status: 'Failed', detail: String(e.message ?? e), error: true } }); }
   }
@@ -295,13 +319,26 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     }, t);
   }, { mrc: 0, otc: 0 });
 
+  const cartIds = keys.map((k) => carts[k]?.cartId).filter(Boolean) as string[];
+  const loadCartDiscounts = () => {
+    if (!cartIds[0]) return;
+    api.discounts(cartIds[0]).then((d) => setCartAdj(d.discounts.flatMap((x) => x.pricing.map((p) => ({ ...x, kind: 'discount' as const, charge: p.charge, method: p.method, value: p.value, applied: true, productIds: x.productIds ?? [] }))))).catch(() => null);
+  };
+  useEffect(() => { if (ready) loadCartDiscounts(); }, [ready, cartIds.join(',')]);
+  /* once the cart is applied or saved it is gone: the header's Discounts button works on the quote again */
+  useEffect(() => { if (allApplied || jobs.edit?.status === 'Saved') registerDiscounts?.(null); }, [allApplied, jobs.edit?.status]);
+  const cartLocations = edit ? edit.lines : (configs[0]?.count ?? 0);
+
   return (
     <div className="grid gap-4">
+      <DiscountsPanel mode="cart" quoteId={ctx.quote.id} cartIds={cartIds} locations={cartLocations} pending={pendingDisc} onPending={setPendingDisc}
+        open={discPanel} onClose={() => setDiscPanel(false)} onChanged={() => { keys.forEach((k) => carts[k]?.cartId && reload(k, carts[k].cartId!)); loadCartDiscounts(); }} />
       {asking && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" role="dialog" aria-modal="true">
           <div className="grid w-full max-w-md gap-3 rounded-md bg-white p-5 shadow-xl">
             <h2 className="text-base font-bold">Cancel this working cart?</h2>
             <p className="text-gray-700">{edit ? 'Your changes to this line are not saved. The line on the quote stays as it was.' : 'Nothing in it is added to the quote. The products you picked stay selected in Find products.'}</p>
+            {pendingCount(pendingDisc) > 0 && <p className="text-gray-700">The discount change{pendingCount(pendingDisc) === 1 ? '' : 's'} you made in this cart ({[...pendingDisc.add.map((d) => `adding ${d.name}`), ...pendingDisc.remove.map((d) => `removing ${d.name}`)].join(', ')}) {pendingCount(pendingDisc) === 1 ? 'is' : 'are'} dropped too. The quote's discounts stay as they were.</p>}
             <div className="flex justify-end gap-2">
               <button onClick={() => { const r = asking; setAsking(null); r(false); }} className={btn.neutral}>Keep working</button>
               <button onClick={() => asking(true)} className={btn.brand}>Cancel working cart</button>
@@ -317,15 +354,17 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
           const n = edit ? edit.lines : (configs[0]?.count ?? 0);
           const live = new Set(keys.flatMap((k) => linesOf(k).map((l) => l.variants[0].lineId)));
           const perOf = (d: QuoteAdjustment) => r2(Object.entries(discByRoot).filter(([id]) => live.has(id)).map(([, by]) => by).reduce((t, by) => t + Object.entries(by).filter(([l]) => l.includes(d.name)).reduce((u, [, v]) => u + v, 0), 0));
-          const short = (d: QuoteAdjustment) => `${Math.abs(d.value)}%${d.method === 'percent' ? '' : ''} · ${d.appliesToAll ? 'all items' : 'named products'}`;
+          const short = (d: QuoteAdjustment) => `${d.method === 'percent' ? `${Math.abs(d.value)}%` : `€${money(Math.abs(d.value))}`} ${d.charge === 'oneTime' ? 'one-time' : 'monthly'} · ${d.appliesToAll ? 'all items' : 'named products'}`;
           const shown = appliedDiscounts.slice(0, 2); const more = appliedDiscounts.length - shown.length;
           const total = r2(appliedDiscounts.reduce((t, d) => t + perOf(d), 0));
           const open = discOpen !== null;
           return (
             <div className="grid gap-2 text-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 font-medium text-gray-700" title="A quote discount applies to every eligible line on the quote, or only to the products it names, including lines added later. It is managed in Price Changes on the Summary tab."><Percent className="size-3" />Quote discounts ({appliedDiscounts.length})</span>
+                <span className="inline-flex items-center gap-1 font-medium text-gray-700" title="A quote discount applies to every eligible line on the quote, or only to the products it names, including lines added later. Add or remove one with Manage: inside this working cart the change is saved with Apply."><Percent className="size-3" />Quote discounts ({appliedDiscounts.length})</span>
                 {appliedDiscounts.length === 0 && <span className="text-gray-500">none on this quote</span>}
+                {pendingCount(pendingDisc) > 0 && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900" title="Saved to the quote when you apply this cart; dropped if you cancel">{pendingCount(pendingDisc)} change{pendingCount(pendingDisc) === 1 ? '' : 's'} pending · saved with {edit ? 'Save' : 'Apply'}</span>}
+                <button disabled={!ready || !!Object.keys(jobs).length} onClick={() => setDiscPanel(true)} className="inline-flex items-center gap-1 rounded-full border border-gray-300 px-2 py-0.5 text-brand hover:border-brand disabled:opacity-40" title="Add or remove a quote discount in this working cart"><Plus className="size-3" />Manage</button>
                 {shown.map((a) => (
                   <button key={a.id} title={`${a.name}: view details`} onClick={() => setDiscOpen(discOpen === a.id ? null : a.id)}
                     className={'inline-flex max-w-xs items-center gap-1 truncate rounded-full border px-2 py-0.5 text-blue-900 hover:border-brand ' + (discOpen === a.id ? 'border-brand bg-white' : 'border-blue-200 bg-blue-50')}>
@@ -366,7 +405,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         {showLegend && <div className="grid gap-1.5 border-t border-gray-200 pt-3 text-xs text-gray-600">
           <span className="font-medium text-gray-700">How to read a price</span>
           <span className="flex flex-wrap items-center gap-1.5"><span className="rounded bg-gray-100 px-1.5 py-0.5"><FileText className="mr-0.5 inline size-3" />List price</span>The starting price from the price list.</span>
-          <span className="flex flex-wrap items-center gap-1.5"><span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-900"><Percent className="mr-0.5 inline size-3" />Quote discount</span>Set in Price Changes on the Enterprise Quote. Applies to every eligible line on the quote, or only to the products it names, including lines added later.</span>
+          <span className="flex flex-wrap items-center gap-1.5"><span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-900"><Percent className="mr-0.5 inline size-3" />Quote discount</span>Added or removed with Discounts in the quote header. Applies to every eligible line on the quote, or only to the products it names, including lines added later.</span>
           <span className="flex flex-wrap items-center gap-1.5"><span className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-gray-800"><Tag className="mr-0.5 inline size-3" />Promotion</span>An offer added to a line. Applies only to the lines it is added to.</span>
           <span className="flex flex-wrap items-center gap-1.5"><span className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-gray-800"><Pencil className="mr-0.5 inline size-3" />Price adjustment</span>A change a sales user makes to one line: lower, raise or override its price. This line only.</span>
         </div>}
@@ -379,6 +418,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         <span className="tabular-nums"><span className="text-xs text-gray-500">Monthly </span><span className="text-lg font-semibold">{money(r2(totals.mrc))}</span></span>
         <span className="tabular-nums"><span className="text-xs text-gray-500">One-time </span><span className="text-lg font-semibold">{money(r2(totals.otc))}</span></span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          {pendingCount(pendingDisc) > 0 && !discSync && <span className="max-w-xs text-xs text-amber-900">Includes {pendingCount(pendingDisc)} discount change{pendingCount(pendingDisc) === 1 ? '' : 's'}: lines already on the quote are repriced too.</span>}
+          {discSync && <span className={'max-w-sm text-xs ' + (discSync.error ? 'text-red-700' : 'text-green-800')}>{discSync.text}</span>}
           {(allApplied || jobs.edit?.status === 'Saved') && onDone && <button onClick={onDone} className={btn.neutral}><Check className="size-4" /> Open the Summary tab</button>}
           {edit ? (
             <button disabled={!ready || !!jobs.edit} onClick={saveEdit} title={`Updates this line on the quote for all ${edit.lines.toLocaleString()} locations. Nothing changes on the quote until you save.`} className={btn.brand + ' py-2'}><Save className="size-4" /> {edit.lines === 1 ? 'Save' : `Save to ${edit.lines.toLocaleString()} locations`}</button>

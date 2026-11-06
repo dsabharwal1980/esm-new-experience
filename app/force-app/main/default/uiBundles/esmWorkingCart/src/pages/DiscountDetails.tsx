@@ -17,7 +17,7 @@ export function DiscountDetails({ d, impact }: { d: QuoteAdjustment; impact?: { 
       <div><dt className="text-gray-600">Duration</dt><dd>{d.duration ? `${d.duration} ${(d.durationUnit ?? 'months').toLowerCase()}${d.duration === 1 ? '' : 's'}` : 'For as long as the line is on the quote'}</dd></div>
       {d.approvalStatus && <div><dt className="text-gray-600">Approval</dt><dd>{d.approvalStatus}</dd></div>}
       {d.createdBy && <div><dt className="text-gray-600">Added by</dt><dd>{d.createdBy}{d.createdDate ? ` on ${fmtDate(d.createdDate)}` : ''}</dd></div>}
-      <div className="sm:col-span-2 text-gray-600">Managed in Price Changes on the Enterprise Quote; it cannot be changed in the working cart.</div>
+      <div className="sm:col-span-2 text-gray-600">Add or remove quote discounts with Discounts in the quote header, on any tab and in the working cart.</div>
     </dl>
   );
 }

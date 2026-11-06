@@ -60,6 +60,7 @@ global with sharing class EsmCartApi {
             else if (a == 'appliedpromotions') out = getAppliedPromotions(p.get('cartId'));
             else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'));
             else if (a == 'templates') out = getTemplates(p.get('quoteId'));
+            else if (a == 'discounts') out = getDiscounts(p.get('cartId'));
             else if (a == 'eligibility') out = getEligibility(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'), p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
             else if (a == 'memberids') out = getMemberIds(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'), p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
             else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
@@ -430,6 +431,11 @@ global with sharing class EsmCartApi {
             if (a == 'save')            out = saveToQuote(b);
             else if (a == 'finishedit') out = finishEdit(b);
             else if (a == 'applytemplate') out = applyTemplate(b);
+            else if (a == 'discountpreview') out = previewDiscount(b);
+            else if (a == 'adddiscount') out = addDiscount(b);
+            else if (a == 'removediscount') out = removeDiscount(b);
+            else if (a == 'syncdiscounts') out = syncDiscounts(b);
+            else if (a == 'reprice') out = repriceStep(b);
             else if (a == 'memberlist') out = getMemberList(String.valueOf(b.get('quoteId')), b.get('page') == null ? null : String.valueOf(b.get('page')), b.get('pageSize') == null ? null : String.valueOf(b.get('pageSize')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else if (a == 'memberlistids') out = getMemberListIds(String.valueOf(b.get('quoteId')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
@@ -546,6 +552,236 @@ global with sharing class EsmCartApi {
             'appliedPromotions' => promos,
             'quoteAdjustments' => quoteAdjustments(quoteId)
         };
+    }
+
+    // ================= quote discounts: list, preview, create, remove (same records the standard Price Changes creates) =================
+    private static Map<String, Object> cpqJson(String method, Map<String, Object> input) {
+        Map<String, Object> raw = cpq(method, input);
+        Map<String, Object> out = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(raw));
+        Object r = out.get('result');
+        if (r instanceof Map<String, Object>) {
+            Object ms = ((Map<String, Object>) r).get('messages');
+            if (ms instanceof List<Object>) for (Object m : (List<Object>) ms)
+                if (m instanceof Map<String, Object> && ((Map<String, Object>) m).get('severity') == 'ERROR')
+                    throw new EsmException(String.valueOf(((Map<String, Object>) m).get('message')));
+            return (Map<String, Object>) r;
+        }
+        return out;
+    }
+    public class EsmException extends Exception {}
+
+    /** Discounts on a quote or working cart (grouped, with their price changes), the discount templates still available, and the products on it. */
+    public static Map<String, Object> getDiscounts(String cartId) {
+        Map<String, Map<String, Object>> byId = new Map<String, Map<String, Object>>();
+        for (Map<String, Object> a : quoteAdjustments(cartId)) {
+            if (a.get('kind') != 'discount') continue;
+            String id = (String) a.get('id');
+            Map<String, Object> d = byId.get(id);
+            if (d == null) {
+                d = new Map<String, Object>(a); d.remove('charge'); d.remove('method'); d.remove('value'); d.put('pricing', new List<Object>());
+                byId.put(id, d);
+            }
+            ((List<Object>) d.get('pricing')).add(new Map<String, Object>{ 'charge' => a.get('charge'), 'method' => a.get('method'), 'value' => a.get('value') });
+        }
+        Set<String> usedTemplates = new Set<String>();
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id, vlocity_cmt__DiscountTemplateId__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId]) {
+            if (byId.containsKey(d.Id)) byId.get(d.Id).put('templateId', d.vlocity_cmt__DiscountTemplateId__c);
+            if (d.vlocity_cmt__DiscountTemplateId__c != null) usedTemplates.add(d.vlocity_cmt__DiscountTemplateId__c);
+        }
+        List<Object> templates = new List<Object>();
+        try {
+            Map<String, Object> res = cpqJson('getCartsDiscounts', new Map<String, Object>{ 'cartId' => cartId });
+            Object recs = res.get('records');
+            if (recs instanceof List<Object>) for (Object o : (List<Object>) recs) {
+                Map<String, Object> t = (Map<String, Object>) o;
+                String id = String.valueOf(t.get('id'));
+                if (usedTemplates.contains(id)) continue;
+                List<Object> pricing = new List<Object>();
+                if (t.get('Discount') instanceof List<Object>) for (Object p : (List<Object>) t.get('Discount')) {
+                    Map<String, Object> pm = (Map<String, Object>) p;
+                    pricing.add(new Map<String, Object>{ 'charge' => pm.get('chargeType') == 'One-time' ? 'oneTime' : 'recurring', 'method' => pm.get('selectedAdjustmentMethod') == '%' ? 'percent' : 'amount', 'value' => pm.get('value'), 'label' => pm.get('label') });
+                }
+                templates.add(new Map<String, Object>{ 'id' => id, 'name' => t.get('name'), 'code' => t.get('code'), 'description' => t.get('description'),
+                    'appliesToAll' => t.get('vlocity_cmt__AppliesToAllItems__c') == true, 'pricing' => pricing });
+            }
+        } catch (Exception e) { /* templates not available */ }
+        List<Object> products = new List<Object>();
+        for (AggregateResult ar : [SELECT Product2Id pid, Product2.Name pname, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :cartId GROUP BY Product2Id, Product2.Name ORDER BY Product2.Name LIMIT 200])
+            products.add(new Map<String, Object>{ 'id' => ar.get('pid'), 'name' => ar.get('pname'), 'count' => ar.get('c') });
+        return new Map<String, Object>{ 'discounts' => byId.values(), 'templates' => templates, 'products' => products };
+    }
+
+    private static List<String> strs(Object o) {
+        List<String> out = new List<String>();
+        if (o instanceof List<Object>) for (Object x : (List<Object>) o) if (x != null && String.isNotBlank(String.valueOf(x))) out.add(String.valueOf(x));
+        return out;
+    }
+
+    /**
+     * What a discount would take off, before it is saved: each line it covers (all lines, or the lines for the chosen products),
+     * from the line's list price, times quantity and the locations the root line applies to (a quote group: its locations).
+     */
+    public static Map<String, Object> previewDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        Set<String> prods = new Set<String>(strs(b.get('productIds')));
+        String charge = b.get('charge') == 'oneTime' ? 'oneTime' : 'recurring';
+        Boolean pct = b.get('method') != 'amount';
+        Decimal value = b.get('value') == null ? 0 : Math.abs(Decimal.valueOf(String.valueOf(b.get('value'))));
+        List<QuoteLineItem> ls = [SELECT Id, Product2Id, Quantity, vlocity_cmt__RecurringCharge__c, vlocity_cmt__OneTimeCharge__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__ParentItemId__c,
+                                         vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c
+                                  FROM QuoteLineItem WHERE QuoteId = :cartId LIMIT 20000];
+        // list prices from the cart's price list: a discount is worked out from the list price, as the pricing engine does
+        Set<Id> lineProducts = new Set<Id>();
+        for (QuoteLineItem l : ls) lineProducts.add(l.Product2Id);
+        Map<String, Decimal> listPrice = new Map<String, Decimal>();
+        Id priceList = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :cartId].vlocity_cmt__PriceListId__c;
+        for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c
+                                                 FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__ProductId__c IN :lineProducts AND vlocity_cmt__PriceListId__c = :priceList
+                                                 AND vlocity_cmt__IsBasePrice__c = true AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__c = null]) {
+            String code = e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
+            listPrice.put(e.vlocity_cmt__ProductId__c + (code == 'OT_STD_PRC' ? '|oneTime' : '|recurring'), e.vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c);
+        }
+        Map<String, Decimal> rootN = new Map<String, Decimal>();
+        for (QuoteLineItem l : ls) if (l.vlocity_cmt__ParentItemId__c == null)
+            rootN.put(l.vlocity_cmt__AssetReferenceId__c, l.vlocity_cmt__QuoteGroupId__c == null ? 1 : (l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c == null ? 0 : l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c));
+        Decimal total = 0, perSet = 0; Integer lines = 0; Set<String> roots = new Set<String>();
+        for (QuoteLineItem l : ls) {
+            if (!prods.isEmpty() && !prods.contains(l.Product2Id)) continue;
+            Decimal base = listPrice.get(l.Product2Id + '|' + charge);
+            if (base == null) base = charge == 'oneTime' ? l.vlocity_cmt__OneTimeCharge__c : l.vlocity_cmt__RecurringCharge__c;
+            if (base == null) base = charge == 'oneTime' ? l.vlocity_cmt__OneTimeCalculatedPrice__c : l.vlocity_cmt__RecurringCalculatedPrice__c;
+            if (base == null || base <= 0) continue;
+            Decimal off = pct ? base * value / 100 : Math.min(value, base);
+            Decimal q = l.Quantity == null ? 1 : l.Quantity;
+            String root = l.vlocity_cmt__RootItemId__c == null ? l.vlocity_cmt__AssetReferenceId__c : l.vlocity_cmt__RootItemId__c;
+            Decimal n = rootN.containsKey(root) ? rootN.get(root) : 1;
+            total += off * q * n; perSet += off * q; lines++; roots.add(root);
+        }
+        Decimal locs = 0;
+        for (String r : roots) locs += rootN.containsKey(r) ? rootN.get(r) : 1;
+        return new Map<String, Object>{ 'lines' => lines, 'rootLines' => roots.size(), 'locations' => locs, 'total' => total.setScale(2), 'perLocation' => perSet.setScale(2), 'charge' => charge };
+    }
+
+    private static Id pricingVariable(String charge, Boolean pct) {
+        String code = (charge == 'oneTime' ? 'OT_STD_PRC_ADJ_' : 'REC_MNTH_STD_PRC_ADJ_') + (pct ? 'PCT' : 'ABS');
+        return [SELECT Id FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = :code LIMIT 1].Id;
+    }
+
+    /** Creates one discount on a cart without repricing: from a discount template (standard engine), or a custom one (same records). */
+    private static Id createDiscount(String cartId, Map<String, Object> def) {
+        String templateId = (String) def.get('templateId');
+        if (String.isNotBlank(templateId)) {
+            cpqJson('postCartsDiscounts', new Map<String, Object>{ 'cartId' => cartId, 'discountTemplateIds' => new List<Object>{ templateId } });
+            List<vlocity_cmt__QuoteDiscount__c> ds = [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId AND vlocity_cmt__DiscountTemplateId__c = :templateId ORDER BY CreatedDate DESC LIMIT 1];
+            return ds.isEmpty() ? null : ds[0].Id;
+        }
+        String name = String.valueOf(def.get('name') == null ? '' : def.get('name')).trim();
+        if (String.isBlank(name)) throw new EsmException('Give the discount a name.');
+        Decimal value = def.get('value') == null ? 0 : Math.abs(Decimal.valueOf(String.valueOf(def.get('value'))));
+        Boolean pct = def.get('method') != 'amount';
+        if (value <= 0) throw new EsmException('Enter how much the discount takes off.');
+        if (pct && value > 100) throw new EsmException('A percentage discount can take off at most 100%.');
+        String charge = def.get('charge') == 'oneTime' ? 'oneTime' : 'recurring';
+        List<String> prods = strs(def.get('productIds'));
+        vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = name.left(80), vlocity_cmt__QuoteId__c = cartId, vlocity_cmt__Action__c = 'New',
+            vlocity_cmt__AppliesToAllItems__c = prods.isEmpty(), vlocity_cmt__ApprovalStatus__c = 'Approved', vlocity_cmt__DiscountType__c = 'Order',
+            vlocity_cmt__DurationUnitOfMeasure__c = 'Month', vlocity_cmt__Status__c = 'Not Activated',
+            vlocity_cmt__Description__c = def.get('description') == null ? null : String.valueOf(def.get('description')).left(255),
+            vlocity_cmt__ReferenceNumber__c = EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
+        insert d;
+        insert new vlocity_cmt__QuoteDiscountPricing__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -value, vlocity_cmt__PricingVariableId__c = pricingVariable(charge, pct));
+        List<vlocity_cmt__QuoteDiscountItem__c> items = new List<vlocity_cmt__QuoteDiscountItem__c>();
+        for (String p : prods) items.add(new vlocity_cmt__QuoteDiscountItem__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__ProductId__c = p));
+        if (!items.isEmpty()) insert items;
+        return d.Id;
+    }
+
+    /**
+     * Reprices one batch of root lines (the standard engine prices 20 per call, so large quotes stay within limits). The UI calls this
+     * until 'next' is empty and shows the progress; 'priced' is the number of lines priced in this batch.
+     */
+    public static Map<String, Object> repriceStep(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        String last = b.get('lastRecordId') == null ? null : String.valueOf(b.get('lastRecordId'));
+        Map<String, Object> input = new Map<String, Object>{ 'cartId' => cartId, 'pagesize' => 20 };
+        if (String.isNotBlank(last)) input.put('lastRecordId', last);
+        // the engine leaves out the next-batch pointer when it sees a REST request, so call it outside the REST context
+        RestRequest req = RestContext.request; RestResponse resp = RestContext.response;
+        Map<String, Object> res;
+        try { RestContext.request = null; res = cpqJson('priceCart', input); }
+        finally { RestContext.request = req; RestContext.response = resp; }
+        String next = null; Integer priced = 0;
+        if (res.get('totalSize') != null) priced = Integer.valueOf(String.valueOf(res.get('totalSize')));
+        try {
+            Map<String, Object> np = (Map<String, Object>) ((Map<String, Object>) res.get('actions')).get('nextproducts');
+            Object nx = ((Map<String, Object>) ((Map<String, Object>) np.get('remote')).get('params')).get('lastRecordId');
+            if (nx != null && priced > 0 && String.valueOf(nx) != last) next = String.valueOf(nx);
+        } catch (Exception e) { next = null; }
+        Integer total = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null];
+        return new Map<String, Object>{ 'next' => next, 'priced' => priced, 'total' => total };
+    }
+
+    /** Adds a discount and reprices the cart; returns the discounts and header totals as they are now. */
+    public static Map<String, Object> addDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        Id id = createDiscount(cartId, b);   // the UI then reprices the cart in batches (repriceStep)
+        Map<String, Object> out = getDiscounts(cartId);
+        out.put('createdId', id);
+        out.put('totals', lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 20000')));
+        return out;
+    }
+
+    /** Removes a discount with the standard engine (it reprices the cart). */
+    public static Map<String, Object> removeDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        String id = String.valueOf(b.get('discountId'));
+        vlocity_cmt__QuoteDiscount__c d = [SELECT Id, Name, vlocity_cmt__DiscountTemplateId__c, vlocity_cmt__AppliesToAllItems__c, vlocity_cmt__Description__c,
+                                                  (SELECT vlocity_cmt__AdjustmentValue__c, vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c FROM vlocity_cmt__QuoteDiscountPricing__r),
+                                                  (SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__QuoteDiscountItems__r)
+                                           FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :id AND vlocity_cmt__QuoteId__c = :cartId];
+        Map<String, Object> removed = definitionOf(d);
+        cpqJson('deleteCartDiscount', new Map<String, Object>{ 'cartId' => cartId, 'id' => id, 'price' => false });
+        Map<String, Object> out = getDiscounts(cartId);
+        out.put('removed', removed);
+        out.put('totals', lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 20000')));
+        return out;
+    }
+
+    /** A discount as a definition that can be created again (Undo, or copying a working cart's change to the quote). */
+    private static Map<String, Object> definitionOf(vlocity_cmt__QuoteDiscount__c d) {
+        if (d.vlocity_cmt__DiscountTemplateId__c != null) return new Map<String, Object>{ 'templateId' => d.vlocity_cmt__DiscountTemplateId__c, 'name' => d.Name };
+        Map<String, Object> def = new Map<String, Object>{ 'name' => d.Name, 'description' => d.vlocity_cmt__Description__c };
+        for (vlocity_cmt__QuoteDiscountPricing__c p : d.vlocity_cmt__QuoteDiscountPricing__r) {
+            String code = p.vlocity_cmt__PricingVariableId__r == null ? null : p.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
+            def.put('charge', charge(code)); def.put('method', method(code)); def.put('value', p.vlocity_cmt__AdjustmentValue__c == null ? 0 : Math.abs(p.vlocity_cmt__AdjustmentValue__c));
+        }
+        List<String> prods = new List<String>();
+        for (vlocity_cmt__QuoteDiscountItem__c i : d.vlocity_cmt__QuoteDiscountItems__r) prods.add(i.vlocity_cmt__ProductId__c);
+        def.put('productIds', prods);
+        return def;
+    }
+
+    /**
+     * After a working cart is applied: its discount changes reach the Enterprise Quote. Added discounts are created on the quote,
+     * removed ones (matched by name) are deleted there, then the quote is priced once. Nothing happens if the cart was cancelled.
+     */
+    public static Map<String, Object> syncDiscounts(Map<String, Object> b) {
+        String quoteId = String.valueOf(b.get('quoteId'));
+        Integer added = 0, removed = 0;
+        for (String name : strs(b.get('remove'))) {
+            for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name]) {
+                cpqJson('deleteCartDiscount', new Map<String, Object>{ 'cartId' => quoteId, 'id' => d.Id, 'price' => false });
+                removed++;
+            }
+        }
+        if (b.get('add') instanceof List<Object>) for (Object o : (List<Object>) b.get('add')) {
+            Map<String, Object> def = (Map<String, Object>) o;
+            String name = String.valueOf(def.get('name'));
+            // the standard apply may already have copied the cart's discount onto the quote: then it only needs repricing
+            if (name == null || [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name] == 0) createDiscount(quoteId, def);
+            added++;
+        }
+        return new Map<String, Object>{ 'added' => added, 'removed' => removed };   // the UI then reprices the quote in batches
     }
 
     // ================= price waterfall support =================

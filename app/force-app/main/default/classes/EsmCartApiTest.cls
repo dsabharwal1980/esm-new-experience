@@ -85,6 +85,52 @@ private class EsmCartApiTest {
     }
 
     @IsTest
+    static void quoteDiscountsCreatePreviewRemove() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem l = [SELECT Id, Product2Id FROM QuoteLineItem LIMIT 1];
+        vlocity_cmt__QuoteGroup__c g = [SELECT Id FROM vlocity_cmt__QuoteGroup__c LIMIT 1];
+        g.vlocity_cmt__MemberCount__c = 10; update g;
+        List<vlocity_cmt__PricingVariable__c> pvs = new List<vlocity_cmt__PricingVariable__c>();
+        for (String c : new List<String>{ 'REC_MNTH_STD_PRC_ADJ_PCT', 'REC_MNTH_STD_PRC_ADJ_ABS', 'OT_STD_PRC_ADJ_PCT', 'OT_STD_PRC_ADJ_ABS' })
+            if ([SELECT COUNT() FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = :c] == 0)
+                pvs.add(new vlocity_cmt__PricingVariable__c(Name = c, vlocity_cmt__Code__c = c, vlocity_cmt__ChargeType__c = 'Adjustment', vlocity_cmt__Type__c = 'Price', vlocity_cmt__SubType__c = 'Standard', vlocity_cmt__IsActive__c = true));
+        insert pvs;
+        Test.startTest();
+        // preview: 5% of the line's price (65.66 here, no list price on the test line) on 1 line of a group with 10 locations
+        Map<String, Object> pv = callPost('discountpreview', new Map<String, Object>{ 'cartId' => q.Id, 'charge' => 'recurring', 'method' => 'percent', 'value' => 5 });
+        System.assertEquals(1, pv.get('lines'));
+        System.assertEquals(32.83, Decimal.valueOf(String.valueOf(pv.get('total'))).setScale(2));
+        Map<String, Object> pv2 = callPost('discountpreview', new Map<String, Object>{ 'cartId' => q.Id, 'charge' => 'recurring', 'method' => 'amount', 'value' => 5, 'productIds' => new List<Object>{ 'none' } });
+        System.assertEquals(0, pv2.get('lines'));
+        // create a custom discount for chosen products, then list it
+        Map<String, Object> added = callPost('adddiscount', new Map<String, Object>{ 'cartId' => q.Id, 'name' => 'Loyalty 5% monthly', 'charge' => 'recurring', 'method' => 'percent', 'value' => 5, 'productIds' => new List<Object>{ l.Product2Id } });
+        System.assertNotEquals(null, added.get('createdId'));
+        vlocity_cmt__QuoteDiscount__c d = [SELECT Id, vlocity_cmt__AppliesToAllItems__c, (SELECT vlocity_cmt__AdjustmentValue__c FROM vlocity_cmt__QuoteDiscountPricing__r), (SELECT Id FROM vlocity_cmt__QuoteDiscountItems__r) FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :String.valueOf(added.get('createdId'))];
+        System.assertEquals(false, d.vlocity_cmt__AppliesToAllItems__c);
+        System.assertEquals(-5, d.vlocity_cmt__QuoteDiscountPricing__r[0].vlocity_cmt__AdjustmentValue__c);
+        System.assertEquals(1, d.vlocity_cmt__QuoteDiscountItems__r.size());
+        Map<String, Object> list1 = callGet('discounts', new Map<String, String>{ 'cartId' => q.Id });
+        System.assertEquals(1, ((List<Object>) list1.get('discounts')).size());
+        // invalid input is refused with a plain message
+        Map<String, Object> bad = callPost('adddiscount', new Map<String, Object>{ 'cartId' => q.Id, 'name' => 'Too much', 'method' => 'percent', 'value' => 150 });
+        System.assert(String.valueOf(bad.get('error')).contains('100%'));
+        // remove returns the definition so it can be undone
+        Map<String, Object> rem = callPost('removediscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => d.Id });
+        System.assertEquals('Loyalty 5% monthly', ((Map<String, Object>) rem.get('removed')).get('name'));
+        // a working cart's changes reach the quote after Apply
+        Map<String, Object> sync = callPost('syncdiscounts', new Map<String, Object>{ 'quoteId' => q.Id, 'remove' => new List<Object>{ 'Nothing like this' },
+            'add' => new List<Object>{ new Map<String, Object>{ 'name' => 'One-time 20 off', 'charge' => 'oneTime', 'method' => 'amount', 'value' => 20 } } });
+        System.assertEquals(1, sync.get('added'));
+        System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :q.Id AND Name = 'One-time 20 off' AND vlocity_cmt__AppliesToAllItems__c = true]);
+        Map<String, Object> sync2 = callPost('syncdiscounts', new Map<String, Object>{ 'quoteId' => q.Id, 'remove' => new List<Object>{ 'One-time 20 off' } });
+        System.assertEquals(1, sync2.get('removed'));
+        Map<String, Object> rp = callPost('reprice', new Map<String, Object>{ 'cartId' => q.Id });
+        System.assertEquals(null, rp.get('next'));
+        System.assertEquals(1, rp.get('total'));
+        Test.stopTest();
+    }
+
+    @IsTest
     static void cartAndDiscountRoutes() {
         Quote q = [SELECT Id FROM Quote LIMIT 1];
         vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = '10% off recurring', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__AppliesToAllItems__c = true);

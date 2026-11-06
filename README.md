@@ -1,6 +1,6 @@
 # ESM New Experience – full package (application and BT demo data)
 
-The ESM New Experience application plus the BT demo data it was built and tested with: 38 BT products with attributes, 3 catalogs, price list entries, 6 rules, 2 quote discounts, 1 promotion, 3 cart templates, 15 eligibility rows, and the Northgate Retail demo account with two Enterprise Quotes of 1,240 locations and 3 groups each. Scenarios A–M of the BT document run as documented.
+The ESM New Experience application plus the BT demo data it was built and tested with: 38 BT products with attributes, 3 catalogs, price list entries, 6 rules, 2 quote discounts, 1 promotion, 3 cart templates, 15 eligibility rows, and the Northgate Retail demo account with two Enterprise Quotes of 1,240 locations and 3 groups each. Scenarios A–P of the BT document run as documented.
 
 > Built with AI-assisted tools as an exploration for BT. Not a product commitment and not on the roadmap. Review with Product, Engineering and UX before wider use. Sandboxes only.
 
