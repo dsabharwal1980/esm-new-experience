@@ -22,8 +22,10 @@ const KIND_ICON = { list: FileText, promotion: Tag, discount: Percent, adjustmen
  *  - Pricing rule: a price-list rule applied automatically by pricing.
  */
 /* the quote's discounts, so a discount step can say what it covers (all eligible lines, or only the products it names) */
-let DISCOUNTS: { name: string; appliesToAll: boolean; productNames?: string[] }[] = [];
-export const registerDiscounts = (list: { name: string; appliesToAll: boolean; productNames?: string[] }[]) => { DISCOUNTS = list; };
+let DISCOUNTS: { name: string; appliesToAll: boolean; productNames?: string[]; approvalStatus?: string }[] = [];
+export const registerDiscounts = (list: { name: string; appliesToAll: boolean; productNames?: string[]; approvalStatus?: string }[]) => { DISCOUNTS = list; };
+/* a quote discount that is not approved yet says so wherever its step is shown */
+export const approvalNote = (label: string) => { const st = DISCOUNTS.find((d) => label.includes(d.name))?.approvalStatus; return st === 'Pending' ? ' · awaiting approval' : st === 'Rejected' ? ' · rejected' : ''; };
 const discountOf = (label: string) => DISCOUNTS.find((d) => label.includes(d.name));
 const discountScope = (label: string) => { const d = discountOf(label); return d && !d.appliesToAll ? `Only ${(d.productNames ?? []).join(', ') || 'the products it names'}` : 'All eligible lines on the quote'; };
 const KIND_NAME = { list: 'List', promotion: 'Promotion', discount: 'Quote discount', adjustment: 'Price adjustment', rule: 'Pricing rule' } as const;
@@ -82,7 +84,7 @@ export function WaterfallTable({ steps, title, estimate, where = 'on the Enterpr
                 <td className="py-1.5 pr-2"><span className="flex items-center gap-1 font-medium"><Icon className="size-3" />{s.label}
                   {s.kind === 'discount' && <button onClick={() => window.dispatchEvent(new Event('esm:discounts'))} title="Add or remove quote discounts" className="ml-1 font-normal text-brand hover:underline">Change</button>}
                   {onRemove && (s.kind === 'promotion' || (s.kind === 'adjustment' && s.adjustmentId)) && <button disabled={busy} onClick={() => onRemove(s)} className="ml-1 font-normal text-brand hover:underline disabled:opacity-50">Remove</button>}
-                  </span><span className="text-gray-500">{s.how}{s.kind === 'discount' ? (discountOf(s.label) && !discountOf(s.label)!.appliesToAll ? ' · applies only to the products it names, including ones added later' : ' · also applies to lines added later') : ''}</span></td>
+                  </span><span className="text-gray-500">{s.how}{s.kind === 'discount' ? (discountOf(s.label) && !discountOf(s.label)!.appliesToAll ? ' · applies only to the products it names, including ones added later' : ' · also applies to lines added later') + approvalNote(s.label) : ''}</span></td>
                 <td className="py-1.5 pr-2">{(() => { const by = SCOPE[s.kind] ?? SCOPE.list;
                   return <span className={'rounded px-1.5 py-0.5 ' + by.cls}>{s.kind === 'discount' ? <Link2 className="mr-0.5 inline size-3" /> : null}{s.kind === 'discount' ? discountScope(s.label) : by.label}</span>; })()}</td>
                 <td className="py-1.5 text-right">{i === 0 ? '' : money(s.amount)}</td>
@@ -187,7 +189,7 @@ export function PriceHover({ amount, steps, title, items, align = 'right', stron
                 return (
                   <tr key={i} className="border-t border-gray-100 align-top first:border-t-0">
                     <td className="py-1 pr-2"><span className="flex items-center gap-1 font-medium"><Icon className="size-3 shrink-0" />{s.label}</span>
-                      <span className="text-gray-500">{s.how}</span> <span className={'ml-0.5 whitespace-nowrap rounded px-1 py-px text-[10px] ' + by.cls}>{s.kind === 'discount' ? discountScope(s.label) : by.label}</span></td>
+                      <span className="text-gray-500">{s.how}{s.kind === 'discount' && approvalNote(s.label) ? <b className="font-medium text-amber-800">{approvalNote(s.label)}</b> : null}</span> <span className={'ml-0.5 whitespace-nowrap rounded px-1 py-px text-[10px] ' + by.cls}>{s.kind === 'discount' ? discountScope(s.label) : by.label}</span></td>
                     <td className="whitespace-nowrap py-1 pr-2 text-right text-gray-600">{i === 0 ? '' : money(s.amount)}</td>
                     <td className={'whitespace-nowrap py-1 text-right ' + (i === steps.length - 1 && !items ? 'font-semibold' : '')}>{money(s.running ?? 0)}</td>
                   </tr>

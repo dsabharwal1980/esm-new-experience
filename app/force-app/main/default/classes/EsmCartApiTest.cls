@@ -87,6 +87,10 @@ private class EsmCartApiTest {
     @IsTest
     static void quoteDiscountsCreatePreviewRemove() {
         Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Group aq = [SELECT Id FROM Group WHERE DeveloperName = 'ESM_Discount_Approvals' AND Type = 'Queue' LIMIT 1];
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            if ([SELECT COUNT() FROM GroupMember WHERE GroupId = :aq.Id AND UserOrGroupId = :UserInfo.getUserId()] == 0) insert new GroupMember(GroupId = aq.Id, UserOrGroupId = UserInfo.getUserId());
+        }
         QuoteLineItem l = [SELECT Id, Product2Id FROM QuoteLineItem LIMIT 1];
         vlocity_cmt__QuoteGroup__c g = [SELECT Id FROM vlocity_cmt__QuoteGroup__c LIMIT 1];
         g.vlocity_cmt__MemberCount__c = 10; update g;
@@ -127,6 +131,60 @@ private class EsmCartApiTest {
         Map<String, Object> rp = callPost('reprice', new Map<String, Object>{ 'cartId' => q.Id });
         System.assertEquals(null, rp.get('next'));
         System.assertEquals(1, rp.get('total'));
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void customDiscountApproval() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Group g = [SELECT Id FROM Group WHERE DeveloperName = 'ESM_Discount_Approvals' AND Type = 'Queue' LIMIT 1];
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            if ([SELECT COUNT() FROM GroupMember WHERE GroupId = :g.Id AND UserOrGroupId = :UserInfo.getUserId()] == 0) insert new GroupMember(GroupId = g.Id, UserOrGroupId = UserInfo.getUserId());
+        }
+        List<vlocity_cmt__PricingVariable__c> pvs = new List<vlocity_cmt__PricingVariable__c>();
+        for (String c : new List<String>{ 'REC_MNTH_STD_PRC_ADJ_PCT', 'REC_MNTH_STD_PRC_ADJ_ABS', 'OT_STD_PRC_ADJ_PCT', 'OT_STD_PRC_ADJ_ABS' })
+            if ([SELECT COUNT() FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = :c] == 0)
+                pvs.add(new vlocity_cmt__PricingVariable__c(Name = c, vlocity_cmt__Code__c = c, vlocity_cmt__ChargeType__c = 'Adjustment', vlocity_cmt__Type__c = 'Price', vlocity_cmt__SubType__c = 'Standard', vlocity_cmt__IsActive__c = true));
+        insert pvs;
+        Test.startTest();
+        // a custom discount on the Enterprise Quote goes for approval
+        Map<String, Object> added = callPost('adddiscount', new Map<String, Object>{ 'cartId' => q.Id, 'name' => 'Deal 7%', 'charge' => 'recurring', 'method' => 'percent', 'value' => 7, 'reason' => 'Matching a competitor' });
+        Id did = (Id) String.valueOf(added.get('createdId'));
+        System.assertEquals('Pending', [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :did].vlocity_cmt__ApprovalStatus__c);
+        Map<String, Object> l = callGet('discounts', new Map<String, String>{ 'cartId' => q.Id });
+        Map<String, Object> d0 = (Map<String, Object>) ((List<Object>) l.get('discounts'))[0];
+        System.assertEquals(true, d0.get('canDecide'));
+        System.assertNotEquals(null, d0.get('approver'));
+        System.assertEquals(true, ((Map<String, Object>) l.get('approval')).get('active'));
+        // rejecting needs a reason
+        Map<String, Object> bad = callPost('decidediscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => did, 'decision' => 'Reject' });
+        System.assert(String.valueOf(bad.get('error')).contains('why'));
+        callPost('decidediscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => did, 'decision' => 'Reject', 'comments' => 'Too deep for this deal size' });
+        System.assertEquals('Rejected', [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :did].vlocity_cmt__ApprovalStatus__c);
+        Map<String, Object> l2 = callGet('discounts', new Map<String, String>{ 'cartId' => q.Id });
+        System.assertEquals('Too deep for this deal size', ((Map<String, Object>) ((List<Object>) l2.get('discounts'))[0]).get('decisionComment'));
+        // send again, then approve
+        callPost('resubmitdiscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => did, 'reason' => 'Agreed with the customer for 3 years' });
+        callPost('decidediscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => did, 'decision' => 'Approve', 'comments' => 'OK' });
+        System.assertEquals('Approved', [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :did].vlocity_cmt__ApprovalStatus__c);
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void pendingDiscountRemovalRecallsApproval() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Group g = [SELECT Id FROM Group WHERE DeveloperName = 'ESM_Discount_Approvals' AND Type = 'Queue' LIMIT 1];
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            if ([SELECT COUNT() FROM GroupMember WHERE GroupId = :g.Id AND UserOrGroupId = :UserInfo.getUserId()] == 0) insert new GroupMember(GroupId = g.Id, UserOrGroupId = UserInfo.getUserId());
+        }
+        if ([SELECT COUNT() FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_PCT'] == 0)
+            insert new vlocity_cmt__PricingVariable__c(Name = 'REC_MNTH_STD_PRC_ADJ_PCT', vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_PCT', vlocity_cmt__ChargeType__c = 'Adjustment', vlocity_cmt__Type__c = 'Price', vlocity_cmt__SubType__c = 'Standard', vlocity_cmt__IsActive__c = true);
+        Test.startTest();
+        Map<String, Object> a2 = callPost('adddiscount', new Map<String, Object>{ 'cartId' => q.Id, 'name' => 'Deal 3%', 'charge' => 'recurring', 'method' => 'percent', 'value' => 3 });
+        Id did = (Id) String.valueOf(a2.get('createdId'));
+        System.assertEquals(1, [SELECT COUNT() FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId = :did]);
+        callPost('removediscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => did });
+        System.assertEquals(0, [SELECT COUNT() FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId = :did]);
         Test.stopTest();
     }
 

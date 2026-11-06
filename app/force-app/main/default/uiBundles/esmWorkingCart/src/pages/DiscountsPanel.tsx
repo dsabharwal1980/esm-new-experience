@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Percent, Plus, X, Loader2, Undo2, AlertTriangle, Clock, Check } from 'lucide-react';
+import { Percent, Plus, X, Loader2, Undo2, AlertTriangle, Clock, Check, ShieldCheck, Send } from 'lucide-react';
 import { api, type DiscountDef, type DiscountList, type DiscountPreview, type DiscountPricing, type QuoteDiscountInfo } from '@/api/esmCart';
 import { btn } from './ui';
 import { money, r2 } from './Waterfall';
@@ -39,6 +39,9 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
   const [charge, setCharge] = useState<'recurring' | 'oneTime'>('recurring');
   const [chosen, setChosen] = useState<string[] | null>(null);   // null = all eligible lines
   const [preview, setPreview] = useState<DiscountPreview | null>(null);
+  const [reason, setReason] = useState('');
+  /* an open decision box on one discount: approve / reject (approver), or send again (sales user) */
+  const [act, setAct] = useState<{ id: string; kind: 'Approve' | 'Reject' | 'Resubmit'; text: string } | null>(null);
 
   const load = () => { if (!listCart) return; api.discounts(listCart).then((d) => { setData(d); setError(null); }).catch((e) => setError(String(e.message ?? e))); };
   useEffect(() => { if (open) load(); }, [open, listCart]);
@@ -59,7 +62,7 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
     return () => clearTimeout(t);
   }, [open, form, listCart, source, value, method, charge, JSON.stringify(chosen), name.length > 0]);
 
-  const resetForm = () => { setForm(false); setSource('custom'); setName(''); setValue(''); setMethod('percent'); setCharge('recurring'); setChosen(null); setPreview(null); };
+  const resetForm = () => { setForm(false); setSource('custom'); setName(''); setValue(''); setMethod('percent'); setCharge('recurring'); setChosen(null); setPreview(null); setReason(''); };
   const isPendingAdd = (n: string) => pending.add.some((d) => d.name === n);
 
   /* the engine prices 20 lines per call, so a large quote is repriced in steps with progress */
@@ -76,7 +79,8 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
       await run('Saving the discount and repricing the quote', async () => {
         const r = await api.addDiscount(quoteId, def); createdId = r.createdId; setData(r);
         await reprice(quoteId, 'the quote'); onChanged();
-        setToast({ text: `${def.name} added to the quote. Every eligible line is repriced.`, undo: createdId ? async () => { await api.removeDiscount(quoteId, createdId!); await reprice(quoteId, 'the quote'); load(); onChanged(); } : undefined });
+        const sent = r.discounts.find((x) => x.id === createdId);
+        setToast({ text: `${def.name} added to the quote. Every eligible line is repriced.${sent?.approvalStatus === 'Pending' ? ` Sent to ${sent.approver ?? 'the deal desk'} for approval.` : ''}`, undo: createdId ? async () => { await api.removeDiscount(quoteId, createdId!); await reprice(quoteId, 'the quote'); load(); onChanged(); } : undefined });
       });
     } else {
       await run('Adding the discount to this working cart and repricing', async () => {
@@ -84,13 +88,13 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
         const wasRemoved = pending.remove.some((d) => d.name === def.name);
         onPending?.(wasRemoved ? { ...pending, remove: pending.remove.filter((d) => d.name !== def.name) } : { ...pending, add: [...pending.add, def] });
         load(); onChanged();
-        setToast({ text: `${def.name} added to this working cart. It is saved to the quote when you apply the cart.` });
+        setToast({ text: `${def.name} added to this working cart. It is saved to the quote when you apply the cart${def.templateId ? '' : ' and then sent for approval'}.` });
       });
     }
   }
   function submit() {
     if (!valid) return;
-    const def: DiscountDef = template ? { templateId: template.id, name: template.name } : { name: name.trim(), charge, method, value: num, productIds: chosen ?? [] };
+    const def: DiscountDef = template ? { templateId: template.id, name: template.name } : { name: name.trim(), charge, method, value: num, productIds: chosen ?? [], reason: reason.trim() || undefined };
     add(def).then(resetForm);
   }
 
@@ -114,6 +118,14 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
         load(); onChanged();
       });
     }
+  }
+  /* ---- approval ---- */
+  async function decide(d: QuoteDiscountInfo, kind: 'Approve' | 'Reject' | 'Resubmit', text: string) {
+    await run(kind === 'Resubmit' ? `Sending ${d.name} for approval` : `${kind === 'Approve' ? 'Approving' : 'Rejecting'} ${d.name}`, async () => {
+      const r = kind === 'Resubmit' ? await api.resubmitDiscount(listCart!, d.id, text) : await api.decideDiscount(listCart!, d.id, kind, text);
+      setData(r); setAct(null); onChanged();
+      setToast({ text: kind === 'Approve' ? `${d.name} approved.` : kind === 'Reject' ? `${d.name} rejected. The sales user sees your reason.` : `${d.name} sent for approval again.` });
+    });
   }
   async function undoRemove(def: DiscountDef) {
     await run(`Putting back ${def.name}`, async () => {
@@ -156,6 +168,13 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
               <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"><Clock className="mt-0.5 size-3.5 shrink-0" />
                 <span>{pendingCount(pending)} discount change{pendingCount(pending) === 1 ? '' : 's'} in this working cart. {pending.add.length ? `Adding ${pending.add.map((d) => d.name).join(', ')}. ` : ''}{pending.remove.length ? `Removing ${pending.remove.map((d) => d.name).join(', ')}. ` : ''}Saved to the quote when you apply; lines already on the quote are repriced too.</span></div>
             )}
+            {(() => {
+              const waiting = (data?.discounts ?? []).filter((d) => d.approvalStatus === 'Pending').length;
+              const rejected = (data?.discounts ?? []).filter((d) => d.approvalStatus === 'Rejected').length;
+              if (mode !== 'quote' || !(waiting + rejected)) return null;
+              return <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"><ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+                <span>{waiting ? `${waiting} discount${waiting === 1 ? '' : 's'} awaiting approval` : ''}{waiting && rejected ? ' and ' : ''}{rejected ? `${rejected} rejected` : ''}. Prices already include {waiting + rejected === 1 ? 'it' : 'them'}; the quote can't go to orders until every discount is approved{rejected ? ' (remove or send again the rejected one)' : ''}.</span></div>;
+            })()}
             {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" />{error}</div>}
             {busy && <div className="flex items-center gap-2 text-xs text-gray-600"><Loader2 className="size-3.5 animate-spin" />{busy}…</div>}
 
@@ -174,9 +193,30 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
                   <p className="flex flex-wrap gap-x-2 text-[11px] text-gray-500">
                     {mode === 'cart' && isPendingAdd(d.name)
                       ? <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900">Added in this cart · saved to the quote with Apply</span>
-                      : <><span className={'rounded px-1.5 py-0.5 font-medium ' + (d.approvalStatus === 'Approved' ? 'bg-green-50 text-green-800' : 'bg-gray-100 text-gray-700')}>{d.approvalStatus ?? 'Draft'}</span>
+                      : <><ApprovalBadge d={d} />
                         {d.createdBy && <span>Added by {d.createdBy}{d.createdDate ? ` on ${new Date(d.createdDate).toLocaleDateString()}` : ''}</span>}</>}
                   </p>
+                  {d.approvalStatus === 'Rejected' && d.decisionComment && <p className="rounded bg-red-50 px-2 py-1 text-xs text-red-800">Rejected by {d.decisionBy ?? 'the approver'}: “{d.decisionComment}”</p>}
+                  {mode === 'quote' && !d.templateId && (
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {d.approvalStatus === 'Pending' && d.canDecide && <>
+                        <button disabled={!!busy} onClick={() => setAct({ id: d.id, kind: 'Approve', text: '' })} className="inline-flex items-center gap-1 rounded border border-green-300 bg-green-50 px-2 py-0.5 font-medium text-green-800 hover:bg-green-100"><Check className="size-3" />Approve</button>
+                        <button disabled={!!busy} onClick={() => setAct({ id: d.id, kind: 'Reject', text: '' })} className="inline-flex items-center gap-1 rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-50"><X className="size-3" />Reject</button>
+                      </>}
+                      {(d.approvalStatus === 'Rejected' || d.approvalStatus === 'Not Submitted') && (data?.approval?.active ?? false) &&
+                        <button disabled={!!busy} onClick={() => setAct({ id: d.id, kind: 'Resubmit', text: '' })} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-0.5 font-medium text-brand hover:border-brand"><Send className="size-3" />{d.approvalStatus === 'Rejected' ? 'Send again' : 'Send for approval'}</button>}
+                    </div>
+                  )}
+                  {act?.id === d.id && (
+                    <div className="grid gap-1.5 rounded border border-gray-200 bg-gray-50 p-2 text-xs">
+                      <label className="grid gap-1 text-gray-600">{act.kind === 'Reject' ? 'Why is it rejected? The sales user sees this.' : act.kind === 'Approve' ? 'Comment (optional)' : 'What changed, or why it is needed (for the approver)'}
+                        <textarea value={act.text} onChange={(e) => setAct({ ...act, text: e.target.value })} rows={2} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900" /></label>
+                      <div className="flex gap-2">
+                        <button disabled={!!busy || (act.kind === 'Reject' && !act.text.trim())} onClick={() => decide(d, act.kind, act.text.trim())} className={btn.brand + ' px-2 py-1 text-xs'}>{act.kind === 'Approve' ? 'Approve' : act.kind === 'Reject' ? 'Reject' : 'Send for approval'}</button>
+                        <button onClick={() => setAct(null)} className={btn.neutral + ' px-2 py-1 text-xs'}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
               {mode === 'cart' && pending.remove.map((d) => (
@@ -227,6 +267,15 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
                     </div>
                   </>
                 )}
+                {!template && (
+                  <label className="grid gap-1 text-xs text-gray-600">Why is it needed? (for the approver)
+                    <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="For example matching a competitor's offer for a 3-year term" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
+                )}
+                <p className="flex items-start gap-1.5 text-[11px] text-gray-600"><ShieldCheck className="mt-0.5 size-3 shrink-0" />{template
+                  ? 'Discount templates are pre-approved by the pricing team.'
+                  : data?.approval?.active
+                    ? `Needs approval by the deal desk (${data.approval.queue}${data.approval.approvers.length ? `: ${data.approval.approvers.join(', ')}` : ''})${mode === 'cart' ? ', sent when you apply this cart' : ''}. Prices include it straight away; the quote can't go to orders until it is approved.`
+                    : 'No approval process is active in this org, so it is not sent for approval.'}</p>
                 {/* impact before saving */}
                 <div className="rounded bg-white p-2 text-xs text-gray-700">
                   {preview ? (
@@ -250,4 +299,14 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
       {toastEl}
     </>
   );
+}
+
+/** Approval status of a quote discount, in plain words. */
+export function ApprovalBadge({ d }: { d: Pick<QuoteDiscountInfo, 'approvalStatus' | 'templateId' | 'approver' | 'submittedDate' | 'decisionBy' | 'decisionDate'> }) {
+  const day = (x?: string) => (x ? new Date(x).toLocaleDateString() : '');
+  const st = d.approvalStatus;
+  if (st === 'Pending') return <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900" title="Prices include it; the quote can't go to orders until it is approved">Awaiting approval{d.approver ? ` · with ${d.approver}` : ''}{d.submittedDate ? ` since ${day(d.submittedDate)}` : ''}</span>;
+  if (st === 'Rejected') return <span className="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800">Rejected{d.decisionBy ? ` by ${d.decisionBy}` : ''}</span>;
+  if (st === 'Not Submitted') return <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-700">Not sent for approval</span>;
+  return <span className="rounded bg-green-50 px-1.5 py-0.5 font-medium text-green-800">{d.templateId && !d.decisionBy ? 'Pre-approved (template)' : `Approved${d.decisionBy ? ` by ${d.decisionBy}${d.decisionDate ? ` on ${day(d.decisionDate)}` : ''}` : ''}`}</span>;
 }

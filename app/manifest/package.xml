@@ -4,5 +4,7 @@
     <types><members>esmWorkingCart</members><name>UIBundle</name></types>
     <types><members>esmWorkingCart</members><name>CustomApplication</name></types>
     <types><members>ESM_Working_Cart_Access</members><members>ESM_Working_Cart_Deploy</members><name>PermissionSet</name></types>
+    <types><members>vlocity_cmt__QuoteDiscount__c.ESM_Custom_Discount_Approval</members><name>ApprovalProcess</name></types>
+    <types><members>vlocity_cmt__QuoteDiscount__c</members><name>Workflow</name></types>
     <version>68.0</version>
 </Package>

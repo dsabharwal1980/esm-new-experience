@@ -1,6 +1,6 @@
 ---
 name: verify-scenarios
-description: Check that the ESM New Experience works after a deployment or a change, using the post-deploy check and the scenario checklist A to P. Use when asked to test, verify or smoke-test the ESM working cart app.
+description: Check that the ESM New Experience works after a deployment or a change, using the post-deploy check and the scenario checklist A to Q. Use when asked to test, verify or smoke-test the ESM working cart app.
 ---
 # Verify the ESM New Experience
 
@@ -27,5 +27,6 @@ description: Check that the ESM New Experience works after a deployment or a cha
 | N | Search and filters on Summary and Location: added date, offer, includes, price changes, totals, quick views, export; Location paste a list, select all matching, Save as quote group (only locations not in a group, no line changes) |
 | O | Summary prices and totals: price and price total columns, totals at expected locations, hover waterfall at offer and item level |
 | P | Discounts: create with preview and Undo from the quote header, remove; in a working cart the change is pending, Cancel drops it, Apply saves it and reprices the quote |
+| Q | Discount approval: a custom discount goes to the ESM Discount Approvals queue; reject with a reason, send again, approve; header and price steps show what is awaiting approval |
 
 5. Afterwards return the demo quotes to their starting state with the reset-demo-data skill.

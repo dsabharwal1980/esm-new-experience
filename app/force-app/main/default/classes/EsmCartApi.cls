@@ -436,6 +436,8 @@ global with sharing class EsmCartApi {
             else if (a == 'removediscount') out = removeDiscount(b);
             else if (a == 'syncdiscounts') out = syncDiscounts(b);
             else if (a == 'reprice') out = repriceStep(b);
+            else if (a == 'decidediscount') out = decideDiscount(b);
+            else if (a == 'resubmitdiscount') out = resubmitDiscount(b);
             else if (a == 'memberlist') out = getMemberList(String.valueOf(b.get('quoteId')), b.get('page') == null ? null : String.valueOf(b.get('page')), b.get('pageSize') == null ? null : String.valueOf(b.get('pageSize')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else if (a == 'memberlistids') out = getMemberListIds(String.valueOf(b.get('quoteId')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
@@ -608,7 +610,11 @@ global with sharing class EsmCartApi {
         List<Object> products = new List<Object>();
         for (AggregateResult ar : [SELECT Product2Id pid, Product2.Name pname, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :cartId GROUP BY Product2Id, Product2.Name ORDER BY Product2.Name LIMIT 200])
             products.add(new Map<String, Object>{ 'id' => ar.get('pid'), 'name' => ar.get('pname'), 'count' => ar.get('c') });
-        return new Map<String, Object>{ 'discounts' => byId.values(), 'templates' => templates, 'products' => products };
+        addApprovalInfo(byId);
+        List<String> approverNames = new List<String>();
+        for (User u : approvers()) approverNames.add(u.Name);
+        return new Map<String, Object>{ 'discounts' => byId.values(), 'templates' => templates, 'products' => products,
+            'approval' => new Map<String, Object>{ 'active' => approvalReady(), 'approvers' => approverNames, 'queue' => 'ESM Discount Approvals' } };
     }
 
     private static List<String> strs(Object o) {
@@ -684,7 +690,7 @@ global with sharing class EsmCartApi {
         String charge = def.get('charge') == 'oneTime' ? 'oneTime' : 'recurring';
         List<String> prods = strs(def.get('productIds'));
         vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = name.left(80), vlocity_cmt__QuoteId__c = cartId, vlocity_cmt__Action__c = 'New',
-            vlocity_cmt__AppliesToAllItems__c = prods.isEmpty(), vlocity_cmt__ApprovalStatus__c = 'Approved', vlocity_cmt__DiscountType__c = 'Order',
+            vlocity_cmt__AppliesToAllItems__c = prods.isEmpty(), vlocity_cmt__ApprovalStatus__c = 'Not Submitted', vlocity_cmt__DiscountType__c = 'Order',
             vlocity_cmt__DurationUnitOfMeasure__c = 'Month', vlocity_cmt__Status__c = 'Not Activated',
             vlocity_cmt__Description__c = def.get('description') == null ? null : String.valueOf(def.get('description')).left(255),
             vlocity_cmt__ReferenceNumber__c = EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
@@ -693,7 +699,107 @@ global with sharing class EsmCartApi {
         List<vlocity_cmt__QuoteDiscountItem__c> items = new List<vlocity_cmt__QuoteDiscountItem__c>();
         for (String p : prods) items.add(new vlocity_cmt__QuoteDiscountItem__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__ProductId__c = p));
         if (!items.isEmpty()) insert items;
+        // a custom discount on the Enterprise Quote goes for approval; in a working cart it is submitted when the cart is applied
+        if (isEnterpriseQuote(cartId)) submitForApproval(d.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));
         return d.Id;
+    }
+
+    // ================= discount approval (ESM custom discount approval, ESM Discount Approvals queue) =================
+    private static final String APPROVAL_PROCESS = 'ESM_Custom_Discount_Approval';
+    private static final String APPROVAL_QUEUE = 'ESM_Discount_Approvals';
+    private static Boolean isEnterpriseQuote(String cartId) {
+        List<Quote> q = [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :cartId LIMIT 1];
+        return !q.isEmpty() && q[0].RecordType != null && q[0].RecordType.DeveloperName == 'EnterpriseQuote';
+    }
+    private static Boolean approvalReady() {
+        return [SELECT COUNT() FROM ProcessDefinition WHERE DeveloperName = :APPROVAL_PROCESS AND State = 'Active'] > 0;
+    }
+    /** Members of the deal-desk queue (users only). */
+    private static List<User> approvers() {
+        Set<Id> ids = new Set<Id>();
+        for (GroupMember m : [SELECT UserOrGroupId FROM GroupMember WHERE Group.DeveloperName = :APPROVAL_QUEUE AND Group.Type = 'Queue'])
+            if (String.valueOf(m.UserOrGroupId).startsWith('005')) ids.add(m.UserOrGroupId);
+        return [SELECT Id, Name FROM User WHERE Id IN :ids AND IsActive = true ORDER BY Name];
+    }
+    /** The queue member with the fewest open approvals, so the deal desk shares the work. */
+    private static Id pickApprover() {
+        List<User> us = approvers();
+        if (us.isEmpty()) return null;
+        Map<Id, Integer> load = new Map<Id, Integer>();
+        for (User u : us) load.put(u.Id, 0);
+        for (AggregateResult ar : [SELECT ActorId a, COUNT(Id) c FROM ProcessInstanceWorkitem WHERE ActorId IN :load.keySet() GROUP BY ActorId])
+            load.put((Id) ar.get('a'), (Integer) ar.get('c'));
+        Id best = us[0].Id;
+        for (User u : us) if (load.get(u.Id) < load.get(best)) best = u.Id;
+        return best;
+    }
+    /** Submits a custom discount for approval. Template discounts are pre-approved and never submitted. */
+    private static void submitForApproval(Id discountId, String reason) {
+        vlocity_cmt__QuoteDiscount__c d = [SELECT Id, vlocity_cmt__DiscountTemplateId__c, vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId];
+        if (d.vlocity_cmt__DiscountTemplateId__c != null || d.vlocity_cmt__ApprovalStatus__c == 'Approved' || d.vlocity_cmt__ApprovalStatus__c == 'Pending') return;
+        if (!approvalReady()) return;
+        Id approver = pickApprover();
+        if (approver == null) throw new EsmException('No one is in the ESM Discount Approvals queue yet, so the discount could not be sent for approval. Ask your admin to add the deal desk to the queue.');
+        Approval.ProcessSubmitRequest r = new Approval.ProcessSubmitRequest();
+        r.setObjectId(discountId);
+        r.setProcessDefinitionNameOrId(APPROVAL_PROCESS);
+        r.setNextApproverIds(new List<Id>{ approver });
+        r.setComments(String.isBlank(reason) ? 'Custom quote discount from the ESM New Experience' : reason.left(4000));
+        Approval.process(r);
+    }
+    private static ProcessInstanceWorkitem openWorkitem(Id discountId) {
+        List<ProcessInstanceWorkitem> w = [SELECT Id, ActorId, Actor.Name, CreatedDate FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId = :discountId AND ProcessInstance.Status = 'Pending' ORDER BY CreatedDate DESC LIMIT 1];
+        return w.isEmpty() ? null : w[0];
+    }
+    private static Boolean isAdmin() {
+        return [SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId = :UserInfo.getUserId() AND PermissionSet.PermissionsModifyAllData = true] > 0;
+    }
+    /** Approve or reject a discount (the assigned approver, or an admin). */
+    public static Map<String, Object> decideDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        Id discountId = (Id) String.valueOf(b.get('discountId'));
+        String decision = String.valueOf(b.get('decision')) == 'Reject' ? 'Reject' : 'Approve';
+        ProcessInstanceWorkitem w = openWorkitem(discountId);
+        if (w == null) throw new EsmException('This discount is not waiting for approval.');
+        if (decision == 'Reject' && String.isBlank((String) b.get('comments'))) throw new EsmException('Say why the discount is rejected, so the sales user knows what to change.');
+        Approval.ProcessWorkitemRequest r = new Approval.ProcessWorkitemRequest();
+        r.setWorkitemId(w.Id);
+        r.setAction(decision);
+        if (b.get('comments') != null) r.setComments(String.valueOf(b.get('comments')).left(4000));
+        Approval.process(r);
+        return getDiscounts(cartId);
+    }
+    /** Send a discount for approval again (after a rejection, or if it was not sent). */
+    public static Map<String, Object> resubmitDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        submitForApproval((Id) String.valueOf(b.get('discountId')), b.get('reason') == null ? null : String.valueOf(b.get('reason')));
+        return getDiscounts(cartId);
+    }
+    /** Approval details for the panel: who it is with, since when, whether this user can decide, and the last decision with its comment. */
+    private static void addApprovalInfo(Map<String, Map<String, Object>> byId) {
+        if (byId.isEmpty()) return;
+        Set<Id> ids = new Set<Id>();
+        for (String k : byId.keySet()) ids.add((Id) k);
+        Boolean admin = isAdmin();
+        List<ProcessInstanceWorkitem> ws = [SELECT ProcessInstance.TargetObjectId, ActorId, CreatedDate FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId IN :ids AND ProcessInstance.Status = 'Pending'];
+        List<ProcessInstance> pis = [SELECT TargetObjectId, Status, LastModifiedDate, (SELECT StepStatus, Comments, ActorId, CreatedDate FROM StepsAndWorkitems WHERE StepStatus IN ('Approved', 'Rejected') ORDER BY CreatedDate DESC LIMIT 1)
+                                     FROM ProcessInstance WHERE TargetObjectId IN :ids ORDER BY CreatedDate DESC];
+        Set<Id> people = new Set<Id>();
+        for (ProcessInstanceWorkitem w : ws) people.add(w.ActorId);
+        for (ProcessInstance pi : pis) for (ProcessInstanceHistory h : pi.StepsAndWorkitems) people.add(h.ActorId);
+        Map<Id, String> nameOf = new Map<Id, String>();
+        for (User u : [SELECT Id, Name FROM User WHERE Id IN :people]) nameOf.put(u.Id, u.Name);
+        for (ProcessInstanceWorkitem w : ws) {
+            Map<String, Object> d = byId.get(w.ProcessInstance.TargetObjectId);
+            d.put('approver', nameOf.get(w.ActorId)); d.put('submittedDate', w.CreatedDate);
+            d.put('canDecide', w.ActorId == UserInfo.getUserId() || admin);
+        }
+        for (ProcessInstance pi : pis) {
+            Map<String, Object> d = byId.get(pi.TargetObjectId);
+            if (d.containsKey('decisionBy') || pi.StepsAndWorkitems.isEmpty()) continue;
+            ProcessInstanceHistory h = pi.StepsAndWorkitems[0];
+            d.put('decisionBy', nameOf.get(h.ActorId)); d.put('decisionDate', h.CreatedDate); d.put('decisionComment', h.Comments);
+        }
     }
 
     /**
@@ -740,11 +846,21 @@ global with sharing class EsmCartApi {
                                                   (SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__QuoteDiscountItems__r)
                                            FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :id AND vlocity_cmt__QuoteId__c = :cartId];
         Map<String, Object> removed = definitionOf(d);
+        recallIfPending(d.Id);
         cpqJson('deleteCartDiscount', new Map<String, Object>{ 'cartId' => cartId, 'id' => id, 'price' => false });
         Map<String, Object> out = getDiscounts(cartId);
         out.put('removed', removed);
         out.put('totals', lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 20000')));
         return out;
+    }
+
+    /** A pending approval is recalled before the discount is removed, so nothing is left in the approver's list. */
+    private static void recallIfPending(Id discountId) {
+        ProcessInstanceWorkitem w = openWorkitem(discountId);
+        if (w == null) return;
+        Approval.ProcessWorkitemRequest r = new Approval.ProcessWorkitemRequest();
+        r.setWorkitemId(w.Id); r.setAction('Removed'); r.setComments('Discount removed from the quote');
+        Approval.process(r);
     }
 
     /** A discount as a definition that can be created again (Undo, or copying a working cart's change to the quote). */
@@ -770,6 +886,7 @@ global with sharing class EsmCartApi {
         Integer added = 0, removed = 0;
         for (String name : strs(b.get('remove'))) {
             for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name]) {
+                recallIfPending(d.Id);
                 cpqJson('deleteCartDiscount', new Map<String, Object>{ 'cartId' => quoteId, 'id' => d.Id, 'price' => false });
                 removed++;
             }
@@ -779,6 +896,8 @@ global with sharing class EsmCartApi {
             String name = String.valueOf(def.get('name'));
             // the standard apply may already have copied the cart's discount onto the quote: then it only needs repricing
             if (name == null || [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name] == 0) createDiscount(quoteId, def);
+            else for (vlocity_cmt__QuoteDiscount__c q : [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name AND vlocity_cmt__DiscountTemplateId__c = null])
+                submitForApproval(q.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));   // copied onto the quote by the standard apply: send it for approval now
             added++;
         }
         return new Map<String, Object>{ 'added' => added, 'removed' => removed };   // the UI then reprices the quote in batches

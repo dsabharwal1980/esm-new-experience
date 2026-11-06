@@ -158,11 +158,14 @@ export function setAttr(record: any, label: string, value: string) {
 /* ---------- quote discounts (same records as Price Changes on the Enterprise Quote) ---------- */
 export type DiscountPricing = { charge: 'recurring' | 'oneTime'; method: 'percent' | 'amount'; value: number; label?: string };
 export type QuoteDiscountInfo = { id: string; name: string; description?: string; appliesToAll: boolean; productIds?: string[]; productNames?: string[]; approvalStatus?: string;
-  createdBy?: string; createdDate?: string; templateId?: string; pricing: DiscountPricing[] };
+  createdBy?: string; createdDate?: string; templateId?: string; pricing: DiscountPricing[];
+  /* approval: who it is with and since when, whether this user can decide, and the last decision */
+  approver?: string; submittedDate?: string; canDecide?: boolean; decisionBy?: string; decisionDate?: string; decisionComment?: string };
 export type DiscountTemplate = { id: string; name: string; code?: string; description?: string; appliesToAll: boolean; pricing: DiscountPricing[] };
 /** A discount as something that can be created: from a template, or custom. */
-export type DiscountDef = { templateId?: string; name: string; description?: string; charge?: 'recurring' | 'oneTime'; method?: 'percent' | 'amount'; value?: number; productIds?: string[] };
-export type DiscountList = { discounts: QuoteDiscountInfo[]; templates: DiscountTemplate[]; products: { id: string; name: string; count: number }[] };
+export type DiscountDef = { templateId?: string; name: string; description?: string; reason?: string; charge?: 'recurring' | 'oneTime'; method?: 'percent' | 'amount'; value?: number; productIds?: string[] };
+export type DiscountList = { discounts: QuoteDiscountInfo[]; templates: DiscountTemplate[]; products: { id: string; name: string; count: number }[];
+  approval?: { active: boolean; approvers: string[]; queue: string } };
 export type DiscountPreview = { lines: number; rootLines: number; locations: number; total: number; perLocation: number; charge: 'recurring' | 'oneTime' };
 
 export const api = {
@@ -212,6 +215,9 @@ export const api = {
       next = r.next;
     }
   },
+  /** Approve or reject a discount (the assigned approver or an admin); a rejection needs a reason. */
+  decideDiscount: (cartId: string, discountId: string, decision: 'Approve' | 'Reject', comments?: string) => post<DiscountList>(`${BASE}/decidediscount`, { cartId, discountId, decision, comments }),
+  resubmitDiscount: (cartId: string, discountId: string, reason?: string) => post<DiscountList>(`${BASE}/resubmitdiscount`, { cartId, discountId, reason }),
   /** After a working cart is applied: its discount changes reach the Enterprise Quote. */
   syncDiscounts: (quoteId: string, add: DiscountDef[], remove: string[]) => post<{ added: number; removed: number }>(`${BASE}/syncdiscounts`, { quoteId, add, remove }),
 

@@ -75,6 +75,13 @@ export default function Home() {
   const openEdit = (p: QuoteLineProduct) => { setEdit(p); setTab('add'); };
 
   const head = quoteCtx;
+  /* discounts awaiting approval or rejected: shown in the header, and they hold the quote back from orders */
+  const discStatus = (() => {
+    const by = new Map<string, string | undefined>();
+    (head?.quoteAdjustments ?? []).filter((a) => a.kind === 'discount').forEach((a) => by.set(a.id, a.approvalStatus));
+    const v = [...by.values()];
+    return { total: by.size, waiting: v.filter((x) => x === 'Pending').length, rejected: v.filter((x) => x === 'Rejected').length };
+  })();
   const TABS: { key: Tab; label: string; icon: typeof ListOrdered }[] = [
     { key: 'summary', label: `Summary (${summaryCount ?? '…'})`, icon: ListOrdered },
     { key: 'locations', label: `Location (${head ? head.scope.quoteTotal.toLocaleString() : '…'})`, icon: MapPin },
@@ -111,8 +118,10 @@ export default function Home() {
             </div>
             <div className="flex">
               <button disabled className="rounded-l-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Configure Enterprise Guided Quote</button>
-              <button onClick={openDiscounts} title="Price Changes: add or remove quote discounts" className="inline-flex items-center gap-1 border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50"><Percent className="size-3.5" />Discounts{head ? ` (${new Set((head.quoteAdjustments ?? []).filter((a) => a.kind === 'discount').map((a) => a.id)).size})` : ''}</button>
-              <button disabled className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Create Final Orders</button>
+              <button onClick={openDiscounts} title="Price Changes: add or remove quote discounts" className="inline-flex items-center gap-1 border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50"><Percent className="size-3.5" />Discounts{head ? ` (${discStatus.total})` : ''}
+                {discStatus.waiting > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title="Awaiting approval by the deal desk">{discStatus.waiting} awaiting approval</span>}
+                {discStatus.rejected > 0 && <span className="rounded-full bg-red-100 px-1.5 text-[11px] font-semibold text-red-800" title="Rejected: remove it or send it again">{discStatus.rejected} rejected</span>}</button>
+              <button disabled title={discStatus.waiting + discStatus.rejected ? `Not available until every discount is approved (${discStatus.waiting} awaiting approval, ${discStatus.rejected} rejected)` : 'Standard ESM action (not part of this preview)'} className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Create Final Orders</button>
             </div>
           </div>
         </div>

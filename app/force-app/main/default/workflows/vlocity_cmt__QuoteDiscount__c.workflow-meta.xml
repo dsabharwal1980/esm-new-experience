@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Workflow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fieldUpdates>
+        <fullName>ESM_Discount_Pending</fullName>
+        <field>vlocity_cmt__ApprovalStatus__c</field>
+        <literalValue>Pending</literalValue>
+        <name>ESM Discount: awaiting approval</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+    <fieldUpdates>
+        <fullName>ESM_Discount_Approved</fullName>
+        <field>vlocity_cmt__ApprovalStatus__c</field>
+        <literalValue>Approved</literalValue>
+        <name>ESM Discount: approved</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+    <fieldUpdates>
+        <fullName>ESM_Discount_Rejected</fullName>
+        <field>vlocity_cmt__ApprovalStatus__c</field>
+        <literalValue>Rejected</literalValue>
+        <name>ESM Discount: rejected</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+    <fieldUpdates>
+        <fullName>ESM_Discount_Not_Submitted</fullName>
+        <field>vlocity_cmt__ApprovalStatus__c</field>
+        <literalValue>Not Submitted</literalValue>
+        <name>ESM Discount: recalled</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+</Workflow>
