@@ -13,7 +13,7 @@ export type Member = {
   country?: string; addressStatus?: string; connectionType?: string; maxDownload?: string | number; maxUpload?: string | number; group?: string;
   groupId?: string; createdDate?: string;
 };
-export type QuoteInfo = { id: string; name: string; status: string; accountName: string; accountId?: string; priceList: string; priceListId?: string; oneTimeTotal: number; recurringTotal: number; totalSalesValue?: number };
+export type QuoteInfo = { id: string; name: string; status: string; accountName: string; accountId?: string; priceList: string; priceListId?: string; oneTimeTotal: number; recurringTotal: number; oneTimeExpected?: number; recurringExpected?: number; totalSalesValue?: number };
 export type Bucket = { key: string; count: number; id?: string };
 export type Scope = { total: number; quoteTotal: number; groupIds: string[]; memberIds: string[]; byGroup: Bucket[]; byConnectionType: Bucket[]; byCity: Bucket[]; byAddressStatus: Bucket[] };
 export type QuoteAdjustment = {
@@ -24,7 +24,8 @@ export type QuoteAdjustment = {
   productNames?: string[]; createdBy?: string; createdDate?: string;
 };
 export type TrailStep = { source: 'list' | 'quote' | 'cart'; kind: 'list' | 'promotion' | 'discount' | 'adjustment' | 'rule'; label: string; how: string; amount: number; running?: number; promotionId?: string; adjustmentId?: string; discountId?: string };
-export type QuoteLineVariant = { count: number; lineNumber?: string; action?: string; createdDate?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null };
+export type QuoteLineVariant = { count: number; expected?: number | null; lineNumber?: string; action?: string; createdDate?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null };
+export type RootItem = { lineId: string; name: string; code?: string; quantity?: number; depth: number; root: boolean; recurringNet?: number; oneTimeNet?: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[] };
 export type QuoteLineProduct = { productId: string; name: string; lines: number; variants: QuoteLineVariant[] };
 export type Context = { quote: QuoteInfo; members: Member[]; scope: Scope; appliedPromotions: { id: string; name: string; status?: string }[]; quoteAdjustments?: QuoteAdjustment[] };
 export type MemberPage = { total: number; page: number; pageSize: number; rows: Member[] };
@@ -173,7 +174,9 @@ export const api = {
   catalog: (quoteId: string) => get<{ products: Product[] }>(`${BASE}/catalog?quoteId=${encodeURIComponent(quoteId)}`),
   /** Lines of a quote or working cart with the actual price waterfall from the pricing log. */
   /** Summary tab: one row per root line (a location or a quote group), paged, as in ESM. */
-  summaryLines: (quoteId: string, page = 1, pageSize = 10, search = '', filters?: SummaryFilters) => get<{ total: number; page: number; pageSize: number; rows: QuoteLineProduct[]; recurringTotal?: number; oneTimeTotal?: number }>(`${BASE}/summarylines?quoteId=${encodeURIComponent(quoteId)}&page=${page}&pageSize=${pageSize}${search ? `&search=${encodeURIComponent(search)}` : ''}${filtersQs(filters)}`),
+  summaryLines: (quoteId: string, page = 1, pageSize = 10, search = '', filters?: SummaryFilters) => get<{ total: number; page: number; pageSize: number; rows: QuoteLineProduct[]; recurringTotal?: number; oneTimeTotal?: number; recurringExpected?: number; oneTimeExpected?: number }>(`${BASE}/summarylines?quoteId=${encodeURIComponent(quoteId)}&page=${page}&pageSize=${pageSize}${search ? `&search=${encodeURIComponent(search)}` : ''}${filtersQs(filters)}`),
+  /** Summary tab: the offer and every item it includes, each with its own price steps. */
+  rootItems: (quoteId: string, lineId: string) => get<{ items: RootItem[]; recurringTotal: number; oneTimeTotal: number }>(`${BASE}/rootitems?quoteId=${encodeURIComponent(quoteId)}&lineId=${lineId}`),
   summaryFacets: (quoteId: string, rootProductIds: string[] = []) => get<SummaryFacets>(`${BASE}/summaryfacets?quoteId=${encodeURIComponent(quoteId)}${rootProductIds.length ? `&rootProductIds=${rootProductIds.join(',')}` : ''}`),
   /* POST so a pasted list of hundreds of sites fits */
   memberList: (quoteId: string, page: number, pageSize: number, search: string, filters?: MemberFilters) => post<MemberPage>(`${BASE}/memberlist`, { quoteId, page, pageSize, search, filters: cleanF(filters) }),

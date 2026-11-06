@@ -23,7 +23,7 @@ description: Check that the ESM New Experience works after a deployment or a cha
 | J | Cancel from anywhere asks for confirmation in the page; nothing is left behind |
 | K | Product-specific quote discount only on BT Net Access and Managed Router child lines |
 | L | Attribute rules: no rule (no call until Save), cascade, exclude, auto-add with the Remove note, Cancel restores values |
-| M | Summary tab: one row per root line, 10 per page, search, Edit opens one root line |
+| M | Summary tab: one row per root line (10/25/50 per page), price and price total columns with hover waterfall, totals at expected locations for groups, search, Edit opens one root line |
 | N | Search and filters on Summary and Location: added date, offer, includes, price changes, totals, quick views, export; Location paste a list, select all matching, Save as quote group (only locations not in a group, no line changes) |
 
 5. Afterwards return the demo quotes to their starting state with the reset-demo-data skill.

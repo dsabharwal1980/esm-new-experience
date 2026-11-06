@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ArrowRight, FileText, Link2, Pencil, Tag, Percent, Calculator, Settings2 } from 'lucide-react';
 import type { Product, QuoteAdjustment, TrailStep } from '@/api/esmCart';
 
@@ -149,4 +150,58 @@ export function estimateTrail(p: Product, charge: 'recurring' | 'oneTime', adjus
     }));
   if (manual) steps.push({ source: 'cart', kind: 'adjustment', label: 'Price adjustment', how: 'Entered in this working cart', amount: manual });
   return withRunning(steps);
+}
+
+/**
+ * A price with its waterfall on hover (or keyboard focus): list price, then each quote discount, promotion and manual
+ * adjustment with its amount and where it came from, then the net. For an offer with items, the items are added at the end.
+ */
+export function PriceHover({ amount, steps, title, items, align = 'right', strong }: {
+  amount: number; steps: TrailStep[]; title: string; items?: { label: string; amount: number; count: number }; align?: 'left' | 'right'; strong?: boolean;
+}) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const open = !!pos;
+  /* the pop-up floats above the page (the table scrolls sideways and would cut it off), next to the price */
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect(); const w = 384;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, align === 'right' ? r.right - w : r.left));
+    const below = window.innerHeight - r.bottom > 260;
+    setPos({ top: below ? r.bottom + 4 : Math.max(8, r.top - 4 - 260), left });
+  };
+  const setOpen = (v: boolean) => { if (!v) setPos(null); };
+  const hasDetail = steps.length > 0 || !!items;
+  if (!hasDetail) return <span className={strong ? 'font-semibold' : ''}>{money(amount)}</span>;
+  const own = steps.length ? (steps[steps.length - 1].running ?? amount) : 0;
+  return (
+    <span className="relative inline-block" onMouseEnter={(e) => show(e.currentTarget)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" onFocus={(e) => show(e.currentTarget)} onBlur={() => setOpen(false)} aria-label={`${title}: ${money(amount)}, show how this price was reached`}
+        className={'cursor-help border-b border-dotted border-gray-400 tabular-nums hover:border-brand hover:text-brand ' + (strong ? 'font-semibold' : '')}>{money(amount)}</button>
+      {open && (
+        <div role="tooltip" style={{ top: pos!.top, left: pos!.left }} className="pointer-events-none fixed z-50 w-96 rounded-md border border-gray-200 bg-white p-3 text-left text-xs font-normal text-gray-800 shadow-xl">
+          <p className="mb-1.5 font-semibold text-gray-700">{title}</p>
+          <table className="w-full tabular-nums">
+            <tbody>
+              {steps.map((s, i) => {
+                const Icon = KIND_ICON[s.kind]; const by = SCOPE[s.kind] ?? SCOPE.list;
+                return (
+                  <tr key={i} className="border-t border-gray-100 align-top first:border-t-0">
+                    <td className="py-1 pr-2"><span className="flex items-center gap-1 font-medium"><Icon className="size-3 shrink-0" />{s.label}</span>
+                      <span className="text-gray-500">{s.how}</span> <span className={'ml-0.5 whitespace-nowrap rounded px-1 py-px text-[10px] ' + by.cls}>{s.kind === 'discount' ? discountScope(s.label) : by.label}</span></td>
+                    <td className="whitespace-nowrap py-1 pr-2 text-right text-gray-600">{i === 0 ? '' : money(s.amount)}</td>
+                    <td className={'whitespace-nowrap py-1 text-right ' + (i === steps.length - 1 && !items ? 'font-semibold' : '')}>{money(s.running ?? 0)}</td>
+                  </tr>
+                );
+              })}
+              {items && <>
+                <tr className="border-t border-gray-200 align-top"><td className="py-1 pr-2"><span className="font-medium">{items.label}</span><span className="block text-gray-500">{items.count} item{items.count === 1 ? '' : 's'} inside this offer, each with its own price steps (expand the line to see them)</span></td>
+                  <td className="whitespace-nowrap py-1 pr-2 text-right text-gray-600">+{money(items.amount)}</td><td className="whitespace-nowrap py-1 text-right">{money(r2(own + items.amount))}</td></tr>
+                <tr className="border-t border-gray-300"><td className="py-1 font-semibold">Offer total</td><td /><td className="py-1 text-right font-semibold">{money(amount)}</td></tr>
+              </>}
+            </tbody>
+          </table>
+          <p className="mt-1.5 text-[11px] text-gray-500">Per location, as priced on the Enterprise Quote.</p>
+        </div>
+      )}
+    </span>
+  );
 }

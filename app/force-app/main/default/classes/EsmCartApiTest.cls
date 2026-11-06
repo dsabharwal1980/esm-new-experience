@@ -22,7 +22,7 @@ private class EsmCartApiTest {
         insert new vlocity_cmt__QuoteMember__c(Name = 'Store 0001', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id,
             vlocity_cmt__City__c = 'London', vlocity_cmt__BroadbandConnectionType__c = 'Fiber');
         insert new QuoteLineItem(QuoteId = q.Id, Product2Id = p.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0,
-            vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__RecurringCalculatedPrice__c = 65.66,
+            vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__RecurringCalculatedPrice__c = 65.66, vlocity_cmt__EffectiveRecurringTotal__c = 65.66,
             vlocity_cmt__PricingLogData__c = '{"LogData":{"REC_MNTH_STD_PRC":[{"LogSequence":0,"LogType":"PRICE","StartValue":72.95,"EndValue":72.95,"DisplayText":"72.95"},'
                 + '{"LogSequence":1,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Percent","AdjustmentValue":-10,"StartValue":72.95,"EndValue":65.66,"DisplayText":"10% off","DiscountId":"x"}]}}');
     }
@@ -240,8 +240,13 @@ private class EsmCartApiTest {
         Map<String, Object> without = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'products' => 'without', 'addressStatuses' => new List<String>{ 'Valid' }, 'sort' => 'city' }) });
         Map<String, Object> ids = callGet('memberlistids', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'groupIds' => new List<String>{ 'none' }, 'sort' => 'group' }) });
         Map<String, Object> mfacets = callGet('memberfacets', new Map<String, String>{ 'quoteId' => q.Id });
+        QuoteLineItem rootLine = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :q.Id LIMIT 1];
+        rootLine.vlocity_cmt__RootItemId__c = 'ref-1'; rootLine.vlocity_cmt__AssetReferenceId__c = 'ref-1'; update rootLine;
+        Map<String, Object> items = callGet('rootitems', new Map<String, String>{ 'quoteId' => q.Id, 'lineId' => rootLine.Id });
         String nowIso = Datetime.now().addHours(-1).formatGmt('yyyy-MM-dd\'T\'HH:mm:ss.SSS\'Z\''), laterIso = Datetime.now().addHours(1).formatGmt('yyyy-MM-dd\'T\'HH:mm:ss.SSS\'Z\'');
         Map<String, Object> exact = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'addedFrom' => nowIso, 'addedTo' => laterIso }) });
+        update new vlocity_cmt__QuoteGroup__c(Id = g, vlocity_cmt__ExpectedMemberCount__c = 10);
+        Map<String, Object> slots = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id });
         Map<String, Object> words = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Fibre London', 'filters' => JSON.serialize(new Map<String, Object>{ 'priceChanges' => new List<String>{ 'promotion', 'manual' } }) });
         Map<String, Object> pasted = callPost('memberlistids', new Map<String, Object>{ 'quoteId' => q.Id, 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001', 'Store 9999' }, 'offerIds' => new List<String>{ prod } } });
         Map<String, Object> pastedPage = callPost('memberlist', new Map<String, Object>{ 'quoteId' => q.Id, 'page' => 1, 'pageSize' => 10, 'search' => 'Store London', 'filters' => new Map<String, Object>{ 'list' => new List<String>{ 'Store 0001' } } });
@@ -262,8 +267,12 @@ private class EsmCartApiTest {
         System.assertEquals(1, mfacets.get('quoted'));
         System.assertEquals(0, mfacets.get('notQuoted'));
         System.assertEquals(1, ((List<Object>) mfacets.get('offers')).size());
+        System.assertEquals(1, ((List<Object>) items.get('items')).size());
+        System.assertEquals(true, ((Map<String, Object>) ((List<Object>) items.get('items'))[0]).get('root'));
         System.assertEquals(0, words.get('total'));
         System.assertEquals(1, exact.get('total'));
+        System.assertEquals(656.6, Decimal.valueOf(String.valueOf(slots.get('recurringExpected'))));
+        System.assertEquals(10, ((Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) slots.get('rows'))[0]).get('variants'))[0]).get('expected'));
         System.assertNotEquals(null, words.get('recurringTotal'));
         System.assertEquals(1, pasted.get('total'));
         System.assertEquals('Store 9999', ((List<Object>) pasted.get('unmatched'))[0]);

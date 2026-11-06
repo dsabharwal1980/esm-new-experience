@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Pencil, Search, Trash2, Filter, Move, Repeat2 } from 'lucide-react';
-import { api, type Context, type QuoteLineProduct, type QuoteLineVariant, type SummaryFacets, type SummaryFilters } from '@/api/esmCart';
+import { api, type Context, type QuoteLineProduct, type QuoteLineVariant, type RootItem, type SummaryFacets, type SummaryFilters } from '@/api/esmCart';
 import { AddedFilter, FilterChips, MultiSelect, SortSelect, presetRange, addedLabel, isRecent, ADDED_LABEL, type AddedPreset, Hl, words, QuickViews, downloadCsv } from './Filters';
 import { Download } from 'lucide-react';
-import { WaterfallTable, money, netOf, r2 } from './Waterfall';
+import { PriceHover, money, netOf, r2 } from './Waterfall';
 import { ReviewDrawer } from './ScopePanel';
 import { DiscountDetails } from './DiscountDetails';
 
@@ -15,9 +15,18 @@ import { DiscountDetails } from './DiscountDetails';
 export default function SummaryTab({ ctx, onEdit, onCount }: { ctx: Context; onEdit: (p: QuoteLineProduct) => void; onCount?: (n: number) => void }) {
   const [lines, setLines] = useState<QuoteLineProduct[] | null>(null);
   /* one row per root line, as in ESM: paged on the server, searched across products and locations */
-  const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const PAGE = 10;
+  const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [PAGE, setPAGE] = useState(10);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  /* the items inside each offer, loaded when a line is expanded */
+  const [items, setItems] = useState<Record<string, RootItem[] | 'loading' | 'error'>>({});
+  const toggle = (key: string, lineId?: string) => {
+    setOpen((x) => ({ ...x, [key]: !x[key] }));
+    if (lineId && !items[lineId]) {
+      setItems((x) => ({ ...x, [lineId]: 'loading' }));
+      api.rootItems(ctx.quote.id, lineId).then((r) => setItems((x) => ({ ...x, [lineId]: r.items }))).catch(() => setItems((x) => ({ ...x, [lineId]: 'error' })));
+    }
+  };
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [locs, setLocs] = useState<null | { v: QuoteLineVariant; name: string }>(null);
@@ -27,7 +36,7 @@ export default function SummaryTab({ ctx, onEdit, onCount }: { ctx: Context; onE
   const [added, setAdded] = useState<{ p: AddedPreset; c: { from?: string; to?: string } }>({ p: 'any', c: {} });
   const [facets, setFacets] = useState<SummaryFacets | null>(null);
   const [price, setPrice] = useState({ min: '', max: '' });
-  const [sums, setSums] = useState<{ r: number; o: number } | null>(null);
+  const [sums, setSums] = useState<{ r: number; o: number; re: number; oe: number } | null>(null);
   const [view, setView] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const filters: SummaryFilters = { ...f, ...presetRange(added.p, added.c) };
@@ -39,8 +48,8 @@ export default function SummaryTab({ ctx, onEdit, onCount }: { ctx: Context; onE
   const filtered = !!query || Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
   useEffect(() => {
     setLines(null); setSelected(null);
-    api.summaryLines(ctx.quote.id, page, PAGE, query, filters).then((data) => { setLines(data.rows); setTotal(data.total); setSums({ r: Number(data.recurringTotal ?? 0), o: Number(data.oneTimeTotal ?? 0) }); if (!filtered) onCount?.(data.total); }).catch(() => setLines([]));
-  }, [ctx.quote.id, page, query, fKey]);
+    api.summaryLines(ctx.quote.id, page, PAGE, query, filters).then((data) => { setLines(data.rows); setTotal(data.total); setSums({ r: Number(data.recurringTotal ?? 0), o: Number(data.oneTimeTotal ?? 0), re: Number(data.recurringExpected ?? data.recurringTotal ?? 0), oe: Number(data.oneTimeExpected ?? data.oneTimeTotal ?? 0) }); if (!filtered) onCount?.(data.total); }).catch(() => setLines([]));
+  }, [ctx.quote.id, page, PAGE, query, fKey]);
   const nameOf = (list: { id?: string; name: string }[] | undefined, id: string) => list?.find((o) => (o.id ?? o.name) === id)?.name ?? 'selected';
   const clearAll = () => { setPage(1); setF({ sort: f.sort }); setAdded({ p: 'any', c: {} }); setPrice({ min: '', max: '' }); setSearch(''); setView(null); };
   const PC: Record<string, string> = { promotion: 'Has a promotion', discount: 'Has a quote discount', manual: 'Has a manual price adjustment' };
@@ -57,9 +66,14 @@ export default function SummaryTab({ ctx, onEdit, onCount }: { ctx: Context; onE
     try {
       const all: QuoteLineProduct[] = [];
       for (let pg = 1; pg <= Math.min(25, Math.ceil(total / 200)); pg++) all.push(...(await api.summaryLines(ctx.quote.id, pg, 200, query, filters)).rows);
-      downloadCsv(`${ctx.quote.name} - summary.csv`, ['Member/Group', 'Locations', 'Quantity', 'Offer', 'Monthly price', 'One-time price', 'Price changes', 'Added', 'Action'],
-        all.map((qp) => { const v = qp.variants[0]; return [v.member ? v.member.replace(' (group)', '') : (v.site ?? ''), v.count, Number(v.quantity ?? 1), qp.name,
-          r2(netOf(v.recurringTrail)), r2(v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : v.oneTimeNet), promoRows(v).map((x) => x.label).join('; '), v.createdDate ? new Date(v.createdDate).toLocaleString() : '', v.action ?? 'Add']; }));
+      downloadCsv(`${ctx.quote.name} - summary.csv`, ['Member/Group', 'Locations', 'Expected locations', 'Quantity', 'Offer', 'Monthly recurring price', 'Monthly recurring price total', 'One time price', 'One time price total', 'Price changes', 'Added', 'Action'],
+        all.map((qp) => {
+          const v = qp.variants[0]; const q = Number(v.quantity ?? 1) || 1; const n = (v.components ?? 0) > 0;
+          const ur = n && v.bundleRecurring != null ? r2(Number(v.bundleRecurring) / q) : r2(netOf(v.recurringTrail));
+          const uo = n && v.bundleOneTime != null ? r2(Number(v.bundleOneTime) / q) : r2(v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : v.oneTimeNet);
+          return [v.member ? v.member.replace(' (group)', '') : (v.site ?? ''), v.count, v.expected ?? '', q, qp.name, ur, r2(ur * q * v.count), uo, r2(uo * q * v.count),
+            promoRows(v).map((x) => x.label).join('; '), v.createdDate ? new Date(v.createdDate).toLocaleString() : '', v.action ?? 'Add'];
+        }));
     } finally { setExporting(false); }
   };
   const chips = [
@@ -119,73 +133,122 @@ export default function SummaryTab({ ctx, onEdit, onCount }: { ctx: Context; onE
       <FilterChips chips={chips} onClearAll={clearAll} />
       <div className="flex items-center justify-between text-xs text-gray-600">
         <span>{total ? `Showing ${((page - 1) * PAGE + 1).toLocaleString()} - ${Math.min(page * PAGE, total).toLocaleString()} of ${total.toLocaleString()} records${filtered && facets ? ` (filtered from ${facets.total.toLocaleString()})` : ''}` : 'No records'}
-          {filtered && total > 0 && sums && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-gray-700">These lines: monthly <b className="tabular-nums">{money(r2(sums.r))}</b> · one-time <b className="tabular-nums">{money(r2(sums.o))}</b></span>}
+          {filtered && total > 0 && sums && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-gray-700" title="Across all their locations: price × quantity × locations">These lines, all locations: monthly <b className="tabular-nums">{money(r2(sums.r))}</b> · one-time <b className="tabular-nums">{money(r2(sums.o))}</b>{(sums.re !== sums.r || sums.oe !== sums.o) && <span className="text-amber-800"> · at expected locations {money(r2(sums.re))} / {money(r2(sums.oe))}</span>}</span>}
           {total > 0 && <button disabled={exporting} onClick={exportCsv} className="ml-2 inline-flex items-center gap-1 text-brand hover:underline disabled:opacity-50" title="Download these lines as a CSV file for Excel">{exporting ? <Loader2 className="size-3 animate-spin" /> : <Download className="size-3" />}Export{total > 5000 ? ' first 5,000' : ''}</button>}</span>
         {sel ? <button onClick={() => onEdit({ ...sel.qp, lines: sel.v.count, variants: [sel.v] })} className="inline-flex items-center gap-1 font-medium text-brand hover:underline"><Pencil className="size-3" />Edit {sel.qp.name} in working cart</button> : <span>Select a line to edit it</span>}
       </div>
 
-      <div className="overflow-auto rounded border border-gray-200">
-        <table className="w-full min-w-[1100px] text-left text-sm tabular-nums">
-          <thead className="bg-gray-50 text-xs font-semibold text-gray-700">
+      <div className="max-h-[70vh] overflow-auto rounded border border-gray-200">
+        <table className="w-full min-w-[940px] border-separate border-spacing-0 text-left text-sm tabular-nums">
+          <thead className="sticky top-0 z-20 bg-gray-50 text-xs font-semibold text-gray-700 [&_th]:border-b [&_th]:border-gray-200">
             <tr>
-              <th className="w-8 p-2" /><th className="p-2">Member/Group</th><th className="p-2 text-right">Quantity</th><th className="p-2">Products and Services</th>
-              <th className="p-2 text-right">Monthly Price Total</th><th className="p-2 text-right">Monthly Cost Total</th><th className="p-2">Site Name</th>
-              <th className="p-2 text-right">One Time Price Total</th><th className="p-2 text-right">One Time Cost Total</th><th className="p-2">Added</th><th className="p-2">Action</th>
+              <th className="sticky left-0 z-30 w-8 bg-gray-50 p-2" /><th className="sticky left-8 z-30 w-40 border-r bg-gray-50 p-2">Member/Group</th><th className="w-12 p-2 text-right">Qty</th><th className="min-w-[13rem] p-2">Products and Services</th>
+              <th className="p-2 text-right" title="Price of one unit at one location. For an offer with items: the offer plus its items. Hover a price to see how it was reached">Monthly Recurring<br />Price</th>
+              <th className="p-2 text-right" title="Monthly recurring price × quantity × the locations the line applies to (a quote group: its locations)">Monthly Recurring<br />Price Total</th>
+              <th className="p-2 text-right" title="Price of one unit at one location. For an offer with items: the offer plus its items. Hover a price to see how it was reached">One Time<br />Price</th>
+              <th className="p-2 text-right" title="One time price × quantity × the locations the line applies to (a quote group: its locations)">One Time<br />Price Total</th><th className="w-24 p-2">Added</th>
             </tr>
           </thead>
           <tbody>
-            {lines == null && <tr><td colSpan={11} className="p-3 text-gray-500"><Loader2 className="mr-2 inline size-4 animate-spin" />Loading…</td></tr>}
-            {lines?.length === 0 && <tr><td colSpan={11} className="p-3 text-gray-500">{filtered ? <>No lines match these filters. <button onClick={clearAll} className="text-brand hover:underline">Clear all filters</button></> : 'No products yet.'}</td></tr>}
+            {lines == null && <tr><td colSpan={9} className="p-3 text-gray-500"><Loader2 className="mr-2 inline size-4 animate-spin" />Loading…</td></tr>}
+            {lines?.length === 0 && <tr><td colSpan={9} className="p-3 text-gray-500">{filtered ? <>No lines match these filters. <button onClick={clearAll} className="text-brand hover:underline">Clear all filters</button></> : 'No products yet.'}</td></tr>}
             {rows.map(({ key, qp, v }) => {
               const isOpen = open[key];
               const otNet = v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : v.oneTimeNet;
+              /* an offer with items: the row shows the offer total (offer + items); its own price steps are on hover */
+              const nItems = v.components ?? 0;
+              const ownR = r2(netOf(v.recurringTrail)), ownO = r2(otNet ?? 0);
+              const totR = nItems && v.bundleRecurring != null ? r2(Number(v.bundleRecurring)) : ownR;
+              const totO = nItems && v.bundleOneTime != null ? r2(Number(v.bundleOneTime)) : ownO;
+              const rows2 = v.lineId ? items[v.lineId] : undefined;
+              /* price of one unit (the offer and its items), and totals across the locations the line applies to */
+              const qty = Number(v.quantity ?? 1) || 1;
+              const unitR = nItems ? r2(totR / qty) : ownR, unitO = nItems ? r2(totO / qty) : ownO;
+              const locs = Number(v.count ?? 1);
+              const exp = v.member && v.expected != null && Number(v.expected) > locs ? Number(v.expected) : null;
+              const per = (u: number, n: number) => r2(u * qty * n);
               return (
                 <Fragment key={key}>
-                  <tr className={'border-t border-gray-200 align-top ' + (selected === key ? 'bg-blue-50' : '')}>
-                    <td className="p-2"><input type="radio" name="sumsel" checked={selected === key} onChange={() => setSelected(key)} /></td>
-                    <td className="max-w-[16rem] p-2 text-gray-700"><button title={`${memberGroup(v)} · view the locations on this line`} onClick={() => setLocs({ v, name: qp.name })} className="block max-w-full truncate text-left text-brand hover:underline"><Hl text={memberGroup(v)} words={ws} /></button>
+                  <tr className={'align-top [&>td]:border-t [&>td]:border-gray-200 ' + (selected === key ? 'bg-blue-50' : '')}>
+                    <td className={'sticky left-0 z-10 p-2 ' + (selected === key ? 'bg-blue-50' : 'bg-white')}><input type="radio" name="sumsel" checked={selected === key} onChange={() => setSelected(key)} /></td>
+                    <td className={'sticky left-8 z-10 w-40 max-w-[10rem] border-r p-2 text-gray-700 ' + (selected === key ? 'bg-blue-50' : 'bg-white')}><button title={`${memberGroup(v)} · view the locations on this line`} onClick={() => setLocs({ v, name: qp.name })} className="block max-w-full truncate text-left text-brand hover:underline"><Hl text={v.member ? v.member.replace(' (group)', '') : (v.site ?? '1 location')} words={ws} /></button>
+                      <span className="block whitespace-nowrap text-[11px] text-gray-500">{v.member ? `Group · ${v.count.toLocaleString()} locations` : 'Single location'}</span>
                       {ws.length > 0 && v.member && !ws.every((w) => `${qp.name} ${memberGroup(v)}`.toLowerCase().includes(w.toLowerCase())) && <span className="mt-0.5 block text-[11px] text-gray-500">Matched a location in this group</span>}</td>
                     <td className="p-2 text-right">{Number(v.quantity ?? 1) >= 1 ? Number(v.quantity ?? 1).toLocaleString() : 1}</td>
                     <td className="p-2">
-                      <button onClick={() => setOpen((x) => ({ ...x, [key]: !x[key] }))} className="inline-flex items-center gap-1 text-left">
+                      <button onClick={() => toggle(key, v.lineId)} title={nItems ? `Show the ${nItems} items inside this offer` : 'Show the price of this line'} className="inline-flex items-center gap-1 text-left">
                         {isOpen ? <ChevronDown className="size-4 text-gray-500" /> : <ChevronRight className="size-4 text-gray-500" />}<Hl text={qp.name} words={ws} />
                       </button>
-                      {promoRows(v).slice(0, allPromos[key] ? undefined : 2).map((s, i) => {
+                      {promoRows(v).length > 0 && <button onClick={() => setAllPromos((x) => ({ ...x, [key]: !x[key] }))} title={promoRows(v).map((s) => s.label).join('\n')} className="ml-5 mt-0.5 block text-left text-[11px] text-gray-600 hover:underline">{promoRows(v).length} discount{promoRows(v).length === 1 ? '' : 's'} or promotion{promoRows(v).length === 1 ? '' : 's'} <span className="text-brand">{allPromos[key] ? 'Hide' : 'Details'}</span></button>}
+                      {allPromos[key] && promoRows(v).map((s, i) => {
                         const d = s.kind === 'discount' ? (ctx.quoteAdjustments ?? []).find((a) => a.kind === 'discount' && s.label.includes(a.name)) : undefined;
                         const dk = `${key}|${i}`;
                         return (
                           <div key={i} className="ml-5 mt-1 grid gap-1 text-xs text-gray-600">
-                            <p>{s.kind === 'discount' ? 'Quote discount: ' : ''}{s.label.replace(/^(Promotion|Quote discount|Discount) · /, '')} <button onClick={() => (d ? setDisc(disc === dk ? null : dk) : setOpen((x) => ({ ...x, [key]: true })))} className="text-brand hover:underline">{d && disc === dk ? 'Hide Details' : 'View Details'}</button></p>
+                            <p>{s.kind === 'discount' ? 'Quote discount: ' : ''}{s.label.replace(/^(Promotion|Quote discount|Discount) · /, '')} {d && <button onClick={() => setDisc(disc === dk ? null : dk)} className="text-brand hover:underline">{disc === dk ? 'Hide terms' : 'Terms'}</button>}</p>
                             {d && disc === dk && <DiscountDetails d={d} impact={{ perLocation: r2(s.amount), total: r2(r2(s.amount) * v.count), locations: v.count, label: 'On this line' }} />}
                           </div>
                         );
                       })}
-                      {promoRows(v).length > 2 && <button onClick={() => setAllPromos((x) => ({ ...x, [key]: !x[key] }))} className="ml-5 mt-1 text-xs text-brand hover:underline">{allPromos[key] ? 'Show fewer' : `+${promoRows(v).length - 2} more discounts and promotions`}</button>}
                     </td>
-                    <td className="p-2 text-right">{money(r2(netOf(v.recurringTrail)))}</td>
-                    <td className="p-2 text-right">{money(0)}</td>
-                    <td className="p-2" />
-                    <td className="p-2 text-right">{money(r2(otNet))}</td>
-                    <td className="p-2 text-right">{money(0)}</td>
-                    <td className="whitespace-nowrap p-2 text-xs text-gray-600" title={v.createdDate ? new Date(v.createdDate).toLocaleString() : ''}>{addedLabel(v.createdDate)}{isRecent(v.createdDate) && <span className="ml-1 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-brand">New</span>}</td>
-                    <td className="p-2"><span className="rounded bg-green-700 px-1.5 py-0.5 text-xs font-medium text-white">{v.action ?? 'Add'}</span></td>
+                    <td className="p-2 text-right">
+                      <PriceHover amount={unitR} steps={v.recurringTrail} title={`Monthly recurring price · ${qp.name}`} items={nItems ? { label: 'Items in this offer', amount: r2(unitR - ownR), count: nItems } : undefined} />
+                      {nItems > 0 && <span className="block whitespace-nowrap text-[11px] leading-tight text-gray-500" title="The offer's own price plus the items inside it. Hover the price for the breakdown">Offer {money(ownR)} + {nItems} item{nItems === 1 ? '' : 's'}</span>}
+                    </td>
+                    <td className="p-2 text-right tabular-nums">
+                      <span className="font-semibold">{money(per(unitR, locs))}</span>
+                      <span className="block whitespace-nowrap text-[11px] text-gray-500">{qty > 1 ? `${qty} × ` : ''}{locs.toLocaleString()} location{locs === 1 ? '' : 's'}</span>
+                      {exp != null && <span className="block whitespace-nowrap text-[11px] leading-tight text-amber-800" title={`${locs.toLocaleString()} of ${exp.toLocaleString()} expected locations added to this group`}>{exp.toLocaleString()} expected: {money(per(unitR, exp))}</span>}
+                    </td>
+                    <td className="p-2 text-right">
+                      <PriceHover amount={unitO} steps={v.oneTimeTrail} title={`One-time price · ${qp.name}`} items={nItems ? { label: 'Items in this offer', amount: r2(unitO - ownO), count: nItems } : undefined} />
+                      {nItems > 0 && <span className="block whitespace-nowrap text-[11px] leading-tight text-gray-500" title="The offer's own price plus the items inside it. Hover the price for the breakdown">Offer {money(ownO)} + {nItems} item{nItems === 1 ? '' : 's'}</span>}
+                    </td>
+                    <td className="p-2 text-right tabular-nums">
+                      <span className="font-semibold">{money(per(unitO, locs))}</span>
+                      <span className="block whitespace-nowrap text-[11px] text-gray-500">{qty > 1 ? `${qty} × ` : ''}{locs.toLocaleString()} location{locs === 1 ? '' : 's'}</span>
+                      {exp != null && <span className="block whitespace-nowrap text-[11px] leading-tight text-amber-800" title={`${locs.toLocaleString()} of ${exp.toLocaleString()} expected locations added to this group`}>{exp.toLocaleString()} expected: {money(per(unitO, exp))}</span>}
+                    </td>
+                    <td className="whitespace-nowrap p-2 text-xs text-gray-600" title={v.createdDate ? new Date(v.createdDate).toLocaleString() : ''}>{addedLabel(v.createdDate)}{isRecent(v.createdDate) && <span className="ml-1 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-brand">New</span>}
+                      <span className="mt-1 block w-fit rounded bg-green-700 px-1.5 py-0.5 text-[11px] font-medium text-white" title="Action on the quote">{v.action ?? 'Add'}</span></td>
                   </tr>
-                  {isOpen && (
-                    <tr className="bg-gray-50"><td /><td colSpan={10} className="p-3">
-                      <div className="grid gap-4 lg:grid-cols-2">
-                        <WaterfallTable steps={v.recurringTrail} title="Monthly price, per location" empty="No monthly charge on this line." />
-                        <WaterfallTable steps={v.oneTimeTrail} title="One-time price, per location" empty="No one-time charge on this line." />
-                      </div>
-                    </td></tr>
-                  )}
+                  {isOpen && rows2 === 'loading' && <tr className="bg-gray-50"><td /><td colSpan={8} className="p-2 text-xs text-gray-500"><Loader2 className="mr-1 inline size-3 animate-spin" />Loading the items in this offer…</td></tr>}
+                  {isOpen && rows2 === 'error' && <tr className="bg-gray-50"><td /><td colSpan={8} className="p-2 text-xs text-red-700">The items could not be loaded. Collapse and expand the line to try again.</td></tr>}
+                  {isOpen && Array.isArray(rows2) && rows2.map((it) => {
+                    const r = it.recurringTrail.length ? r2(netOf(it.recurringTrail)) : r2(Number(it.recurringNet ?? 0));
+                    const o = it.oneTimeTrail.length ? r2(netOf(it.oneTimeTrail)) : r2(Number(it.oneTimeNet ?? 0));
+                    return (
+                      <tr key={it.lineId} className="bg-gray-50 text-xs [&>td]:border-t [&>td]:border-gray-100">
+                        <td className="sticky left-0 z-10 bg-gray-50" /><td className="sticky left-8 z-10 border-r !border-r-gray-200 bg-gray-50 p-1.5 text-gray-500">{it.root ? 'Offer' : 'Included item'}</td>
+                        <td className="p-1.5 text-right">{Number(it.quantity ?? 1).toLocaleString()}</td>
+                        <td className="p-1.5"><span style={{ paddingLeft: `${it.depth * 16 + 20}px` }} className={'block ' + (it.root ? 'font-medium' : '')}>{it.depth > 0 && <span className="mr-1 text-gray-400">└</span>}{it.name}</span></td>
+                        <td className="p-1.5 text-right"><PriceHover amount={r} steps={it.recurringTrail} title={`Monthly recurring price · ${it.name}`} /></td>
+                        <td className="p-1.5 text-right tabular-nums text-gray-600">{money(r2(r * Number(it.quantity ?? 1) * locs))}</td>
+                        <td className="p-1.5 text-right"><PriceHover amount={o} steps={it.oneTimeTrail} title={`One-time price · ${it.name}`} /></td>
+                        <td className="p-1.5 text-right tabular-nums text-gray-600">{money(r2(o * Number(it.quantity ?? 1) * locs))}</td>
+                        <td />
+                      </tr>
+                    );
+                  })}
+                  {isOpen && Array.isArray(rows2) && rows2.length > 1 && (() => {
+                    const sr = r2(rows2.reduce((t, it) => t + (it.recurringTrail.length ? netOf(it.recurringTrail) : Number(it.recurringNet ?? 0)) * Number(it.quantity ?? 1), 0));
+                    const so = r2(rows2.reduce((t, it) => t + (it.oneTimeTrail.length ? netOf(it.oneTimeTrail) : Number(it.oneTimeNet ?? 0)) * Number(it.quantity ?? 1), 0));
+                    return (
+                      <tr className="bg-gray-50 text-xs font-semibold [&>td]:border-t [&>td]:border-gray-200"><td className="sticky left-0 z-10 bg-gray-50" /><td colSpan={3} className="p-1.5 text-right text-gray-600">Offer total</td>
+                        <td className="p-1.5 text-right tabular-nums">{money(sr)}</td><td className="p-1.5 text-right tabular-nums">{money(r2(sr * locs))}</td>
+                        <td className="p-1.5 text-right tabular-nums">{money(so)}</td><td className="p-1.5 text-right tabular-nums">{money(r2(so * locs))}</td><td /></tr>
+                    );
+                  })()}
+                  {isOpen && Array.isArray(rows2) && <tr className="bg-gray-50"><td /><td colSpan={8} className="px-1.5 pb-2 text-[11px] text-gray-500">Hover over a price to see how it was reached: list price, quote discount, promotion and manual price adjustment.</td></tr>}
                 </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
-      {pages > 1 && (
+      {total > 10 && (
         <div className="flex items-center justify-end gap-1 text-sm">
+          <label className="mr-auto inline-flex items-center gap-1 text-xs text-gray-600">Lines per page<select value={PAGE} onChange={(e) => { setPage(1); setPAGE(Number(e.target.value)); }} className="rounded border border-gray-300 bg-white px-1 py-0.5 text-sm">{[10, 25, 50].map((n) => <option key={n}>{n}</option>)}</select></label>
           <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded border border-gray-300 px-2 py-1 disabled:opacity-40" title="Previous page"><ChevronLeft className="size-4" /></button>
           {Array.from({ length: pages }, (_, i) => i + 1).filter((n) => n === 1 || n === pages || Math.abs(n - page) <= 2).map((n, i, arr) => (
             <Fragment key={n}>{i > 0 && n - arr[i - 1] > 1 && <span className="px-1 text-gray-400">…</span>}

@@ -170,9 +170,9 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
       {groupBy === 'none' && <QuickViews views={[{ id: 'today', label: 'Added today' }, { id: 'notquoted', label: 'Not quoted yet' }, { id: 'address', label: 'Address needs checking' }, { id: 'nogroup', label: 'Not in a group' }, { id: 'copper', label: 'Copper access' }]} active={qview} onPick={pickView} />}
       {groupBy === 'none' && <FilterChips chips={chips} onClearAll={clearAll} />}
 
-      <div className="overflow-auto rounded border border-gray-200">
+      <div className="max-h-[70vh] overflow-auto rounded border border-gray-200">
         <table className="w-full text-left text-sm">
-          <thead className="bg-gray-50 text-xs font-semibold text-gray-700">
+          <thead className="sticky top-0 z-20 bg-gray-50 text-xs font-semibold text-gray-700 shadow-[0_1px_0_0_rgba(229,231,235,1)]">
             <tr><th className="w-8 p-2" />{groupBy === 'group' && <th className="p-2">Group</th>}{groupBy === 'none' && cols.map((c) => <th key={c} className="p-2">{c}</th>)}{groupBy === 'group' && <th className="p-2 text-right">Locations</th>}</tr>
           </thead>
           <tbody>

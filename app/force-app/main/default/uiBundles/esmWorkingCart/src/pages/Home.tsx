@@ -111,9 +111,14 @@ export default function Home() {
         </div>
         {head && (
           <dl className="flex flex-wrap gap-x-8 gap-y-2 px-4 pt-3">
-            {[['One Time Total', head.quote.oneTimeTotal], ['Monthly Total', head.quote.recurringTotal], ['Quote Total', head.quote.oneTimeTotal]].map(([l, v]) => (
-              <div key={l as string} className="grid gap-0.5"><dt className="text-xs text-gray-500">{l}</dt><dd className="font-bold tabular-nums">{v == null ? '—' : '€' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd></div>
-            ))}
+            {/* totals across locations: each line's price times the locations it applies to; and at the expected count where groups have open slots */}
+            {([['One Time Total', head.quote.oneTimeTotal, head.quote.oneTimeExpected], ['Monthly Total', head.quote.recurringTotal, head.quote.recurringExpected], ['Quote Total', head.quote.oneTimeTotal, head.quote.oneTimeExpected]] as [string, number | undefined, number | undefined][]).map(([l, v, ex]) => {
+              const eur = (n: number) => '€' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              return (
+                <div key={l} className="grid gap-0.5" title="Across all locations: each line's price × quantity × the locations it applies to"><dt className="text-xs text-gray-500">{l}</dt><dd className="font-bold tabular-nums">{v == null ? '—' : eur(v)}</dd>
+                  {ex != null && v != null && Number(ex) !== Number(v) && <dd className="text-[11px] text-gray-500" title="Including the open slots of quote groups (Expected Member Count)">{eur(ex)} at expected locations</dd>}</div>
+              );
+            })}
           </dl>
         )}
         <nav className="mt-3 flex gap-1 border-t border-gray-200 px-4">
