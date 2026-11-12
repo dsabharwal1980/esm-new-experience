@@ -64,6 +64,12 @@ public with sharing class EsmCw_StartDeal {
             hits = new List<Object>{ exact };
         }
         Map<String, Object> a = (Map<String, Object>) hits[0];
+        // "on a new opportunity": a new one, named after the request when it gives a name, else after the customer
+        if (Pattern.compile('(?i)\\bnew opportunit').matcher(r.Request_Text__c == null ? '' : r.Request_Text__c).find() && String.isBlank(i.newOpportunityName)) {
+            Matcher m = Pattern.compile('(?i)new opportunity (?:called|named) ["“]?([^"”.,\\n]{3,80})').matcher(r.Request_Text__c == null ? '' : r.Request_Text__c);
+            i.newOpportunityName = m.find() ? m.group(1).trim() : a.get('name') + ' – new opportunity';
+        }
+
         List<Object> opps = (List<Object>) EsmQuoteSetup.opportunities(String.valueOf(a.get('id'))).get('opportunities');
         List<String> oppNames = new List<String>(); String chosen = null;
         for (Object o : opps) {

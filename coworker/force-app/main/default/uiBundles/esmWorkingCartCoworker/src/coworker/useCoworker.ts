@@ -24,7 +24,9 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   /* restore the conversation for this quote (same browser tab) */
   useEffect(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
+      let saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
+      /* the start page always starts fresh: an earlier conversation is kept only while one of its requests is still running */
+      if (!quoteId && saved && !(saved.turns ?? []).some((t: Turn) => t.view && (t.view.status === 'Working' || !!t.view.statusText))) { sessionStorage.removeItem(key(null)); saved = null; }
       setTurns(saved?.turns ?? []); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
     } catch { setTurns([]); session.current = {}; }
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([])); else setInsights([]);
@@ -141,7 +143,7 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     if (t && p && (p.state === 'Open' || p.state === 'Stale')) await act(t, p, 'recheck');
   }, [turns, act]);
 
-  const clear = useCallback(() => { setTurns([]); session.current = {}; }, []);
+  const clear = useCallback(() => { setTurns([]); session.current = {}; try { sessionStorage.removeItem(key(quoteId)); } catch { /* ignore */ } }, [quoteId]);
   /* a check answered by the screens: shown in the conversation without calling the coworker */
   const note = useCallback((text: string, answer: string, followUp?: string | null) => { setTurns((ts) => [...ts, { id: 'n' + Date.now(), text, note: answer, followUp }]); }, []);
 

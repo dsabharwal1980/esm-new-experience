@@ -230,6 +230,8 @@ export default function Home() {
 <NewDealPanel open={dealOpen} prefill={dealPrefill} onClose={() => setDealOpen(false)} onCreated={(id, info) => {
         setDealOpen(false);
         api.quotes().then((data) => setQuotes(data.quotes)).catch(() => null);
+        /* the start page's conversation has done its job: the next visit starts fresh */
+        if (!quoteId) cw.clear();
         setEdit(null); setQuoteId(id); setTab('locations');
         cw.note(`Created ${info.quoteName}`, `Created the Enterprise Quote for ${info.accountName}${info.newOpportunity ? ' with a new opportunity' : ''}. Next: drop the customer's site list on the Location tab, or add sites one by one.`, null);
       }} />
