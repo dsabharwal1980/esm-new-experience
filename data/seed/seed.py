@@ -293,8 +293,55 @@ def estate_lines():
             remove(f'{V}/sobjects/Quote/{wc}')
 
 
+def history():
+    """A completed order from last year (the Leeds pilot) and what it installed: BT Net 1G at 6 Leeds distribution centres and
+    Full Fibre 300 Essential at 20 Leeds stores, as assets on the customer's service accounts. The coworker and the screens use it
+    to say which sites already have a product. Idempotent: nothing is created when the order exists."""
+    step('Customer history: the completed Leeds pilot order and its installed products')
+    H = C['history']
+    acc = q1(f"SELECT Id FROM Account WHERE Name = '{C['account']}'", 'demo account')['Id']
+    if one(f"SELECT Id FROM Order WHERE AccountId = '{acc}' AND Name = '{H['orderName']}' AND {NS}ParentOrderId__c = null"):
+        print('   exists: nothing to do'); return
+    rt = lambda o, n: q1(f"SELECT Id FROM RecordType WHERE SobjectType = '{o}' AND DeveloperName = '{n}'", f'{o} record type {n}')['Id']
+    svc_rt, master_rt, sub_rt, pb = rt('Account', 'Service'), rt('Order', 'MasterOrder'), rt('Order', 'SubOrder'), pricebook()
+    qids = [quote_id(k) for k in C['quotes']]
+    sites = []
+    for item in H['installed']:
+        ms = query(f"SELECT Name, {NS}StreetAddress__c, {NS}City__c, {NS}PostalCode__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{quote_id('demo')}' AND Name LIKE '{item['sites']}' ORDER BY Name LIMIT {item['count']}")
+        sites += [(item, m) for m in ms]
+    master = create('Order', {'Name': H['orderName'], 'AccountId': acc, 'RecordTypeId': master_rt, 'EffectiveDate': H['installDate'], 'Status': 'Draft', 'Pricebook2Id': pb,
+                              'Description': H['note'], NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated'})
+    n, tot = 0, [0, 0]
+    for item, m in sites:
+        svc = one(f"SELECT Id FROM Account WHERE ParentId = '{acc}' AND Name = '{m['Name']}'")
+        svc = svc['Id'] if svc else create('Account', {'Name': m['Name'], 'ParentId': acc, 'RecordTypeId': svc_rt, 'ShippingStreet': m[NS + 'StreetAddress__c'],
+                                                       'ShippingCity': m[NS + 'City__c'], 'ShippingPostalCode': m[NS + 'PostalCode__c'], 'ShippingCountry': 'United Kingdom'})
+        for qm in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c IN ('" + "','".join(qids) + f"') AND Name = '{m['Name']}'"):
+            update(NS + 'QuoteMember__c', qm['Id'], {NS + 'ServiceAccountId__c': svc})
+        sub = create('Order', {'Name': f"{H['orderName']} – {m['Name']}", 'AccountId': acc, 'RecordTypeId': sub_rt, 'EffectiveDate': H['installDate'], 'Status': 'Draft', 'Pricebook2Id': pb,
+                               'Description': H['note'], NS + 'ParentOrderId__c': master, NS + 'DefaultServiceAccountId__c': svc, NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated'})
+        oi = create('OrderItem', {'OrderId': sub, 'PricebookEntryId': pbe(item['code']), 'Quantity': 1, 'UnitPrice': 0, NS + 'RecurringCharge__c': item['monthly'],
+                                  NS + 'RecurringTotal__c': item['monthly'], NS + 'OneTimeCharge__c': item['oneTime'], NS + 'OneTimeTotal__c': item['oneTime'], NS + 'ServiceAccountId__c': svc})
+        prod = one(f"SELECT Product2Id, Product2.Name FROM PricebookEntry WHERE Id = '{pbe(item['code'])}'")
+        create('Asset', {'Name': prod['Product2']['Name'] if prod else item['code'], 'Product2Id': prod['Product2Id'] if prod else None, 'AccountId': acc, 'Quantity': 1,
+                         'Status': 'Installed', 'InstallDate': H['installDate'], 'PurchaseDate': H['installDate'], NS + 'ProvisioningStatus__c': 'Active',
+                         NS + 'ServiceAccountId__c': svc, NS + 'BillingAccountId__c': acc, NS + 'OrderId__c': sub, NS + 'OrderProductId__c': oi,
+                         NS + 'RecurringCharge__c': item['monthly'], NS + 'RecurringTotal__c': item['monthly'], NS + 'OneTimeCharge__c': item['oneTime'], NS + 'OneTimeTotal__c': item['oneTime'],
+                         NS + 'LineNumber__c': '0001'})
+        # ESM resets the status on creation: record the completed state and the amounts afterwards
+        update('Order', sub, {NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated', NS + 'RecurringTotal2__c': item['monthly'], NS + 'OneTimeTotal2__c': item['oneTime']})
+        tot[0] += item['monthly']; tot[1] += item['oneTime']
+        try:
+            update('Order', sub, {'Status': 'Activated'})
+        except Exception as e:
+            print(f'   (suborder for {m["Name"]} left as Draft with ESM status Complete: {str(e)[:80]})')
+        n += 1
+    update('Order', master, {NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated', NS + 'RecurringTotal2__c': round(tot[0], 2), NS + 'OneTimeTotal2__c': round(tot[1], 2)})
+    print(f"   {H['orderName']}: 1 primary order and {n} suborders, completed {H['installDate']}; {n} installed products on {n} service accounts")
+
+
 STEPS = [('cpq-settings', cpq_settings), ('catalog-links', catalog_links), ('eligibility', eligibility), ('demo-quotes', demo_quotes), ('cart-ready', cart_ready),
-         ('templates', templates), ('discounts', discounts), ('estate-lines', estate_lines)]
+         ('templates', templates), ('discounts', discounts), ('estate-lines', estate_lines), ('history', history)]
 
 if __name__ == '__main__':
     pick = sys.argv[1] if len(sys.argv) > 1 else 'all'

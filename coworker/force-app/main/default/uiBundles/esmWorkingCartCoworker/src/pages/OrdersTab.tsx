@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, Box, CheckCircle2, ChevronLeft, ChevronRight, Circle, ExternalLink, Layers, Loader2, MapPin, Package, Rocket, Search, X } from 'lucide-react';
-import { setup, type OrderCheck, type OrderPreview, type OrdersView, type SubOrder } from '@/api/quoteSetup';
+import { AlertTriangle, ArrowRight, Box, CheckCircle2, ChevronLeft, ChevronRight, Circle, Download, ExternalLink, Filter, Loader2, MapPin, Package, Rocket, Search, X } from 'lucide-react';
+import { setup, type OrderCheck, type OrderFilters, type OrderPreview, type OrdersView, type SubOrder } from '@/api/quoteSetup';
+import { FilterChips, MultiSelect, SortSelect, Hl, words, downloadCsv } from './Filters';
+import SuborderPane from './SuborderPane';
 import { btn } from './ui';
 
 const fmt = (n?: number | null) => (n ?? 0).toLocaleString();
-const gbp = (n?: number | null) => `£${(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const gbp = (n?: number | null) => `€${(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const recordUrl = (id: string) => `/lightning/r/Order/${id}/view`;
 
 /** what each suborder is for, in the words ESM uses: one per location, one per open slot in a group, one for the independent items */
@@ -18,7 +20,7 @@ function Breakdown({ pv }: { pv: OrderPreview }) {
   );
   return (
     <div className="grid gap-2 sm:grid-cols-3">
-      {tile(MapPin, pv.forLocations, 'For locations', 'one per location, also inside a group')}
+      {tile(MapPin, pv.forLocations, 'For locations', 'one per location')}
       {tile(Circle, pv.openSlots, 'For open slots', 'expected members not added yet')}
       {tile(Box, pv.independent, 'Independent items', 'all of them in one suborder')}
     </div>
@@ -96,28 +98,64 @@ const STATUS_STYLE: Record<string, string> = { 'Ready To Submit': 'bg-blue-50 te
 const KIND_LABEL: Record<SubOrder['kind'], string> = { location: 'Location', openSlot: 'Open slot', independent: 'Independent items' };
 
 /**
- * The Orders tab: the primary order, then every suborder by quote group and location, with status counts. While ESM is still
+ * The Orders tab: the primary order, then every suborder (one per location, open slot or the independent items), with status counts. While ESM is still
  * creating suborders the tab shows the progress and refreshes itself.
  */
-export default function OrdersTab({ quoteId, groups, onOpenFinal, onFix, refreshKey }: {
-  quoteId: string; groups: { id?: string; key: string; count: number }[]; onOpenFinal: () => void; onFix: (fix: OrderCheck['fix']) => void; refreshKey?: number;
+export default function OrdersTab({ quoteId, onOpenFinal, onFix, refreshKey }: {
+  quoteId: string; onOpenFinal: () => void; onFix: (fix: OrderCheck['fix']) => void; refreshKey?: number;
 }) {
   const [v, setV] = useState<OrdersView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [groupId, setGroupId] = useState('');
-  const [status, setStatus] = useState('');
+  /* the same kind of filters as the Summary and Location tabs: status, what the suborder is for, city, product; sort; export */
+  const [f, setF] = useState<OrderFilters>({ sort: 'number' });
+  const [showFilters, setShowFilters] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  /* the first suborder is selected; ↑/↓ moves through the list */
+  useEffect(() => { if (v?.suborders.length && !v.suborders.some((x) => x.id === previewId)) setPreviewId(v.suborders[0].id); }, [v]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement; if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || !v?.suborders.length) return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const i = v.suborders.findIndex((x) => x.id === previewId);
+      const n = e.key === 'ArrowDown' ? Math.min(v.suborders.length - 1, i + 1) : Math.max(0, i - 1);
+      if (n !== i) { e.preventDefault(); setPreviewId(v.suborders[n].id); document.getElementById('so-' + v.suborders[n].id)?.scrollIntoView({ block: 'nearest' }); }
+    };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [v, previewId]);
+  const set = (patch: Partial<OrderFilters>) => { setPage(1); setF((x) => ({ ...x, ...patch })); };
+  const fKey = JSON.stringify(f);
   const [tick, setTick] = useState(0);
   const started = useRef(Date.now());
   useEffect(() => { started.current = Date.now(); }, [refreshKey]);
   useEffect(() => {
-    const t = setTimeout(() => { setup.orders(quoteId, { page, search: search.trim(), groupId, status }).then((r) => { setV(r); setError(null); }).catch((e) => setError(String(e.message ?? e))); }, search ? 250 : 0);
+    const t = setTimeout(() => { setup.orders(quoteId, { page, search: search.trim(), ...f }).then((r) => { setV(r); setError(null); }).catch((e) => setError(String(e.message ?? e))); }, search ? 250 : 0);
     return () => clearTimeout(t);
-  }, [quoteId, page, search, groupId, status, tick, refreshKey]);
+  }, [quoteId, page, search, fKey, tick, refreshKey]);
   /* ESM creates the suborders in the background: follow them for up to five minutes */
   const creating = !!v?.master && (v.all ?? 0) < (v.expected ?? 0) && Date.now() - started.current < 5 * 60e3;
   useEffect(() => { if (!creating) return; const t = setTimeout(() => setTick((n) => n + 1), 4000); return () => clearTimeout(t); }, [creating, v]);
+
+  const facet = (m?: Record<string, number>) => Object.entries(m ?? {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ id: k, name: k, count: n }));
+  const filtered = !!search.trim() || !!(f.statuses?.length || f.kinds?.length || f.cities?.length || f.products?.length);
+  const ws = words(search);
+  const chips = [
+    ...(search.trim() ? [{ key: 'q', label: `Search: ${search.trim()}`, onRemove: () => setSearch('') }] : []),
+    ...(f.statuses ?? []).map((x) => ({ key: 's' + x, label: `Status: ${x}`, onRemove: () => set({ statuses: (f.statuses ?? []).filter((y) => y !== x) }) })),
+    ...(f.kinds ?? []).map((x) => ({ key: 'k' + x, label: `For: ${KIND_LABEL[x as keyof typeof KIND_LABEL] ?? x}`, onRemove: () => set({ kinds: (f.kinds ?? []).filter((y) => y !== x) }) })),
+    ...(f.cities ?? []).map((x) => ({ key: 'c' + x, label: `City: ${x}`, onRemove: () => set({ cities: (f.cities ?? []).filter((y) => y !== x) }) })),
+    ...(f.products ?? []).map((x) => ({ key: 'p' + x, label: `Product: ${x}`, onRemove: () => set({ products: (f.products ?? []).filter((y) => y !== x) }) })),
+  ];
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await setup.orders(quoteId, { search: search.trim(), ...f, all: true });
+      downloadCsv(`Suborders ${all.master?.number ?? ''}`, ['Suborder', 'For', 'Kind', 'City', 'Postcode', 'Products', 'Status', 'Fulfilment', 'Items', 'Monthly', 'One-time'],
+        all.suborders.map((r) => [r.number, r.label, KIND_LABEL[r.kind], r.city, r.postcode, (r.products ?? []).join('; '), r.status, r.fulfilment, r.lines, r.monthly, r.oneTime]));
+    } finally { setExporting(false); }
+  };
 
   if (error) return <section className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</section>;
   if (!v) return <section className="flex items-center gap-2 rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"><Loader2 className="size-4 animate-spin" />Loading orders…</section>;
@@ -147,12 +185,6 @@ export default function OrdersTab({ quoteId, groups, onOpenFinal, onFix, refresh
 
   const pct = v.expected ? Math.min(100, Math.round(((v.all ?? 0) / v.expected) * 100)) : 100;
   const pages = Math.max(1, Math.ceil(v.total / (v.pageSize ?? 50)));
-  /* rows grouped by quote group, in the order they come */
-  const sections: { name: string; rows: SubOrder[] }[] = [];
-  for (const r of v.suborders) {
-    const name = r.kind === 'location' ? (r.group ?? 'Not in a quote group') : r.kind === 'openSlot' ? 'Open slots' : 'Independent items';
-    let s = sections.find((x) => x.name === name); if (!s) sections.push((s = { name, rows: [] })); s.rows.push(r);
-  }
   return (
     <section className="grid gap-4 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
       {/* the primary order */}
@@ -178,52 +210,75 @@ export default function OrdersTab({ quoteId, groups, onOpenFinal, onFix, refresh
         </div>
       )}
 
-      {/* counts that filter */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Layers className="size-4 text-gray-400" />
-        {(['location', 'openSlot', 'independent'] as const).filter((k) => v.byKind?.[k]).map((k) => <span key={k} className="rounded-full bg-gray-100 px-2 py-1 text-gray-700">{KIND_LABEL[k]}: <b className="tabular-nums">{fmt(v.byKind?.[k])}</b></span>)}
-        <span className="mx-1 h-4 w-px bg-gray-200" />
-        {Object.entries(v.byStatus ?? {}).map(([s, n]) => (
-          <button key={s} onClick={() => { setPage(1); setStatus(status === s ? '' : s); }} className={'rounded-full px-2 py-1 ' + (status === s ? 'ring-2 ring-brand ' : '') + (STATUS_STYLE[s] ?? 'bg-gray-100 text-gray-700')}>{s}: <b className="tabular-nums">{fmt(n)}</b></button>
-        ))}
-        <div className="ml-auto flex items-center gap-2">
-          <select value={groupId} onChange={(e) => { setPage(1); setGroupId(e.target.value); }} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm">
-            <option value="">All quote groups</option>{groups.filter((g) => g.id).map((g) => <option key={g.id} value={g.id}>{g.key}</option>)}
-          </select>
-          <label className="relative"><Search className="absolute left-2 top-2 size-4 text-gray-400" /><input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search location, order, postcode" className="w-64 rounded border border-gray-300 py-1.5 pl-8 pr-2 text-sm" /></label>
+      {/* where the suborders are: one bar, a colour per status; click to filter */}
+      {(() => {
+        const entries = Object.entries(v.byStatus ?? {}).sort((a, b) => b[1] - a[1]); const all = entries.reduce((n, [, c]) => n + c, 0) || 1;
+        const BAR: Record<string, string> = { 'Ready To Submit': 'bg-blue-500', Submitted: 'bg-indigo-500', 'In Progress': 'bg-amber-500', Complete: 'bg-green-600', Completed: 'bg-green-600', Activated: 'bg-green-600', Cancelled: 'bg-red-500' };
+        return (
+          <div className="grid gap-1.5">
+            <div className="flex h-3 overflow-hidden rounded-full bg-gray-100">{entries.map(([st, c]) => <button key={st} title={`${st}: ${c}`} onClick={() => set({ statuses: f.statuses?.length === 1 && f.statuses[0] === st ? [] : [st] })} className={(BAR[st] ?? 'bg-gray-400') + ' h-full transition-all hover:opacity-80'} style={{ width: `${(c / all) * 100}%` }} />)}</div>
+            <div className="flex flex-wrap gap-3 text-xs text-gray-700">{entries.map(([st, c]) => <button key={st} onClick={() => set({ statuses: f.statuses?.length === 1 && f.statuses[0] === st ? [] : [st] })} className={'inline-flex items-center gap-1.5 rounded px-1 ' + (f.statuses?.includes(st) ? 'ring-2 ring-brand' : '')}><span className={'size-2.5 rounded-full ' + (BAR[st] ?? 'bg-gray-400')} />{st} <b className="tabular-nums">{fmt(c)}</b></button>)}</div>
+          </div>
+        );
+      })()}
+
+      {/* search, filters, sort and export, as on the Summary and Location tabs */}
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="relative w-72"><Search className="absolute left-2 top-2 size-4 text-gray-400" /><input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search location, order, postcode, product" className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" title="Searches location, order number, town, postcode and product" /></div>
+        <button onClick={() => setShowFilters(!showFilters)} title={showFilters ? 'Hide filters' : 'Show filters'} className={'rounded border p-1.5 ' + (showFilters ? 'border-brand text-brand' : 'border-gray-300 text-gray-600')}><Filter className="size-4" /></button>
+        <div className="ml-auto"><SortSelect value={f.sort ?? 'number'} onChange={(v) => set({ sort: v })} options={[['number', 'Order number'], ['location', 'Location A–Z'], ['city', 'City'], ['monthly', 'Monthly, highest first'], ['status', 'Status']]} /></div>
+      </div>
+      {showFilters && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-gray-50 p-2">
+          <MultiSelect label="Status" searchable={false} hint="ESM status of the suborder" options={facet(v.byStatus)} value={f.statuses ?? []} onChange={(x) => set({ statuses: x })} />
+          <MultiSelect label="Suborder for" searchable={false} hint="One suborder per location, per open slot (expected locations not added yet), and one for the independent items" options={(['location', 'openSlot', 'independent'] as const).filter((k) => v.byKind?.[k]).map((k) => ({ id: k, name: KIND_LABEL[k], count: v.byKind?.[k] ?? 0 }))} value={f.kinds ?? []} onChange={(x) => set({ kinds: x })} />
+          <MultiSelect label="City" options={facet(v.byCity)} value={f.cities ?? []} onChange={(x) => set({ cities: x })} />
+          <MultiSelect label="Product" placeholder="Search products" hint="Suborders with this product" options={facet(v.byProduct)} value={f.products ?? []} onChange={(x) => set({ products: x })} />
         </div>
+      )}
+      <FilterChips chips={chips} onClearAll={() => { setSearch(''); setPage(1); setF({ sort: f.sort }); }} />
+      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600">
+        <span className="tabular-nums">{v.total ? <>Showing {fmt((page - 1) * (v.pageSize ?? 50) + 1)} - {fmt(Math.min(page * (v.pageSize ?? 50), v.total))} of {fmt(v.total)} suborders{filtered ? ` (filtered from ${fmt(v.all)}) · ${gbp(v.filteredMonthly)} a month` : ''}</> : filtered ? 'No suborders match these filters.' : 'No suborders yet.'}</span>
+        {v.total > 0 && <button disabled={exporting} onClick={exportCsv} className="inline-flex items-center gap-1 text-brand hover:underline disabled:opacity-50" title="Download these suborders as a CSV file for Excel">{exporting ? <Loader2 className="size-3 animate-spin" /> : <Download className="size-3" />}Export</button>}
       </div>
 
-      {/* suborders by quote group */}
-      <div className="overflow-auto rounded border border-gray-200">
+      {/* the list beside the selected suborder: nothing hides the list */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="grid min-w-0 gap-2">
+      {/* one row per suborder */}
+      <div className="max-h-[70vh] overflow-auto rounded border border-gray-200">
         <table className="w-full text-left text-sm">
-          <thead className="bg-gray-50 text-xs font-semibold text-gray-700"><tr><th className="p-2">Suborder</th><th className="p-2">For</th><th className="p-2">Town / postcode</th><th className="p-2">Status</th><th className="p-2 text-right">Items</th><th className="p-2 text-right">Monthly</th><th className="p-2 text-right">One-time</th></tr></thead>
+          <thead className="sticky top-0 bg-gray-50 text-xs font-semibold text-gray-700"><tr><th className="p-2">Suborder</th><th className="p-2">For</th><th className="p-2">Status</th><th className="p-2 text-right">Monthly</th></tr></thead>
           <tbody>
-            {v.suborders.length === 0 && <tr><td colSpan={7} className="p-3 text-gray-500">{creating ? 'The first suborders appear here in a moment.' : 'No suborders match.'}</td></tr>}
-            {sections.map((s) => [
-              <tr key={'h' + s.name} className="border-t border-gray-200 bg-gray-50/60"><td colSpan={7} className="px-2 py-1.5 text-xs font-semibold text-gray-600">{s.name} · {fmt(s.rows.length)}{v.total > v.suborders.length ? ' on this page' : ''}</td></tr>,
-              ...s.rows.map((r) => (
-                <tr key={r.id} className="border-t border-gray-100">
-                  <td className="p-2"><a href={recordUrl(r.id)} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">{r.number}</a></td>
-                  <td className="p-2"><span className="flex items-center gap-1.5">{r.kind === 'location' ? <MapPin className="size-3.5 text-gray-400" /> : r.kind === 'openSlot' ? <Circle className="size-3.5 text-gray-400" /> : <Box className="size-3.5 text-gray-400" />}{r.label}</span></td>
-                  <td className="p-2 text-gray-600">{[r.city, r.postcode].filter(Boolean).join(' · ')}</td>
-                  <td className="p-2"><span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + (STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-700')}>{r.status}</span>{r.fulfilment && <span className="block text-[11px] text-gray-500">{r.fulfilment}</span>}</td>
-                  <td className="p-2 text-right tabular-nums">{fmt(r.lines)}</td>
-                  <td className="p-2 text-right tabular-nums">{gbp(r.monthly)}</td>
-                  <td className="p-2 text-right tabular-nums">{gbp(r.oneTime)}</td>
+            {v.suborders.length === 0 && <tr><td colSpan={4} className="p-3 text-gray-500">{creating ? 'The first suborders appear here in a moment.' : 'No suborders match.'}</td></tr>}
+            {v.suborders.map((r) => {
+              const sel = r.id === previewId;
+              return (
+                <tr key={r.id} id={'so-' + r.id} onClick={() => setPreviewId(r.id)} aria-selected={sel} className={'cursor-pointer border-t border-gray-100 align-top ' + (sel ? 'bg-blue-50 shadow-[inset_3px_0_0_0] shadow-brand' : 'hover:bg-gray-50')}>
+                  <td className="whitespace-nowrap p-2 font-medium text-brand">{r.number}</td>
+                  <td className="p-2">
+                    <span className="flex items-center gap-1.5 font-medium text-gray-900">{r.kind === 'location' ? <MapPin className="size-3.5 text-gray-400" /> : r.kind === 'openSlot' ? <Circle className="size-3.5 text-gray-400" /> : <Box className="size-3.5 text-gray-400" />}<Hl text={r.label} words={ws} /></span>
+                    <span className="block pl-5 text-xs text-gray-500"><Hl text={[r.city, r.postcode].filter(Boolean).join(' · ')} words={ws} /></span>
+                    {(r.products ?? []).length > 0 && <span className="mt-1 flex flex-wrap gap-1 pl-5">{(r.products ?? []).map((x) => <span key={x} className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700"><Hl text={x} words={ws} /></span>)}</span>}
+                  </td>
+                  <td className="p-2"><span className={'whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ' + (STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-700')}>{r.status}</span></td>
+                  <td className="p-2 text-right tabular-nums">{gbp(r.monthly)}{r.oneTime ? <span className="block text-[11px] text-gray-500">{gbp(r.oneTime)} one-time</span> : null}</td>
                 </tr>
-              )),
-            ])}
+              );
+            })}
           </tbody>
         </table>
       </div>
       <div className="flex items-center justify-between text-xs text-gray-600">
-        <span>{fmt(v.total)} suborder{v.total === 1 ? '' : 's'}{v.total !== v.all ? ` (filtered from ${fmt(v.all)})` : ''}</span>
+        <span />
         <span className="flex items-center gap-2">
           <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded border border-gray-300 p-1 disabled:opacity-40"><ChevronLeft className="size-4" /></button>
           Page {page} of {pages}
           <button disabled={page >= pages} onClick={() => setPage(page + 1)} className="rounded border border-gray-300 p-1 disabled:opacity-40"><ChevronRight className="size-4" /></button>
         </span>
+      </div>
+        </div>
+        <SuborderPane orderId={previewId} position={(() => { const i = v.suborders.findIndex((x) => x.id === previewId); return i >= 0 ? `${(page - 1) * (v.pageSize ?? 50) + i + 1} of ${fmt(v.total)}` : undefined; })()} />
       </div>
     </section>
   );

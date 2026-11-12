@@ -1,13 +1,32 @@
 import type { Insight } from '@/api/coworker';
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Send, X, Undo2, Eye, Loader2, Check, AlertTriangle, RefreshCw, Layers, Percent, Users, MapPin, Trash2, Paperclip, Upload } from 'lucide-react';
+import { Sparkles, Send, X, Undo2, Eye, Loader2, Check, AlertTriangle, RefreshCw, Layers, Percent, Users, MapPin, Trash2, Paperclip, Upload, ArrowRight, Rocket, Package, Plus } from 'lucide-react';
 import DocumentPlanCard from './DocumentPlanCard';
 import type { Proposal } from '@/api/coworker';
 import { BUSY } from '@/api/coworker';
 import type { Turn } from './useCoworker';
 import { btn } from '@/pages/ui';
 
-const KIND = { cart: Layers, discount: Percent, group: Users, document_plan: MapPin } as const;
+const KIND = { cart: Layers, discount: Percent, group: Users, document_plan: MapPin, screen: ArrowRight } as const;
+const SCREEN_ICON: Record<string, typeof Layers> = { finalOrders: Rocket, orders: Package, addSites: MapPin, locations: MapPin, discounts: Percent, newDeal: Plus };
+const SCREEN_BUTTON: Record<string, string> = { finalOrders: 'Open Create Final Orders', orders: 'Open the Orders tab', addSites: 'Open Add sites', locations: 'Show on the Location tab', discounts: 'Open Discounts', newDeal: 'Open Create Enterprise Quote' };
+
+/** A card that takes the user to the screen where they do it: nothing changes until they act there. */
+function ScreenCard({ p }: { p: Proposal }) {
+  const s = String(p.payload?.screen ?? '');
+  const Icon = SCREEN_ICON[s] ?? ArrowRight;
+  return (
+    <section className="grid gap-2 rounded-lg border border-brand/40 bg-blue-50/50 p-3">
+      <p className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-brand" />{p.title}</p>
+      {p.facts?.length > 0 && <ul className="grid gap-0.5 text-xs text-gray-700">{p.facts.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+      <button onClick={() => window.dispatchEvent(new CustomEvent('esm:screen', { detail: p.payload }))} className={btn.brand + ' w-fit py-1 text-xs'}>{SCREEN_BUTTON[s] ?? 'Open'}<ArrowRight className="size-3.5" /></button>
+    </section>
+  );
+}
+const START_STARTERS = [
+  'Attach what the customer sent (RFP, email, site list)',
+  'Create a quote for Northgate Retail Group on a new opportunity',
+];
 const STARTERS = [
   'Attach a site list or RFP (Excel, CSV, PDF)',
   'Add products for sites from an email',
@@ -85,7 +104,9 @@ function ProposalCard({ turn, p, onAct, onReview, onShow }: {
  * The coworker, beside the quote. Short replies, one card per proposal, one status line; the screens show the detail.
  * It never changes the quote: Apply on a card does, through the standard ESM operations.
  */
-export default function CoworkerPanel({ open, onClose, turns, statusText, working, context, insights, onAsk, onInsight, onAct, onReview, onShow, onClear, onAttach, onAnswer }: {
+export default function CoworkerPanel({ open, onClose, turns, statusText, working, context, insights, onAsk, onInsight, onAct, onReview, onShow, onClear, onAttach, onAnswer, startPage }: {
+  /** the start page: no quote yet, the coworker helps create the Enterprise Quote */
+  startPage?: boolean;
   open: boolean; onClose: () => void; turns: Turn[]; statusText: string | null; working: boolean;
   context: string; insights: Insight[];
   onAsk: (text: string) => void;
@@ -126,14 +147,14 @@ export default function CoworkerPanel({ open, onClose, turns, statusText, workin
       <div className="grid flex-1 content-start gap-4 overflow-y-auto overflow-x-hidden px-4 py-4 [&>*]:min-w-0">
         {turns.length === 0 && (
           <div className="grid gap-3 text-sm text-gray-700">
-            <p>Ask me to find sites, prepare products for them, draft a discount or explain a price. I prepare it; you review and apply.</p>
+            <p>{startPage ? 'Tell me who the quote is for, or attach what the customer sent: an RFP, an email or a site list. I prepare the Enterprise Quote; you create it, and its sites follow onto the quote.' : 'Ask me to find sites, prepare products for them, draft a discount or explain a price. I prepare it; you review and apply.'}</p>
             {insights.length > 0 && (
               <div className="grid gap-1.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">To check</p>
                 {insights.slice(0, 3).map((i) => <button key={i.key} onClick={() => (onInsight ? onInsight(i) : i.ask && onAsk(i.ask))} className="rounded border border-gray-200 px-3 py-2 text-left text-xs hover:border-brand hover:bg-brand-light">{i.title}</button>)}
               </div>
             )}
-            <div className="flex flex-wrap gap-1.5">{STARTERS.map((s) => <button key={s} onClick={() => { if (s === STARTERS[0]) { fileRef.current?.click(); return; } if (s === STARTERS[1]) { setText('Add products for these sites: '); inputRef.current?.focus(); return; } onAsk(s); }} className="rounded-full border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:border-brand hover:text-brand">{s}</button>)}</div>
+            <div className="flex flex-wrap gap-1.5">{(startPage ? START_STARTERS : STARTERS).map((s) => <button key={s} onClick={() => { if (s === STARTERS[0] || s === START_STARTERS[0]) { fileRef.current?.click(); return; } if (s === STARTERS[1]) { setText('Add products for these sites: '); inputRef.current?.focus(); return; } onAsk(s); }} className="rounded-full border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:border-brand hover:text-brand">{s}</button>)}</div>
           </div>
         )}
         {turns.map((t) => (
@@ -144,7 +165,7 @@ export default function CoworkerPanel({ open, onClose, turns, statusText, workin
             {t.view?.reply && <p className="whitespace-pre-wrap text-sm text-gray-900">{t.view.reply}</p>}
             {t.view?.status === 'Failed' && !t.view.reply && <p className="text-sm text-red-700">Something went wrong on my side. Nothing on the quote changed; try again.</p>}
             {t.error && !t.view?.proposals.length && <p className="flex items-start gap-1.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{t.error}</p>}
-            {(t.view?.proposals ?? []).map((p) => p.kind === 'document_plan'
+            {(t.view?.proposals ?? []).map((p) => p.kind === 'screen' ? <ScreenCard key={p.id} p={p} /> : p.kind === 'document_plan'
               ? <DocumentPlanCard key={p.id} p={p} onAnswer={(a) => onAnswer(t, p, a)} onAct={(op) => onAct(t, p, op)} />
               : <ProposalCard key={p.id} turn={t} p={p} onAct={(op, edits) => onAct(t, p, op, edits)} onReview={() => onReview(t, p)} onShow={onShow ? () => onShow(p) : undefined} />
             )}

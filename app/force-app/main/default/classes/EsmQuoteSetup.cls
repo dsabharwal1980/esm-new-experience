@@ -6,7 +6,11 @@
  *   POST /esmquote/v1/createquote              {accountId, opportunityId | newOpportunity{name, closeDate, stage}, quoteName, priceListId}
 *   GET  /esmquote/v1/orderpreview?quoteId=    what Create Final Orders will create, and what blocks it
  *   POST /esmquote/v1/createfinalorders        {quoteId}: ESM's standard final-order procedure (primary order, then suborders in the background)
- *   GET  /esmquote/v1/orders?quoteId=&page=&search=&groupId=&status=   the primary order and its suborders, by quote group and location
+ *   GET  /esmquote/v1/orders?quoteId=&page=&search=&statuses=&kinds=&cities=&products=&sort=&pageSize=   the primary order and its suborders (one per location,
+ *        open slot or the independent items), filtered and sorted, with counts per status, kind, city and product
+ *   GET  /esmquote/v1/account?quoteId=&product=   the customer around the quote: its other quotes, installed products (and which of
+ *        this quote's locations already have them, matched by service account or street and postcode) and orders; read-only
+ *   GET  /esmquote/v1/suborder?orderId=     one suborder: its facts, products with their items, and the chosen attribute values with ESM's labels
  *   POST /esmquote/v1/addmembers               {quoteId, members:[{name, street, city, postcode, country, state, type, firstName, lastName, email, phone, groupId | groupName}]}
  * Quotes are Enterprise Quotes on the price list's price book, as the existing ones. Locations are created with ESM's standard
  * create-members action (duplicate check on name), put in their quote group (created when new), and ESM's address check is requested.
@@ -27,7 +31,9 @@ global with sharing class EsmQuoteSetup {
             else if (a == 'opportunities') out = opportunities(p.get('accountId'));
             else if (a == 'pricelists') out = priceLists();
             else if (a == 'orderpreview') out = orderPreview(p.get('quoteId'));
-            else if (a == 'orders') out = orders(p.get('quoteId'), p.get('page'), p.get('search'), p.get('groupId'), p.get('status'));
+            else if (a == 'account') out = account(p.get('quoteId'), p.get('product'));
+            else if (a == 'suborder') out = suborder(p.get('orderId'));
+            else if (a == 'orders') out = orders(p.get('quoteId'), p);
             else throw new SetupException('Unknown request ' + a);
             respond(200, out);
         } catch (Exception e) { respond(400, new Map<String, Object>{ 'error' => e.getMessage() }); }
@@ -72,7 +78,7 @@ global with sharing class EsmQuoteSetup {
     public static Map<String, Object> opportunities(String accountId) {
         if (String.isBlank(accountId)) throw new SetupException('Choose an account first.');
         List<Object> out = new List<Object>();
-        for (Opportunity o : [SELECT Id, Name, StageName, CloseDate, Amount, (SELECT Id FROM Quotes) FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false ORDER BY CloseDate LIMIT 50])
+        for (Opportunity o : [SELECT Id, Name, StageName, CloseDate, Amount, (SELECT Id FROM Quotes WHERE RecordType.DeveloperName = 'EnterpriseQuote') FROM Opportunity WHERE AccountId = :accountId AND IsClosed = false ORDER BY CloseDate LIMIT 50])
             out.add(new Map<String, Object>{ 'id' => o.Id, 'name' => o.Name, 'stage' => o.StageName, 'closeDate' => o.CloseDate, 'quotes' => o.Quotes.size() });
         List<String> stages = new List<String>();
         for (Schema.PicklistEntry e : Opportunity.StageName.getDescribe().getPicklistValues()) if (e.isActive()) stages.add(e.getValue());
@@ -240,6 +246,189 @@ global with sharing class EsmQuoteSetup {
         return ids;
     }
 
+
+    // ------------------------------------------------------------------ the customer around the quote (read-only)
+    static Decimal amt(Decimal effective, Decimal plain) { return effective != null && effective != 0 ? effective : (plain == null ? 0 : plain); }
+    static String placeKey(String street, String postcode) { return (street == null ? '' : street.trim().toLowerCase()) + '|' + (postcode == null ? '' : postcode.replace(' ', '').toLowerCase()); }
+
+    public static Map<String, Object> account(String quoteId, String product) {
+        if (String.isBlank(quoteId)) throw new SetupException('No quote.');
+        Quote q = [SELECT Id, Name, AccountId, Opportunity.AccountId FROM Quote WHERE Id = :quoteId];
+        Id acc = q.AccountId != null ? q.AccountId : q.Opportunity.AccountId;
+        if (acc == null) throw new SetupException('The quote has no account.');
+        Account a = [SELECT Id, Name FROM Account WHERE Id = :acc];
+
+        // quotes of the customer
+        Map<Id, Integer> lines = new Map<Id, Integer>(), sites = new Map<Id, Integer>();
+        List<Quote> qs = [SELECT Id, Name, Status, LastModifiedDate, Opportunity.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
+                          FROM Quote WHERE (AccountId = :acc OR Opportunity.AccountId = :acc) AND RecordType.DeveloperName = 'EnterpriseQuote' ORDER BY LastModifiedDate DESC LIMIT 50];
+        Set<Id> qIds = new Map<Id, Quote>(qs).keySet();
+        for (AggregateResult r : [SELECT QuoteId qid, COUNT(Id) n FROM QuoteLineItem WHERE QuoteId IN :qIds AND vlocity_cmt__ParentItemId__c = null GROUP BY QuoteId]) lines.put((Id) r.get('qid'), (Integer) r.get('n'));
+        for (AggregateResult r : [SELECT vlocity_cmt__QuoteId__c qid, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c IN :qIds GROUP BY vlocity_cmt__QuoteId__c]) sites.put((Id) r.get('qid'), (Integer) r.get('n'));
+        List<Object> quotes = new List<Object>();
+        for (Quote x : qs) quotes.add(new Map<String, Object>{ 'id' => x.Id, 'name' => x.Name, 'status' => x.Status, 'opportunity' => x.Opportunity.Name, 'thisQuote' => x.Id == q.Id,
+            'lines' => lines.containsKey(x.Id) ? lines.get(x.Id) : 0, 'locations' => sites.containsKey(x.Id) ? sites.get(x.Id) : 0,
+            'monthly' => x.vlocity_cmt__EffectiveRecurringTotal__c, 'oneTime' => x.vlocity_cmt__EffectiveOneTimeTotal__c, 'modified' => x.LastModifiedDate });
+
+        // installed products, by product, and the locations of this quote that already have them
+        Map<Id, String> svcPlace = new Map<Id, String>();
+        List<Asset> assets = [SELECT Id, Name, Product2.Name, Status, InstallDate, vlocity_cmt__ServiceAccountId__c, vlocity_cmt__ServiceAccountId__r.Name,
+                                     vlocity_cmt__ServiceAccountId__r.ShippingStreet, vlocity_cmt__ServiceAccountId__r.ShippingPostalCode, vlocity_cmt__RecurringTotal__c
+                              FROM Asset WHERE AccountId = :acc AND Status NOT IN ('Obsolete') LIMIT 20000];
+        Map<String, vlocity_cmt__QuoteMember__c> byPlace = new Map<String, vlocity_cmt__QuoteMember__c>();
+        Map<Id, vlocity_cmt__QuoteMember__c> bySvc = new Map<Id, vlocity_cmt__QuoteMember__c>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__ServiceAccountId__c, vlocity_cmt__QuoteGroupId__r.Name
+                                              FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 20000]) {
+            byPlace.put(placeKey(m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__PostalCode__c), m);
+            if (m.vlocity_cmt__ServiceAccountId__c != null) bySvc.put(m.vlocity_cmt__ServiceAccountId__c, m);
+        }
+        Map<String, Map<String, Object>> byProduct = new Map<String, Map<String, Object>>();
+        // "BT Net or Full Fibre", "BT Net, Full Fibre": any of the products named
+        List<String> want = new List<String>();
+        if (String.isNotBlank(product)) for (String w : product.toLowerCase().split('\\s*(,|/|&|\\bor\\b|\\band\\b)\\s*')) if (String.isNotBlank(w)) want.add(w.trim());
+        for (Asset x : assets) {
+            String pn = x.Product2 != null && x.Product2.Name != null ? x.Product2.Name : x.Name;
+            Map<String, Object> e = byProduct.get(pn);
+            if (e == null) byProduct.put(pn, e = new Map<String, Object>{ 'product' => pn, 'sites' => 0, 'monthly' => 0.0, 'onThisQuote' => 0, 'memberIds' => new List<String>(), 'examples' => new List<String>(), 'since' => x.InstallDate });
+            e.put('sites', (Integer) e.get('sites') + 1);
+            e.put('monthly', ((Decimal) e.get('monthly')) + (x.vlocity_cmt__RecurringTotal__c == null ? 0 : x.vlocity_cmt__RecurringTotal__c));
+            vlocity_cmt__QuoteMember__c m = x.vlocity_cmt__ServiceAccountId__c == null ? null : bySvc.get(x.vlocity_cmt__ServiceAccountId__c);
+            if (m == null && x.vlocity_cmt__ServiceAccountId__r != null) m = byPlace.get(placeKey(x.vlocity_cmt__ServiceAccountId__r.ShippingStreet, x.vlocity_cmt__ServiceAccountId__r.ShippingPostalCode));
+            if (m != null) {
+                e.put('onThisQuote', (Integer) e.get('onThisQuote') + 1);
+                ((List<String>) e.get('memberIds')).add(m.Id);
+                List<String> ex = (List<String>) e.get('examples'); if (ex.size() < 6) ex.add(m.Name);
+            }
+        }
+        List<Object> installed = new List<Object>();
+        Boolean noMatch = false;
+        if (!want.isEmpty()) {
+            // the products named; then pairs of words ("bt net full fibre" finds BT Net and Full Fibre); never a wrong "none"
+            List<String> pairs = new List<String>();
+            List<String> ws = product.toLowerCase().replaceAll('[^a-z0-9 ]', ' ').normalizeSpace().split(' ');
+            for (Integer k = 0; k < ws.size() - 1; k++) pairs.add(ws[k] + ' ' + ws[k + 1]);
+            for (List<String> terms : new List<List<String>>{ want, pairs }) {
+                for (String pn : byProduct.keySet()) { Boolean hit = false; for (String w : terms) if (w.length() > 2 && pn.toLowerCase().contains(w)) hit = true; if (hit) installed.add(byProduct.get(pn)); }
+                if (!installed.isEmpty()) break;
+            }
+            noMatch = installed.isEmpty();
+        }
+        if (want.isEmpty() || noMatch) for (String pn : byProduct.keySet()) installed.add(byProduct.get(pn));
+
+        // orders of the customer (primary orders with their suborders)
+        List<Order> masters = [SELECT Id, OrderNumber, Name, Status, vlocity_cmt__OrderStatus__c, EffectiveDate, CreatedDate, vlocity_cmt__QuoteId__r.Name,
+                                      vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__RecurringTotal__c
+                               FROM Order WHERE AccountId = :acc AND RecordType.DeveloperName = 'MasterOrder' ORDER BY CreatedDate DESC LIMIT 20];
+        Map<Id, Map<String, Object>> om = new Map<Id, Map<String, Object>>();
+        List<Object> orders = new List<Object>();
+        for (Order o : masters) {
+            Map<String, Object> e = new Map<String, Object>{ 'id' => o.Id, 'number' => o.OrderNumber, 'name' => o.Name, 'quote' => o.vlocity_cmt__QuoteId__r == null ? null : o.vlocity_cmt__QuoteId__r.Name,
+                'status' => String.isBlank(o.vlocity_cmt__OrderStatus__c) ? o.Status : o.vlocity_cmt__OrderStatus__c, 'date' => o.EffectiveDate, 'suborders' => 0, 'monthly' => 0.0, 'byStatus' => new Map<String, Integer>() };
+            om.put(o.Id, e); orders.add(e);
+        }
+        for (Order s : [SELECT vlocity_cmt__ParentOrderId__c, Status, vlocity_cmt__OrderStatus__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__RecurringTotal__c
+                        FROM Order WHERE vlocity_cmt__ParentOrderId__c IN :om.keySet() LIMIT 20000]) {
+            Map<String, Object> e = om.get(s.vlocity_cmt__ParentOrderId__c);
+            e.put('suborders', (Integer) e.get('suborders') + 1);
+            e.put('monthly', ((Decimal) e.get('monthly')) + amt(s.vlocity_cmt__EffectiveRecurringTotal__c, s.vlocity_cmt__RecurringTotal__c));
+            String st = String.isBlank(s.vlocity_cmt__OrderStatus__c) ? s.Status : s.vlocity_cmt__OrderStatus__c;
+            Map<String, Integer> bs = (Map<String, Integer>) e.get('byStatus'); bs.put(st, (bs.containsKey(st) ? bs.get(st) : 0) + 1);
+        }
+        return new Map<String, Object>{ 'account' => new Map<String, Object>{ 'id' => a.Id, 'name' => a.Name }, 'quotes' => quotes, 'installed' => installed,
+            'installedSites' => assets.size(), 'orders' => orders, 'noMatch' => noMatch };
+    }
+
+
+    // ------------------------------------------------------------------ one suborder (Preview Suborder)
+    /** Attribute labels and display order from the product's attribute definitions, by attribute code. */
+    @TestVisible static Map<String, List<Object>> attrDefs(String productJson) {
+        Map<String, List<Object>> out = new Map<String, List<Object>>();
+        if (String.isBlank(productJson)) return out;
+        try {
+            for (Object cat : ((Map<String, Object>) JSON.deserializeUntyped(productJson)).values())
+                for (Object a : (List<Object>) cat) {
+                    Map<String, Object> attr = (Map<String, Object>) a;
+                    String code = (String) attr.get('attributeuniquecode__c');
+                    if (code == null) continue;
+                    Object seq = attr.get('attributedisplaysequence__c') != null ? attr.get('attributedisplaysequence__c') : attr.get('displaysequence__c');
+                    out.put(code, new List<Object>{ attr.get('attributedisplayname__c') == null ? code : attr.get('attributedisplayname__c'), seq == null ? 999 : Decimal.valueOf(String.valueOf(seq)) });
+                }
+        } catch (Exception e) { /* fall back to codes */ }
+        return out;
+    }
+
+    @TestVisible static List<Object> attributesOf(String selected, String productJson) {
+        List<Object> out = new List<Object>();
+        if (String.isBlank(selected)) return out;
+        Map<String, Object> vals;
+        try { vals = (Map<String, Object>) JSON.deserializeUntyped(selected); } catch (Exception e) { return out; }
+        Map<String, List<Object>> defs = attrDefs(productJson);
+        List<String> keys = new List<String>();
+        for (String k : vals.keySet()) {
+            if (vals.get(k) == null || String.valueOf(vals.get(k)) == '') continue;
+            Decimal seq = defs.containsKey(k) ? (Decimal) defs.get(k)[1] : 999;
+            keys.add(String.valueOf(seq.intValue() + 10000).leftPad(8, '0') + '|' + k);
+        }
+        keys.sort();
+        for (String sk : keys) {
+            String k = sk.substringAfter('|');
+            out.add(new Map<String, Object>{ 'code' => k, 'label' => defs.containsKey(k) ? String.valueOf(defs.get(k)[0]) : k.removeStart('BT_ATTR_').replace('_', ' '), 'value' => String.valueOf(vals.get(k)) });
+        }
+        return out;
+    }
+
+    public static Map<String, Object> suborder(String orderId) {
+        if (String.isBlank(orderId)) throw new SetupException('No order.');
+        Order o = [SELECT Id, OrderNumber, Status, vlocity_cmt__OrderStatus__c, vlocity_cmt__FulfilmentStatus__c, EffectiveDate, Account.Name, vlocity_cmt__QuoteId__c,
+                          vlocity_cmt__ParentOrderId__r.OrderNumber, vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__c, vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__r.Name,
+                          vlocity_cmt__DefaultServiceAccountId__c, vlocity_cmt__DefaultServiceAccountId__r.Name, vlocity_cmt__DefaultServiceAccountId__r.ShippingStreet,
+                          vlocity_cmt__DefaultServiceAccountId__r.ShippingCity, vlocity_cmt__DefaultServiceAccountId__r.ShippingPostalCode,
+                          vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringTotal__c, vlocity_cmt__OneTimeTotal__c
+                   FROM Order WHERE Id = :orderId];
+        // the location on the quote this suborder is for (by its service account)
+        String quoteId = o.vlocity_cmt__ParentOrderId__r == null ? o.vlocity_cmt__QuoteId__c : o.vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__c;
+        vlocity_cmt__QuoteMember__c m = null;
+        if (quoteId != null && o.vlocity_cmt__DefaultServiceAccountId__c != null)
+            for (vlocity_cmt__QuoteMember__c x : [SELECT Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
+                                                  WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ServiceAccountId__c = :o.vlocity_cmt__DefaultServiceAccountId__c LIMIT 1]) m = x;
+        Map<Id, Map<String, Object>> byId = new Map<Id, Map<String, Object>>();
+        List<Map<String, Object>> roots = new List<Map<String, Object>>();
+        List<OrderItem> its = [SELECT Id, Product2.Name, Product2.ProductCode, Product2.vlocity_cmt__JSONAttribute__c, Quantity, vlocity_cmt__ParentItemId__c, vlocity_cmt__LineNumber__c,
+                                      vlocity_cmt__AttributeSelectedValues__c, vlocity_cmt__Action__c, vlocity_cmt__ProvisioningStatus__c,
+                                      vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringTotal__c, vlocity_cmt__OneTimeTotal__c
+                               FROM OrderItem WHERE OrderId = :orderId ORDER BY vlocity_cmt__LineNumber__c LIMIT 2000];
+        Map<String, Map<String, Object>> byLine = new Map<String, Map<String, Object>>();
+        for (OrderItem i : its) {
+            Map<String, Object> e = new Map<String, Object>{ 'id' => i.Id, 'name' => i.Product2 == null ? '' : i.Product2.Name, 'code' => i.Product2 == null ? null : i.Product2.ProductCode,
+                'quantity' => i.Quantity, 'action' => i.vlocity_cmt__Action__c, 'provisioning' => i.vlocity_cmt__ProvisioningStatus__c, 'line' => i.vlocity_cmt__LineNumber__c,
+                'monthly' => amt(i.vlocity_cmt__EffectiveRecurringTotal__c, i.vlocity_cmt__RecurringTotal__c), 'oneTime' => amt(i.vlocity_cmt__EffectiveOneTimeTotal__c, i.vlocity_cmt__OneTimeTotal__c),
+                'attributes' => attributesOf(i.vlocity_cmt__AttributeSelectedValues__c, i.Product2 == null ? null : i.Product2.vlocity_cmt__JSONAttribute__c), 'items' => new List<Object>() };
+            byId.put(i.Id, e);
+            if (i.vlocity_cmt__LineNumber__c != null) byLine.put(i.vlocity_cmt__LineNumber__c, e);
+        }
+        for (OrderItem i : its) {
+            Map<String, Object> e = byId.get(i.Id);
+            Map<String, Object> parent = i.vlocity_cmt__ParentItemId__c == null ? null : (byId.containsKey(i.vlocity_cmt__ParentItemId__c) ? byId.get(i.vlocity_cmt__ParentItemId__c) : null);
+            // ESM keeps the parent as a line reference on some orgs: 0001.0002 belongs to 0001
+            if (parent == null && i.vlocity_cmt__ParentItemId__c == null && i.vlocity_cmt__LineNumber__c != null && i.vlocity_cmt__LineNumber__c.contains('.'))
+                parent = byLine.get(i.vlocity_cmt__LineNumber__c.substringBeforeLast('.'));
+            if (parent != null) ((List<Object>) parent.get('items')).add(e); else roots.add(e);
+        }
+        Decimal mo = amt(o.vlocity_cmt__EffectiveRecurringTotal__c, o.vlocity_cmt__RecurringTotal__c), one = amt(o.vlocity_cmt__EffectiveOneTimeTotal__c, o.vlocity_cmt__OneTimeTotal__c);
+        if (mo == 0 && one == 0) for (Map<String, Object> r : roots) { mo += (Decimal) r.get('monthly'); one += (Decimal) r.get('oneTime'); }
+        Account sa = o.vlocity_cmt__DefaultServiceAccountId__r;
+        return new Map<String, Object>{
+            'id' => o.Id, 'number' => o.OrderNumber, 'account' => o.Account == null ? null : o.Account.Name,
+            'location' => m != null ? m.Name : (sa == null ? null : sa.Name),
+            'address' => m != null ? String.join(new List<String>{ m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__City__c, m.vlocity_cmt__PostalCode__c }, ', ').replace('null, ', '')
+                        : (sa == null ? null : (sa.ShippingStreet + ', ' + sa.ShippingCity + ', ' + sa.ShippingPostalCode).replace('null, ', '').replace(', null', '')),
+            'status' => String.isBlank(o.vlocity_cmt__OrderStatus__c) ? o.Status : o.vlocity_cmt__OrderStatus__c, 'fulfilment' => o.vlocity_cmt__FulfilmentStatus__c,
+            'startDate' => o.EffectiveDate, 'monthly' => mo.setScale(2), 'oneTime' => one.setScale(2), 'amount' => (mo + one).setScale(2),
+            'primaryOrder' => o.vlocity_cmt__ParentOrderId__r == null ? null : o.vlocity_cmt__ParentOrderId__r.OrderNumber,
+            'quote' => o.vlocity_cmt__ParentOrderId__r == null || o.vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__r == null ? null : o.vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__r.Name,
+            'products' => roots, 'productCount' => roots.size(), 'itemCount' => its.size() };
+    }
+
     // ------------------------------------------------------------------ final orders
     /**
      * ESM creates one suborder for the independent items, one per location with its own lines, and for each quote group with lines
@@ -303,49 +492,80 @@ global with sharing class EsmQuoteSetup {
     }
 
     public static Map<String, Object> orders(String quoteId, String pageText, String search, String groupId, String status) {
+        return orders(quoteId, new Map<String, String>{ 'page' => pageText, 'search' => search, 'statuses' => status });
+    }
+
+    static Set<String> csv(String v) { Set<String> s = new Set<String>(); if (String.isNotBlank(v)) for (String x : v.split(',')) if (String.isNotBlank(x)) s.add(x.trim()); return s; }
+    static void bump(Map<String, Integer> m, String k) { if (k == null) return; m.put(k, (m.containsKey(k) ? m.get(k) : 0) + 1); }
+
+    /** The primary order and its suborders, with counts for the filters (status, kind, city, product) taken over all suborders. */
+    public static Map<String, Object> orders(String quoteId, Map<String, String> p) {
         if (String.isBlank(quoteId)) throw new SetupException('No quote.');
-        List<Order> master = [SELECT Id, OrderNumber, Status, vlocity_cmt__OrderStatus__c, CreatedDate, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
-                              FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' ORDER BY CreatedDate DESC LIMIT 1];
+        List<Order> master = [SELECT Id, OrderNumber, Status, vlocity_cmt__OrderStatus__c, CreatedDate FROM Order
+                              WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' ORDER BY CreatedDate DESC LIMIT 1];
         if (master.isEmpty()) return new Map<String, Object>{ 'master' => null, 'suborders' => new List<Object>(), 'total' => 0, 'preview' => orderPreview(quoteId) };
-        // locations by their service account, and the quote's own service account for independent items
         Map<Id, vlocity_cmt__QuoteMember__c> byAccount = new Map<Id, vlocity_cmt__QuoteMember__c>();
-        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__ServiceAccountId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__ServiceAccountId__c
                                               FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ServiceAccountId__c != null LIMIT 20000])
             byAccount.put(m.vlocity_cmt__ServiceAccountId__c, m);
         List<Order> subs = [SELECT Id, OrderNumber, Status, vlocity_cmt__OrderStatus__c, vlocity_cmt__FulfilmentStatus__c, vlocity_cmt__DefaultServiceAccountId__c, vlocity_cmt__DefaultServiceAccountId__r.Name,
-                                   vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, CreatedDate
+                                   vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringTotal__c, vlocity_cmt__OneTimeTotal__c, CreatedDate
                             FROM Order WHERE vlocity_cmt__ParentOrderId__c = :master[0].Id ORDER BY OrderNumber LIMIT 20000];
         Map<Id, Integer> items = new Map<Id, Integer>();
-        for (AggregateResult ar : [SELECT OrderId o, COUNT(Id) n FROM OrderItem WHERE Order.vlocity_cmt__ParentOrderId__c = :master[0].Id AND vlocity_cmt__ParentItemId__c = null GROUP BY OrderId]) items.put((Id) ar.get('o'), (Integer) ar.get('n'));
+        Map<Id, Set<String>> prods = new Map<Id, Set<String>>();
+        for (OrderItem oi : [SELECT OrderId, Product2.Name FROM OrderItem WHERE Order.vlocity_cmt__ParentOrderId__c = :master[0].Id AND vlocity_cmt__ParentItemId__c = null LIMIT 50000]) {
+            items.put(oi.OrderId, (items.containsKey(oi.OrderId) ? items.get(oi.OrderId) : 0) + 1);
+            if (!prods.containsKey(oi.OrderId)) prods.put(oi.OrderId, new Set<String>());
+            if (oi.Product2 != null) prods.get(oi.OrderId).add(oi.Product2.Name);
+        }
+        Set<String> fStatus = csv(p.get('statuses')), fKind = csv(p.get('kinds')), fCity = csv(p.get('cities')), fProd = csv(p.get('products'));
+        String s = String.isBlank(p.get('search')) ? null : p.get('search').trim().toLowerCase();
+        Map<String, Integer> byStatus = new Map<String, Integer>(), byCity = new Map<String, Integer>(), byProduct = new Map<String, Integer>();
+        Map<String, Integer> byKind = new Map<String, Integer>{ 'location' => 0, 'openSlot' => 0, 'independent' => 0 };
+        Decimal rec = 0, ot = 0, fRec = 0, fOt = 0;
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
-        Map<String, Integer> byStatus = new Map<String, Integer>(); Map<String, Integer> byKind = new Map<String, Integer>{ 'location' => 0, 'openSlot' => 0, 'independent' => 0 };
-        Decimal rec = 0, ot = 0;
-        String s = String.isBlank(search) ? null : search.trim().toLowerCase();
         for (Order o : subs) {
             vlocity_cmt__QuoteMember__c m = byAccount.get(o.vlocity_cmt__DefaultServiceAccountId__c);
             String kind = m != null ? 'location' : (items.containsKey(o.Id) && o.vlocity_cmt__DefaultServiceAccountId__r != null && o.vlocity_cmt__DefaultServiceAccountId__r.Name != null && !o.vlocity_cmt__DefaultServiceAccountId__r.Name.startsWith('Open') ? 'independent' : 'openSlot');
             String st = String.isBlank(o.vlocity_cmt__OrderStatus__c) ? o.Status : o.vlocity_cmt__OrderStatus__c;
-            byStatus.put(st, (byStatus.containsKey(st) ? byStatus.get(st) : 0) + 1);
-            byKind.put(kind, byKind.get(kind) + 1);
-            rec += o.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : o.vlocity_cmt__EffectiveRecurringTotal__c;
-            ot += o.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : o.vlocity_cmt__EffectiveOneTimeTotal__c;
+            String city = m == null ? null : m.vlocity_cmt__City__c;
+            List<String> pl = prods.containsKey(o.Id) ? new List<String>(prods.get(o.Id)) : new List<String>();
+            pl.sort();
+            Decimal mo = amt(o.vlocity_cmt__EffectiveRecurringTotal__c, o.vlocity_cmt__RecurringTotal__c), one = amt(o.vlocity_cmt__EffectiveOneTimeTotal__c, o.vlocity_cmt__OneTimeTotal__c);
+            bump(byStatus, st); bump(byKind, kind); bump(byCity, city); for (String x : pl) bump(byProduct, x);
+            rec += mo; ot += one;
             String label = m != null ? m.Name : (o.vlocity_cmt__DefaultServiceAccountId__r == null ? 'Suborder' : o.vlocity_cmt__DefaultServiceAccountId__r.Name);
-            String grp = m != null && m.vlocity_cmt__QuoteGroupId__c != null ? m.vlocity_cmt__QuoteGroupId__r.Name : null;
-            if (String.isNotBlank(groupId) && (m == null || String.valueOf(m.vlocity_cmt__QuoteGroupId__c) != groupId)) continue;
-            if (String.isNotBlank(status) && st != status) continue;
-            if (s != null && !(label + ' ' + o.OrderNumber + ' ' + (grp == null ? '' : grp) + ' ' + (m == null ? '' : m.vlocity_cmt__City__c + ' ' + m.vlocity_cmt__PostalCode__c)).toLowerCase().contains(s)) continue;
-            rows.add(new Map<String, Object>{ 'id' => o.Id, 'number' => o.OrderNumber, 'label' => label, 'kind' => kind, 'group' => grp, 'groupId' => m == null ? null : m.vlocity_cmt__QuoteGroupId__c,
-                'city' => m == null ? null : m.vlocity_cmt__City__c, 'postcode' => m == null ? null : m.vlocity_cmt__PostalCode__c, 'status' => st, 'fulfilment' => o.vlocity_cmt__FulfilmentStatus__c,
-                'lines' => items.containsKey(o.Id) ? items.get(o.Id) : 0, 'monthly' => o.vlocity_cmt__EffectiveRecurringTotal__c, 'oneTime' => o.vlocity_cmt__EffectiveOneTimeTotal__c });
+            if (!fStatus.isEmpty() && !fStatus.contains(st)) continue;
+            if (!fKind.isEmpty() && !fKind.contains(kind)) continue;
+            if (!fCity.isEmpty() && (city == null || !fCity.contains(city))) continue;
+            if (!fProd.isEmpty()) { Boolean hasProd = false; for (String x : pl) if (fProd.contains(x)) hasProd = true; if (!hasProd) continue; }
+            if (s != null && !(label + ' ' + o.OrderNumber + ' ' + String.join(pl, ' ') + ' ' + (m == null ? '' : m.vlocity_cmt__City__c + ' ' + m.vlocity_cmt__PostalCode__c)).toLowerCase().contains(s)) continue;
+            fRec += mo; fOt += one;
+            rows.add(new Map<String, Object>{ 'id' => o.Id, 'number' => o.OrderNumber, 'label' => label, 'kind' => kind, 'city' => city, 'postcode' => m == null ? null : m.vlocity_cmt__PostalCode__c,
+                'status' => st, 'fulfilment' => o.vlocity_cmt__FulfilmentStatus__c, 'lines' => items.containsKey(o.Id) ? items.get(o.Id) : 0, 'products' => pl, 'monthly' => mo, 'oneTime' => one });
         }
-        Integer pageNo = String.isBlank(pageText) ? 1 : Integer.valueOf(pageText), size = 50;
+        String sortBy = String.isBlank(p.get('sort')) ? 'number' : p.get('sort');
+        if (sortBy != 'number') {
+            List<Map<String, Object>> sorted = new List<Map<String, Object>>();
+            List<String> keys = new List<String>(); Map<String, List<Map<String, Object>>> byKey = new Map<String, List<Map<String, Object>>>();
+            for (Map<String, Object> r : rows) {
+                Object v = sortBy == 'monthly' ? (Object) (1000000000 - ((Decimal) r.get('monthly')).setScale(2)).toPlainString().leftPad(16, '0') : r.get(sortBy == 'city' ? 'city' : sortBy == 'status' ? 'status' : 'label');
+                String k = (v == null ? '~' : String.valueOf(v).toLowerCase()) + '|' + r.get('number');
+                keys.add(k); byKey.put(k, new List<Map<String, Object>>{ r });
+            }
+            keys.sort();
+            for (String k : keys) sorted.addAll(byKey.get(k));
+            rows = sorted;
+        }
+        Integer size = p.get('pageSize') == 'all' ? 5000 : 50;
+        Integer pageNo = String.isBlank(p.get('page')) ? 1 : Integer.valueOf(p.get('page'));
         List<Object> pageRows = new List<Object>();
         for (Integer k = (pageNo - 1) * size; k < Math.min(rows.size(), pageNo * size); k++) pageRows.add(rows[k]);
         Map<String, Object> pv = orderPreview(quoteId);
         return new Map<String, Object>{
             'master' => new Map<String, Object>{ 'id' => master[0].Id, 'number' => master[0].OrderNumber, 'status' => String.isBlank(master[0].vlocity_cmt__OrderStatus__c) ? master[0].Status : master[0].vlocity_cmt__OrderStatus__c, 'created' => master[0].CreatedDate },
-            'suborders' => pageRows, 'total' => rows.size(), 'all' => subs.size(), 'expected' => pv.get('suborders'), 'byStatus' => byStatus, 'byKind' => byKind,
-            'monthly' => rec.setScale(2), 'oneTime' => ot.setScale(2), 'page' => pageNo, 'pageSize' => size };
+            'suborders' => pageRows, 'total' => rows.size(), 'all' => subs.size(), 'expected' => pv.get('suborders'), 'byStatus' => byStatus, 'byKind' => byKind, 'byCity' => byCity, 'byProduct' => byProduct,
+            'monthly' => rec.setScale(2), 'oneTime' => ot.setScale(2), 'filteredMonthly' => fRec.setScale(2), 'filteredOneTime' => fOt.setScale(2), 'page' => pageNo, 'pageSize' => size };
     }
 
     static String str(Map<String, Object> m, String k) { Object v = m == null ? null : m.get(k); return v == null ? '' : String.valueOf(v).trim(); }

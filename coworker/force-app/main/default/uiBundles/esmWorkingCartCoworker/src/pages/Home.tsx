@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil, Percent, Plus, Package } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil, Percent, Package } from 'lucide-react';
 import { api, type Context, type Product, type QuoteLineProduct, type QuoteSummary, type ScopeParams } from '@/api/esmCart';
 import FindProducts, { type Configuration, newConfiguration, hasContent } from './FindProducts';
 import WorkingCart from './WorkingCart';
 import LocationsTab from './LocationsTab';
 import OrdersTab, { FinalOrdersPanel } from './OrdersTab';
-import type { OrderCheck } from '@/api/quoteSetup';
+import { setup, type OrderCheck, type CustomerView } from '@/api/quoteSetup';
 import SummaryTab from './SummaryTab';
 import { registerDiscounts } from './Waterfall';
 import DiscountsPanel from './DiscountsPanel';
 import NewDealPanel, { type NewDealPrefill } from './NewDealPanel';
+import StartPage from './StartPage';
 import { IconTile } from './ui';
 import { useCallback } from 'react';
 import CoworkerPanel, { CoworkerButton } from '@/coworker/CoworkerPanel';
@@ -62,12 +63,34 @@ export default function Home() {
 
   /* ---------- the coworker: beside the quote, sees what is open, prepares work the user applies ---------- */
   const [cwOpen, setCwOpen] = useState(false);
+  /* on the start page the coworker is open: bring what the customer sent and it prepares the quote */
+  useEffect(() => { if (!quoteId) setCwOpen(true); }, [quoteId]);
   const [finalOpen, setFinalOpen] = useState(false);
+  const [customer, setCustomer] = useState<CustomerView | null>(null);
   const [ordersKey, setOrdersKey] = useState(0);
+  useEffect(() => { if (!quoteId) return; setCustomer(null); setup.account(quoteId).then(setCustomer).catch(() => null); }, [quoteId, ordersKey]);
   /* New deal: create an Enterprise Quote (existing or new opportunity), then open it on the Location tab */
-  const [dealOpen, setDealOpen] = useState(false);
-  const [dealPrefill, setDealPrefill] = useState<NewDealPrefill | null>(null);
+  /* Create Enterprise Quote opens from the start page; a link can carry the customer and opportunity (c__account, c__opportunity) */
+  const linkPrefill: NewDealPrefill | null = qp('account') || qp('opportunity') ? { accountName: qp('account') ?? undefined, opportunityName: qp('opportunity') ?? undefined } : null;
+  const [dealOpen, setDealOpen] = useState(!qp('quoteId') && (!!linkPrefill || !!qp('newQuote')));
+  const [dealPrefill, setDealPrefill] = useState<NewDealPrefill | null>(linkPrefill);
+  const [quotesLoaded, setQuotesLoaded] = useState(false);
+  /* a file attached to the coworker on the start page: its sites go to the new quote as soon as it exists */
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   useEffect(() => { const h = (e: Event) => { setDealPrefill((e as CustomEvent).detail ?? null); setDealOpen(true); }; window.addEventListener('esm:newdeal', h); return () => window.removeEventListener('esm:newdeal', h); }, []);
+  /* a coworker card opens the screen where the user does it */
+  const [addSitesKey, setAddSitesKey] = useState(0);
+  const screenRef = useRef<(d: any) => void>(() => {});
+  screenRef.current = (d: any) => {
+    const s = d?.screen;
+    if (s === 'finalOrders') setFinalOpen(true);
+    else if (s === 'newDeal') go(() => { setEdit(null); setQuoteId(null); setDealPrefill(d.prefill ?? null); setDealOpen(true); });
+    else if (s === 'discounts') openDiscounts();
+    else if (s === 'orders') go(() => { setEdit(null); setTab('orders'); });
+    else if (s === 'addSites') go(() => { setEdit(null); setTab('locations'); setAddSitesKey(Date.now()); });
+    else if (s === 'locations') go(() => { setEdit(null); setTab('locations'); setLocPreset({ key: Date.now(), f: { ids: d.memberIds ?? [], idGroups: d.groupIds ?? [], idsLabel: d.label ?? 'From the coworker' } }); });
+  };
+  useEffect(() => { const h = (e: Event) => screenRef.current((e as CustomEvent).detail); window.addEventListener('esm:screen', h); return () => window.removeEventListener('esm:screen', h); }, []);
   const [selection, setSelection] = useState<{ groupIds: string[]; memberIds: string[] }>({ groupIds: [], memberIds: [] });
   const [summarySel, setSummarySel] = useState<CwSelection | null>(null);
   /* what the coworker sees as selected, whichever screen it is on */
@@ -84,12 +107,18 @@ export default function Home() {
   };
   const live = useRef({ quoteId, tab, sel: screenSel(tab), configs }); live.current = { quoteId, tab, sel: screenSel(tab), configs };
   const getContext = useCallback(() => {
-    const l = live.current; if (!l.quoteId) return null;
+    const l = live.current;
+    if (!l.quoteId) return { quoteId: '', tab: 'start', selection: { groupIds: [], memberIds: [] }, start: true };
     const reviewing = l.tab === 'add' ? l.configs.find((c) => c.preparedCartId) : undefined;
     return { quoteId: l.quoteId, tab: l.tab === 'add' ? 'working cart' : l.tab, cartId: reviewing?.preparedCartId ?? null, selection: l.sel };
   }, []);
   const onQuoteChanged = useCallback(() => setRefresh((n) => n + 1), []);
   const cw = useCoworker(quoteId, getContext, onQuoteChanged);
+  useEffect(() => {
+    if (!pendingFile || !quoteCtx || quoteCtx.quote.id !== quoteId) return;
+    const f = pendingFile; setPendingFile(null); setCwOpen(true);
+    void cw.attach(f);
+  }, [quoteCtx, quoteId, pendingFile]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) && !t.isContentEditable) { e.preventDefault(); setCwOpen(true); } };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
@@ -130,8 +159,7 @@ export default function Home() {
 
   useEffect(() => {
     api.quotes().then((data) => {
-      setQuotes(data.quotes);
-      if (!quoteId && data.quotes.length) setQuoteId((data.quotes.find((q) => q.members > 0) ?? data.quotes[0]).id);
+      setQuotes(data.quotes); setQuotesLoaded(true);
     }).catch((e) => setError(String(e.message ?? e)));
   }, []);
   useEffect(() => {
@@ -198,6 +226,26 @@ export default function Home() {
     { key: 'configure', label: 'Configure & price', icon: SlidersHorizontal },
   ] as const;
 
+  const dealPanel = (
+<NewDealPanel open={dealOpen} prefill={dealPrefill} onClose={() => setDealOpen(false)} onCreated={(id, info) => {
+        setDealOpen(false);
+        api.quotes().then((data) => setQuotes(data.quotes)).catch(() => null);
+        setEdit(null); setQuoteId(id); setTab('locations');
+        cw.note(`Created ${info.quoteName}`, `Created the Enterprise Quote for ${info.accountName}${info.newOpportunity ? ' with a new opportunity' : ''}. Next: drop the customer's site list on the Location tab, or add sites one by one.`, null);
+      }} />
+  );
+  if (!quoteId) return (
+    <div className="flex min-h-screen bg-gray-50 text-sm text-gray-900">
+      <div className="min-w-0 flex-1">
+        <StartPage quotes={quotes} loading={!quotesLoaded} onOpen={(id) => { setEdit(null); setTab('summary'); setPendingFile(null); setQuoteId(id); }} onCreate={() => { setDealPrefill(null); setDealOpen(true); }}
+          coworker={!cwOpen ? () => setCwOpen(true) : undefined} pendingFile={pendingFile?.name} />
+        {dealPanel}
+      </div>
+      <CoworkerPanel open={cwOpen} onClose={() => setCwOpen(false)} turns={cw.turns} statusText={cw.statusText} working={cw.working} context={pendingFile ? `Start page · ${pendingFile.name}` : 'Start page'}
+        startPage insights={[]} onAsk={cw.ask} onAct={cw.act} onReview={() => null} onClear={cw.clear} onAttach={(f) => { setPendingFile(f); void cw.attachForStart(f); }} onAnswer={cw.answer} />
+    </div>
+  );
+
   return (
     <div className="flex min-h-screen bg-gray-50 text-sm text-gray-900">
     <div className="min-w-0 flex-1">
@@ -206,12 +254,18 @@ export default function Home() {
         <div className="flex flex-wrap items-start gap-3 px-4 pt-4">
           <IconTile icon={FileText} color="bg-[#88c651]" size="lg" solid />
           <div className="grid gap-0.5">
-            <span className="text-xs text-brand">{head ? `${head.quote.accountName} > ${head.quote.name}` : ''}</span>
+            <span className="text-xs text-brand"><button onClick={() => go(() => { setEdit(null); setQuoteId(null); })} className="hover:underline" title="Start page: create an Enterprise Quote or open another">Quotes</button>{head ? ` > ${head.quote.accountName} > ${head.quote.name}` : ''}</span>
             <h1 className="text-lg font-bold">{head ? head.quote.name : 'Loading quote…'}</h1>
             <span className="text-xs text-gray-500">Enterprise Quote</span>
+            {customer && (() => {
+              const others = customer.quotes.filter((x) => !x.thisQuote).length, sites = customer.installed.reduce((n, i) => n + i.sites, 0), orders = customer.orders.length;
+              return (others + sites + orders > 0) && (
+                <span className="text-[11px] text-gray-600" title={[...customer.installed.map((i) => `${i.product}: ${i.sites} sites`), ...customer.orders.map((o) => `${o.number} ${o.name ?? ''}: ${o.status}, ${o.suborders} suborders`)].join('\n')}>
+                  {customer.account.name}: {others} other quote{others === 1 ? '' : 's'} · {sites} site{sites === 1 ? '' : 's'} with products installed · {orders} order{orders === 1 ? '' : 's'}
+                </span>);
+            })()}
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button onClick={() => go(() => { setDealPrefill(null); setDealOpen(true); })} title="Start a new Enterprise Quote for a customer, on an open or new opportunity" className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-brand-dark"><Plus className="size-3.5" />New deal</button>
             {quotes.length > 1 && (
               <select title="Switch quote (prototype only)" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs" value={quoteId ?? ''} onChange={(e) => { const v = e.target.value; go(() => { setQuoteId(v); setEdit(null); }); }}>
                 {quotes.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
@@ -272,9 +326,9 @@ export default function Home() {
             <SummaryTab key={refresh} ctx={quoteCtx} onEdit={openEdit} onCount={setSummaryCount} onSelection={setSummarySel} newestFirst={newestFirst} />
           </>
         ) : tab === 'locations' ? (
-          <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} onChanged={() => setRefresh((r) => r + 1)} onSelection={setSelection} preset={locPreset} onPdf={(f) => { setCwOpen(true); cw.attach(f); }} />
+          <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} onChanged={() => setRefresh((r) => r + 1)} onSelection={setSelection} preset={locPreset} openAddKey={addSitesKey} onPdf={(f) => { setCwOpen(true); cw.attach(f); }} />
         ) : tab === 'orders' ? (
-          <OrdersTab quoteId={quoteCtx.quote.id} groups={quoteCtx.scope.byGroup} refreshKey={ordersKey} onOpenFinal={() => setFinalOpen(true)} onFix={fixOrder} />
+          <OrdersTab quoteId={quoteCtx.quote.id} refreshKey={ordersKey} onOpenFinal={() => setFinalOpen(true)} onFix={fixOrder} />
         ) : tab === 'subscribers' ? (
           <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-end gap-3">
@@ -327,12 +381,7 @@ export default function Home() {
           </>
         )}
       </main>
-      <NewDealPanel open={dealOpen} prefill={dealPrefill} onClose={() => setDealOpen(false)} onCreated={(id, info) => {
-        setDealOpen(false);
-        api.quotes().then((data) => setQuotes(data.quotes)).catch(() => null);
-        setEdit(null); setQuoteId(id); setTab('locations');
-        cw.note(`New deal: ${info.quoteName}`, `Created the Enterprise Quote for ${info.accountName}${info.newOpportunity ? ' with a new opportunity' : ''}. Next: drop the customer's site list on the Location tab, or add sites one by one.`, null);
-      }} />
+      {dealPanel}
       {quoteId && <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => { setDiscOpen(false); cw.refreshInsights(); }} onChanged={() => { setRefresh((n) => n + 1); cw.refreshInsights(); }} />}
     </div>
     {head && <FinalOrdersPanel open={finalOpen} onClose={() => setFinalOpen(false)} quoteId={head.quote.id} quoteName={head.quote.name} onFix={fixOrder}

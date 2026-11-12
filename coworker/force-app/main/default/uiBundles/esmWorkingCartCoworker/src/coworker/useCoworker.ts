@@ -5,7 +5,7 @@ import { readFile } from './readFile';
 /** note: an answer given by the screens themselves (no AI), with an optional follow-up question for the coworker */
 export type Turn = { id: string; text: string; view?: CoworkerView; error?: string; note?: string; followUp?: string | null };
 
-const key = (quoteId: string) => `esmCoworker:${quoteId}`;
+const key = (quoteId: string | null) => `esmCoworker:${quoteId ?? 'start'}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -23,21 +23,19 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   const restored = useRef(false);
   /* restore the conversation for this quote (same browser tab) */
   useEffect(() => {
-    if (!quoteId) return;
     try {
       const saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
       setTurns(saved?.turns ?? []); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
     } catch { setTurns([]); session.current = {}; }
-    coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([]));
+    if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([])); else setInsights([]);
   }, [quoteId]);
   useEffect(() => {
-    if (!quoteId) return;
     try { sessionStorage.setItem(key(quoteId), JSON.stringify({ turns: turns.slice(-20), session: session.current })); } catch { /* storage full: keep in memory */ }
   }, [turns, quoteId]);
 
   /* after a refresh the restored cards fetch their latest state (and keep following work ESM is still doing) */
   useEffect(() => {
-    if (!quoteId || !restored.current || !turns.length) return;
+    if (!restored.current || !turns.length) return;
     restored.current = false;
     turns.filter((t) => t.view?.requestId).slice(-10).forEach((t) => { void follow(t.id, t.view!.requestId); });
   }, [quoteId, turns]);
@@ -65,8 +63,9 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     if (changedQuote || notifyOnSettle) { onQuoteChanged(); refreshInsights(); }
   }, [onQuoteChanged, refreshInsights]);
 
-  const ask = useCallback(async (text: string) => {
-    const ctx = getContext();
+  const ask = useCallback(async (text: string, extra?: Partial<CoworkerContext>) => {
+    const base = getContext();
+    const ctx = base && extra ? { ...base, ...extra } : base;
     if (!ctx || !text.trim()) return;
     const id = `t${Date.now()}`;
     setTurns((ts) => [...ts, { id, text: text.trim() }]);
@@ -82,6 +81,18 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
       patchTurn(id, { error: String(e.message ?? e) });
     } finally { setBusy(false); }
   }, [getContext, follow]);
+
+  /** On the start page: the file is read here and summarised for the coworker (who it is for, what it asks); its sites go to the quote once it exists. */
+  const attachForStart = useCallback(async (file: File) => {
+    try {
+      const read = await readFile(file);
+      const text = read.kind === 'text' ? read.text.slice(0, 6000)
+        : `${read.rows.length} site rows. Columns: ${read.columns.join(', ')}. Sites: ` + read.rows.slice(0, 40).map((r) => [r.name, r.town, r.postcode, r.type, r.service].filter(Boolean).join(' / ')).join('; ');
+      await ask(`Attached ${file.name}. Create the Enterprise Quote for it.`, { fileName: file.name, documentText: text });
+    } catch (e: any) {
+      setTurns((ts) => [...ts, { id: `t${Date.now()}`, text: `Attached ${file.name}`, error: String(e.message ?? e) }]);
+    }
+  }, [ask]);
 
   /** An attached file: read here (Excel/CSV rows, or PDF text), then the coworker sorts the sites and prepares one plan card. */
   const attach = useCallback(async (file: File) => {
@@ -138,5 +149,5 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   const working = busy || turns.some((t) => t.view && (t.view.status === 'Working' || !!t.view.statusText || t.view.proposals.some((p) => BUSY.includes(p.state))));
   const statusText = [...turns].reverse().find((t) => t.view?.statusText)?.view?.statusText ?? (busy ? 'Working on it…' : null);
 
-  return { turns, ask, attach, answer, act, markApplied, recheck, clear, note, insights, refreshInsights, openProposals, working, statusText };
+  return { turns, ask, attach, attachForStart, answer, act, markApplied, recheck, clear, note, insights, refreshInsights, openProposals, working, statusText };
 }

@@ -8,6 +8,8 @@ public with sharing class EsmCoworkerTurnJob implements Queueable, Database.Allo
         String msg = message(r);
         try {
             EsmCoworkerGateway.Reply rep = EsmCoworkerGateway.send(r.Agent_Session_Id__c, msg);
+            // the start page always ends with the Create Enterprise Quote card for the customer named in the words or the document
+            if (r.Quote__c == null) { try { String made = EsmCw_StartDeal.ensureCard(r.Id); if (made != null) rep.text = made; } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); } }
             update new ESM_Coworker_Request__c(Id = r.Id, Reply__c = rep.text, Agent_Session_Id__c = rep.sessionId, Status__c = 'Done', Status_Text__c = null, Ms__c = rep.ms);
         } catch (Exception e) {
             update new ESM_Coworker_Request__c(Id = r.Id, Status__c = 'Failed', Status_Text__c = null,
@@ -18,6 +20,12 @@ public with sharing class EsmCoworkerTurnJob implements Queueable, Database.Allo
     /** "[request CWR-000012] Quote … · tab … · 40 locations selected · no working cart open\nUser: …" */
     @TestVisible static String message(ESM_Coworker_Request__c r) {
         Map<String, Object> ctx = EsmCoworkerStore.context(r);
+        if (r.Quote__c == null) {
+            String doc = ctx.get('documentText') == null ? '' : '\nWhat the user attached (' + ctx.get('fileName') + '), as read in the browser:\n' + ctx.get('documentText');
+            return '[request ' + r.Name + '] Start page: no quote is open yet; the user wants to create an Enterprise Quote'
+                + (ctx.get('fileName') == null ? '' : ' · attached file: ' + ctx.get('fileName') + ' (its sites are added to the new quote as soon as it is created)')
+                + doc + '\nUser: ' + r.Request_Text__c;
+        }
         Map<String, Object> sel = ctx.get('selection') == null ? new Map<String, Object>() : (Map<String, Object>) ctx.get('selection');
         Integer members = EsmCoworkerStore.strs(sel.get('memberIds')).size(), groups = EsmCoworkerStore.strs(sel.get('groupIds')).size();
         List<String> parts = new List<String>{ 'Quote ' + r.Quote__r.Name };

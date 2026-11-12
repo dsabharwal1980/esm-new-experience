@@ -60,7 +60,18 @@ export default function NewDealPanel({ open, onClose, onCreated, prefill }: {
 
   /* quote name follows the choices until the user types their own */
   const opp = opps?.find((o) => o.id === oppId);
-  const suggested = useMemo(() => account ? `${account.name} – ${oppId === 'new' ? (newOpp.name.replace(`${account.name} – `, '') || 'new deal') : (opp?.name.replace(`${account.name} - `, '').replace(`${account.name} – `, '') ?? '')}` : '', [account, oppId, newOpp.name, opp]);
+  const suggested = useMemo(() => {
+    if (!account) return '';
+    const n = (oppId === 'new' ? newOpp.name : opp?.name ?? '').trim();
+    /* "Northgate Retail – 2027 openings" rather than repeating the customer: drop the part of the customer name the opportunity starts with */
+    const words = account.name.split(/\s+/);
+    for (let k = words.length; k > 0; k--) {
+      const pre = words.slice(0, k).join(' ');
+      const m = n.match(new RegExp('^' + pre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[-–:]\\s*(.+)$', 'i'));
+      if (m) return `${pre} – ${m[1]}`;
+    }
+    return n ? `${account.name} – ${n}` : `${account.name} – new deal`;
+  }, [account, oppId, newOpp.name, opp]);
   useEffect(() => { if (!nameTouched) setQuoteName(suggested); }, [suggested, nameTouched]);
 
   const valid = !!account && quoteName.trim().length > 1 && (oppId !== 'new' || newOpp.name.trim().length > 1);
@@ -82,12 +93,12 @@ export default function NewDealPanel({ open, onClose, onCreated, prefill }: {
   );
   return (
     <div className="fixed inset-x-0 bottom-0 top-9 z-50 flex justify-end bg-black/20" onClick={onClose}>
-      <aside role="dialog" aria-label="New deal" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(); }}
+      <aside role="dialog" aria-label="Create Enterprise Quote" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(); }}
         className="flex h-full w-full max-w-lg flex-col bg-white shadow-xl">
         <header className="flex items-start gap-3 border-b border-gray-200 p-4">
           <span className="inline-flex size-9 items-center justify-center rounded-lg bg-brand text-white"><Sparkles className="size-4" /></span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold">New deal</h2>
+            <h2 className="text-base font-bold">Create Enterprise Quote</h2>
             <p className="text-xs text-gray-500">Customer, opportunity, quote name. That's it: the quote opens ready for its sites.</p>
           </div>
           <button onClick={onClose} title="Close" className="text-gray-500 hover:text-gray-800"><X className="size-5" /></button>

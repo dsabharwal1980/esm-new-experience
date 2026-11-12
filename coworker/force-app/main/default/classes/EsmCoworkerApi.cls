@@ -52,12 +52,15 @@ global with sharing class EsmCoworkerApi {
     @TestVisible static Map<String, Object> createRequest(Map<String, Object> b) {
         String quoteId = (String) b.get('quoteId');
         String text = b.get('text') == null ? '' : String.valueOf(b.get('text')).trim();
-        if (String.isBlank(quoteId) || String.isBlank(text)) throw new ApiException('quoteId and text are required');
-        Quote q = [SELECT Id, Name FROM Quote WHERE Id = :quoteId];
+        // the start page: no quote yet, the user is creating an Enterprise Quote (with what the customer sent, if attached)
+        Boolean start = b.get('start') == true && String.isBlank(quoteId);
+        if ((String.isBlank(quoteId) && !start) || String.isBlank(text)) throw new ApiException('quoteId and text are required');
+        Quote q = start ? null : [SELECT Id, Name FROM Quote WHERE Id = :quoteId];
         Map<String, Object> ctx = new Map<String, Object>{
-            'quoteId' => q.Id, 'quoteName' => q.Name, 'tab' => b.get('tab'), 'cartId' => b.get('cartId'),
+            'quoteId' => q == null ? null : q.Id, 'quoteName' => q == null ? null : q.Name, 'tab' => start ? 'start' : b.get('tab'), 'cartId' => b.get('cartId'),
             'selection' => b.get('selection') == null ? new Map<String, Object>() : b.get('selection'),
-            'fileName' => b.get('fileName'), 'fileId' => b.get('fileId')
+            'fileName' => b.get('fileName'), 'fileId' => b.get('fileId'), 'start' => start,
+            'documentText' => b.get('documentText') == null ? null : String.valueOf(b.get('documentText')).left(6000)
         };
         String session = (String) b.get('agentSessionId');
         // carry what the coworker found earlier in this conversation ("those sites")
@@ -69,7 +72,7 @@ global with sharing class EsmCoworkerApi {
                 if (String.isBlank(session)) session = prev.Agent_Session_Id__c;
             } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
         }
-        ESM_Coworker_Request__c r = new ESM_Coworker_Request__c(Quote__c = q.Id, Request_Text__c = text.left(32000), Context__c = JSON.serialize(ctx),
+        ESM_Coworker_Request__c r = new ESM_Coworker_Request__c(Quote__c = q == null ? null : q.Id, Request_Text__c = text.left(32000), Context__c = JSON.serialize(ctx),
             Status__c = 'Working', Status_Text__c = 'Reading your request…', Agent_Session_Id__c = session);
         insert r;
         if (runInBackground) System.enqueueJob(new EsmCoworkerTurnJob(r.Id));

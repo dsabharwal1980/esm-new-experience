@@ -14,11 +14,24 @@ export type OrderCheck = { key: string; ok: boolean; blocking: boolean; text: st
 export type OrderPreview = { suborders: number; forLocations: number; openSlots: number; independent: number; ready: boolean; masterOrderId?: string | null;
   openSlotGroups: { group: string; groupId: string; expected: number; locations: number; openSlots: number }[]; checks: OrderCheck[] };
 export type SubOrder = { id: string; number: string; label: string; kind: 'location' | 'openSlot' | 'independent'; group?: string | null; groupId?: string | null;
-  city?: string | null; postcode?: string | null; status: string; fulfilment?: string; lines: number; monthly?: number; oneTime?: number };
+  city?: string | null; postcode?: string | null; status: string; fulfilment?: string; lines: number; products?: string[]; monthly?: number; oneTime?: number };
+export type OrderFilters = { search?: string; statuses?: string[]; kinds?: string[]; cities?: string[]; products?: string[]; sort?: string };
 export type OrdersView = { master: null | { id: string; number: string; status: string; created: string }; suborders: SubOrder[]; total: number; all?: number; expected?: number;
-  byStatus?: Record<string, number>; byKind?: Record<string, number>; monthly?: number; oneTime?: number; page?: number; pageSize?: number; preview?: OrderPreview };
+  byStatus?: Record<string, number>; byKind?: Record<string, number>; byCity?: Record<string, number>; byProduct?: Record<string, number>; filteredMonthly?: number; filteredOneTime?: number; monthly?: number; oneTime?: number; page?: number; pageSize?: number; preview?: OrderPreview };
+
+export type Installed = { product: string; sites: number; monthly: number; onThisQuote: number; memberIds: string[]; examples: string[]; since?: string };
+export type CustomerView = { account: { id: string; name: string }; installedSites: number; installed: Installed[];
+  quotes: { id: string; name: string; status: string; opportunity?: string; thisQuote: boolean; lines: number; locations: number; monthly?: number; oneTime?: number; modified: string }[];
+  orders: { id: string; number: string; name?: string; quote?: string | null; status: string; date?: string; suborders: number; monthly: number; byStatus: Record<string, number> }[] };
+
+export type SubAttr = { code: string; label: string; value: string };
+export type SubProduct = { id: string; name: string; code?: string | null; quantity: number; action?: string; provisioning?: string; line?: string; monthly: number; oneTime: number; attributes: SubAttr[]; items: SubProduct[] };
+export type SuborderDetail = { id: string; number: string; account?: string | null; location?: string | null; address?: string | null; status: string; fulfilment?: string | null; startDate?: string | null;
+  amount: number; monthly: number; oneTime: number; primaryOrder?: string | null; quote?: string | null; products: SubProduct[]; productCount: number; itemCount: number };
 
 export const setup = {
+  suborder: (orderId: string) => get<SuborderDetail>(`${BASE}/suborder?orderId=${orderId}`),
+  account: (quoteId: string) => get<CustomerView>(`${BASE}/account?quoteId=${quoteId}`),
   accounts: (search: string) => get<{ accounts: AccountHit[] }>(`${BASE}/accounts?search=${enc(search)}`),
   opportunities: (accountId: string) => get<{ opportunities: OpportunityHit[]; stages: string[] }>(`${BASE}/opportunities?accountId=${accountId}`),
   priceLists: () => get<{ priceLists: PriceList[] }>(`${BASE}/pricelists`),
@@ -27,6 +40,8 @@ export const setup = {
   addMembers: (quoteId: string, members: NewMember[]) => post<AddMembersResult>(`${BASE}/addmembers`, { quoteId, members }),
   orderPreview: (quoteId: string) => get<OrderPreview>(`${BASE}/orderpreview?quoteId=${quoteId}`),
   createFinalOrders: (quoteId: string) => post<{ masterOrderId: string; expectedSuborders: number }>(`${BASE}/createfinalorders`, { quoteId }),
-  orders: (quoteId: string, o: { page?: number; search?: string; groupId?: string; status?: string } = {}) =>
-    get<OrdersView>(`${BASE}/orders?quoteId=${quoteId}&page=${o.page ?? 1}${o.search ? `&search=${enc(o.search)}` : ''}${o.groupId ? `&groupId=${o.groupId}` : ''}${o.status ? `&status=${enc(o.status)}` : ''}`),
+  orders: (quoteId: string, o: OrderFilters & { page?: number; all?: boolean } = {}) => {
+    const l = (k: string, v?: string[]) => (v?.length ? `&${k}=${enc(v.join(','))}` : '');
+    return get<OrdersView>(`${BASE}/orders?quoteId=${quoteId}&page=${o.page ?? 1}${o.search ? `&search=${enc(o.search)}` : ''}${l('statuses', o.statuses)}${l('kinds', o.kinds)}${l('cities', o.cities)}${l('products', o.products)}${o.sort ? `&sort=${o.sort}` : ''}${o.all ? '&pageSize=all' : ''}`);
+  },
 };

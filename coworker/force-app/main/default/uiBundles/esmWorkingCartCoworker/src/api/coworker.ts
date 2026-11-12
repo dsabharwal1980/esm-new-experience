@@ -6,9 +6,9 @@ import { getFetch } from './esmCart';
 
 const BASE = '/services/apexrest/esmcoworker/v1';
 
-export type ProposalState = 'Open' | 'Applying' | 'Applied' | 'Undoing' | 'Undone' | 'Discarding' | 'Discarded' | 'Checking' | 'Stale' | 'Failed';
+export type ProposalState = 'Info' | 'Open' | 'Applying' | 'Applied' | 'Undoing' | 'Undone' | 'Discarding' | 'Discarded' | 'Checking' | 'Stale' | 'Failed';
 export type Proposal = {
-  id: string; kind: 'cart' | 'discount' | 'group' | 'document_plan'; state: ProposalState; title: string; facts: string[];
+  id: string; kind: 'cart' | 'discount' | 'group' | 'document_plan' | 'screen'; state: ProposalState; title: string; facts: string[];
   primary?: string; stale?: boolean; error?: string | null; expired?: boolean;
   payload?: any; result?: any;
 };
@@ -18,7 +18,9 @@ export type CoworkerView = {
 };
 /** One "To check" item, worked out from the ESM Coworker Check settings: the screen and filter that show it, and an optional follow-up question */
 export type Insight = { key: string; count: number; title: string; ask?: string | null; screen?: 'locations' | 'summary' | 'discounts' | 'none'; filter?: Record<string, unknown> | null };
-export type CoworkerContext = { quoteId: string; tab: string; cartId?: string | null; selection: CwSelection };
+export type CoworkerContext = { quoteId: string; tab: string; cartId?: string | null; selection: CwSelection;
+  /** the start page: no quote yet; what the user attached, as read in the browser */
+  start?: boolean; fileName?: string; documentText?: string };
 /** What the user has selected in the screen: locations, groups and, on the Summary tab, a quote line; label says it in words. */
 export type CwSelection = { groupIds: string[]; memberIds: string[]; lineIds?: string[]; label?: string; source?: string;
   discountIds?: string[]; discountDraft?: { name?: string; value: string; method: string; charge: string; productIds: string[] } };

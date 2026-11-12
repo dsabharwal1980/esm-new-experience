@@ -21,7 +21,7 @@ echo "$PRE" | grep "USER_DEBUG" | grep -q "CHECK RESULT READY" || { echo "Pre-ch
 
 echo "== 2/5 Deploy ${VALIDATE:+(validate only) }the coworker service, object, settings, prompt template and screens, with the coworker tests"
 sf project deploy start --source-dir $D/objects $D/customMetadata $D/classes $D/genAiPromptTemplates $D/uiBundles $D/applications \
-  --target-org "$ORG" --test-level RunSpecifiedTests --tests EsmCoworkerTest --tests EsmCoworkerProposalTest --tests EsmCoworkerDocTest --wait 30 $VALIDATE \
+  --target-org "$ORG" --test-level RunSpecifiedTests --tests EsmCoworkerTest --tests EsmCoworkerProposalTest --tests EsmCoworkerDocTest --tests EsmCwCustomerTest --wait 30 $VALIDATE \
   || { echo "Deployment failed: nothing was saved. See the errors above."; exit 1; }
 if [ -n "$VALIDATE" ]; then echo "Validation passed. Run again without --validate-only to install."; exit 0; fi
 

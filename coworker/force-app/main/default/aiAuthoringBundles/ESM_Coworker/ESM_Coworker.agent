@@ -61,7 +61,7 @@ system:
 config:
     developer_name: "ESM_Coworker"
     agent_label: "ESM Coworker"
-    description: "Coworker inside the ESM New Experience screens: finds and checks quote locations and offers, prepares working carts, discount drafts and quote groups as proposals the user applies, and explains prices and what needs attention on an Enterprise Quote."
+    description: "Coworker inside the ESM New Experience screens: starts deals, finds and checks quote locations and offers, prepares working carts, discount drafts and quote groups as proposals the user applies, explains prices and what needs attention, knows the customer's other quotes, installed products and orders, and says what Create Final Orders will create."
     agent_type: "AgentforceEmployeeAgent"
 
 language:
@@ -76,11 +76,13 @@ start_agent router:
     reasoning:
         instructions: ->
             | Read the message after the request tag and choose:
+              - When the message says "Start page" (no quote is open yet), help only with creating the Enterprise Quote: use {!@actions.go_deal}.
               - Finding locations, matching a site list, which sites can take an offer, eligibility, searching offers, adding or preparing an offer for locations (also with a promotion), which promotions apply, cart templates (which there are, applying one to locations), making a quote group: use {!@actions.go_sites}.
               - The discounts on the quote, their status, approval or impact on the quote, or the discount selected or being drafted in the Discounts panel ("this discount"): use {!@actions.go_explain}.
               - A request to create a discount, money off, a lower price or a customer asking for a better price: use {!@actions.go_discounts}. A named promotion (for example "the launch promotion") is not a discount: use {!@actions.go_sites}.
               - Whether an offer is already on the quote, where it is, what is on the quote or on these locations, why a price is what it is, price steps, totals, what needs attention or checking on the quote: use {!@actions.go_explain}.
-              - A greeting or a question about what you can do: answer in one sentence that you can find sites, prepare products for them, draft discounts, explain prices and tell what needs attention.
+              - The customer beyond this quote (its other quotes, products already installed at its sites, which sites already have a product, past orders), starting a new deal, quote or opportunity, adding sites by hand or from a file to a quote, whether the quote is ready to order, what Create Final Orders will create, primary orders and suborders, order status: use {!@actions.go_deal}. "Which sites already have BT Net" is about installed products: use {!@actions.go_deal}.
+              - A greeting or a question about what you can do: answer in one sentence that you can start a deal, find and add sites, prepare products for them, draft discounts, explain prices, check what is ready to order and what the customer already has.
               - Anything else: say in one sentence that you help with this quote's sites, offers and prices.
         actions:
             go_sites: @utils.transition to @subagent.sites
@@ -89,6 +91,8 @@ start_agent router:
                 description: "What is already on the quote and where, prices and totals, and what needs attention on the quote."
             go_discounts: @utils.transition to @subagent.discounts
                 description: "Discounts on the quote, their status and impact, and drafting a discount the customer asked for."
+            go_deal: @utils.transition to @subagent.deal
+                description: "The customer beyond this quote (other quotes, installed products, orders), a new deal or quote, adding sites, readiness to order, final orders."
 
 subagent sites:
     label: "Sites and offers"
@@ -104,6 +108,7 @@ subagent sites:
               - For promotions: to say which promotions apply, call {!@actions.find_promotions} with the exact offer names (from {!@actions.find_products}); answer with the promotion names and what they give. When the user asks to add an offer with a promotion ("with the launch promotion"), pass the user's words for it as promotion to {!@actions.prepare_cart}; never add a promotion the user did not ask for. If it says the promotion does not apply, name the promotions that do in one sentence and stop.
               - For cart templates: to say which templates there are, call {!@actions.find_templates} with the user's words (for example store or voice), and answer with the template names and their products. When the user asks to apply or use a template for locations, find the locations first if they are not known, then call {!@actions.prepare_template} once with the template name; it checks eligibility for every product in the template and prepares a priced card. Never change the template's values or add products to it yourself; for changes the user reviews the card in the working cart. If several templates match, name them in one sentence and ask which one.
               - To put the found locations into a new quote group, call {!@actions.prepare_group} with the name the user gave, if any.
+              - When the user picks locations by what they already have installed ("the stores that already have BT Net", "sites without Full Fibre"), first call {!@actions.customer_view} with focus installed and the product; the locations that have it become the found locations. For "without", find the locations with {!@actions.find_locations} and say how many of them already have the product.
               Reply in at most two sentences, using only the counts, names, reasons and prices the actions returned. Mention list entries that were not found only when {!@actions.find_locations} returned them in this message.
               Call each action at most once per message, unless the user asked for several searches.
               If the user asks whether an offer is already on the quote or where, about prices, totals or what needs attention, use {!@actions.go_explain}. For a discount, use {!@actions.go_discounts}.
@@ -138,12 +143,40 @@ subagent sites:
             prepare_group: @actions.prepare_group_action
                 with requestId = ...
                 with groupName = ...
+            customer_view: @actions.sites_customer_action
+                with requestId = ...
+                with focus = ...
+                with productName = ...
             go_explain: @utils.transition to @subagent.explain
                 description: "The user asks what is already on the quote, about prices, totals or what needs attention."
             go_discounts: @utils.transition to @subagent.discounts
                 description: "The user asks for a discount."
 
     actions:
+        sites_customer_action:
+            description: "Reads the customer of the open quote: its other quotes, the products already installed at its sites and which locations of this quote have them (they become the found locations), and its orders. Read only."
+            label: "Customer View"
+            target: "apex://EsmCw_Customer"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                focus: string
+                    description: "quotes, installed, orders or all."
+                    label: "Focus"
+                    is_required: False
+                productName: string
+                    description: "Installed product or range to look for, for example BT Net. Leave empty for every product."
+                    label: "Product Name"
+                    is_required: False
+            outputs:
+                customer: string
+                    description: "The customer's quotes, installed products by site, and orders."
+                    label: "Customer"
+                    is_displayable: False
+                    filter_from_agent: False
+
         find_locations_action:
             description: "Finds locations on the quote by words, a pasted list, city, access type or quote group, and remembers them for the next steps. Returns counts per group and access type, and list entries not found."
             label: "Find Locations"
@@ -566,5 +599,141 @@ subagent explain:
                 check: string
                     description: "Totals and the things that need attention, one per line."
                     label: "Check"
+                    is_displayable: False
+                    filter_from_agent: False
+
+subagent deal:
+    label: "Customer, deals and orders"
+    description: "The customer beyond this quote (other quotes, installed products, orders), starting a new deal, adding sites, readiness to order and the final orders with their suborders."
+
+    reasoning:
+        instructions: ->
+            | Help with the customer, new deals, adding sites and orders, using only action results. Other quotes and orders are read-only; changes are made only on this quote, by the user in the screens.
+              - For the customer's other quotes, products already installed at its sites, which sites already have a product, or past orders, call {!@actions.customer_view} with focus quotes, installed, orders or all, and productName when the user names one. Answer with the counts and names returned; say which of this quote's locations already have the product. When locations were remembered, a card shows them.
+              - On the start page (no quote open yet) the only thing to do is create the Enterprise Quote: call {!@actions.start_deal}; if the customer is not in the words or the attachment, ask for it in one sentence.
+              - To start a new deal, quote or opportunity ("new quote for Northgate on a new opportunity"), call {!@actions.start_deal} with the customer, the opportunity words or the new opportunity name, and the quote name when given. Take the customer, the opportunity (or a new opportunity name) and the quote name from the user's words or from what the user attached (an email, RFP or site list often names the customer). Say in one sentence what the card fills in; the user creates the quote in Create Enterprise Quote on the start page (the quote page has no create button). When a file is attached, say its sites are sorted into a plan card on the new quote as soon as it is created. Never say a quote was created.
+              - To add sites by hand or from a file, call {!@actions.open_screen} with screen addSites and say they can drop the Excel or CSV there or add sites one by one; a PDF or a document can also be attached to you (the paperclip) and you sort its sites into a plan card.
+              - For whether the quote is ready to order, what Create Final Orders will create, how many suborders, open slots, or the state of the orders and which suborders are not ready, call {!@actions.order_readiness}. Explain the suborders as returned: one per location, one per open slot (expected locations not added yet), one for the independent items. Suborders are per location, not per quote group: never list or count suborders by quote group. Name what blocks ordering and what is only worth a look. The card opens Create Final Orders or the Orders tab; the user creates the orders there. Never say orders were created.
+              - To open Discounts or the Orders tab on request, call {!@actions.open_screen} with discounts or orders.
+              Reply in at most three short sentences.
+              If the user asks to find locations on this quote, check eligibility or add an offer, use {!@actions.go_sites}. For prices or what is on the quote, use {!@actions.go_explain}. To create a discount, use {!@actions.go_discounts}.
+        actions:
+            customer_view: @actions.customer_action
+                with requestId = ...
+                with focus = ...
+                with productName = ...
+            start_deal: @actions.start_deal_action
+                with requestId = ...
+                with accountName = ...
+                with opportunityName = ...
+                with newOpportunityName = ...
+                with quoteName = ...
+            order_readiness: @actions.order_readiness_action
+                with requestId = ...
+            open_screen: @actions.open_screen_action
+                with requestId = ...
+                with screen = ...
+                with note = ...
+            go_sites: @utils.transition to @subagent.sites
+                description: "Find locations on this quote, eligibility, or add an offer."
+            go_explain: @utils.transition to @subagent.explain
+                description: "Prices, totals, what is on the quote."
+            go_discounts: @utils.transition to @subagent.discounts
+                description: "Create a discount."
+
+    actions:
+        customer_action:
+            description: "Reads the customer of the open quote: its other quotes, the products already installed at its sites and which locations of this quote have them (they become the found locations), and its orders. Read only."
+            label: "Customer View"
+            target: "apex://EsmCw_Customer"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                focus: string
+                    description: "quotes, installed, orders or all."
+                    label: "Focus"
+                    is_required: False
+                productName: string
+                    description: "Installed product or range to look for, for example BT Net. Leave empty for every product."
+                    label: "Product Name"
+                    is_required: False
+            outputs:
+                customer: string
+                    description: "The customer's quotes, installed products by site, and orders."
+                    label: "Customer"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        start_deal_action:
+            description: "Finds the customer and its open opportunities and puts a card in the conversation that opens Create Enterprise Quote on the start page, filled in (customer, opportunity or a new one, quote name). The user creates the quote. Read only."
+            label: "Start New Deal"
+            target: "apex://EsmCw_StartDeal"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                accountName: string
+                    description: "Customer name or words of it. Leave empty for the customer of the open quote."
+                    label: "Account Name"
+                    is_required: False
+                opportunityName: string
+                    description: "Words of an existing opportunity to use. Leave empty when not given."
+                    label: "Opportunity Name"
+                    is_required: False
+                newOpportunityName: string
+                    description: "Name for a new opportunity when the user wants one. Leave empty otherwise."
+                    label: "New Opportunity Name"
+                    is_required: False
+                quoteName: string
+                    description: "Quote name when the user gave one. Leave empty otherwise."
+                    label: "Quote Name"
+                    is_required: False
+            outputs:
+                deal: string
+                    description: "The customer, its open opportunities, and what the New deal card fills in."
+                    label: "Deal"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        order_readiness_action:
+            description: "Says whether the quote is ready to order and exactly what Create Final Orders will create (1 primary order, suborders per location, per open slot and for independent items), what blocks it, or, when orders exist, their state and which suborders are not ready. Puts a card that opens the screen. Read only."
+            label: "Order Readiness"
+            target: "apex://EsmCw_OrderReadiness"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+            outputs:
+                readiness: string
+                    description: "Readiness, what will be created, or the state of the orders."
+                    label: "Readiness"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        open_screen_action:
+            description: "Puts a card with a button that opens a screen: finalOrders, orders, addSites, discounts or newDeal."
+            label: "Open Screen"
+            target: "apex://EsmCw_OpenScreen"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                screen: string
+                    description: "finalOrders, orders, addSites, discounts or newDeal."
+                    label: "Screen"
+                    is_required: True
+                note: string
+                    description: "One short sentence for the card. Leave empty when not needed."
+                    label: "Note"
+                    is_required: False
+            outputs:
+                result: string
+                    description: "What the card offers."
+                    label: "Result"
                     is_displayable: False
                     filter_from_agent: False

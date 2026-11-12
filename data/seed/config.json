@@ -64,5 +64,26 @@
       "city": "Leeds",
       "postcode": "LS1 6AG"
     }
-  ]
+  ],
+  "history": {
+    "note": "ESM demo: completed order",
+    "orderName": "Northgate Retail - Leeds pilot",
+    "installDate": "2025-09-15",
+    "installed": [
+      {
+        "code": "BT_NET_1G",
+        "sites": "DC % Leeds",
+        "count": 6,
+        "monthly": 425.0,
+        "oneTime": 500.0
+      },
+      {
+        "code": "BT_BB_300_ESSENTIAL",
+        "sites": "Store % Leeds",
+        "count": 20,
+        "monthly": 44.95,
+        "oneTime": 0
+      }
+    ]
+  }
 }

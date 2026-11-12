@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, ChevronLeft, ChevronRight, Loader2, Filter, CheckSquare, ClipboardList, Download, FolderPlus, X, MapPin, Upload } from 'lucide-react';
 import AddSitesPanel from './AddSitesPanel';
+import { setup, type Installed } from '@/api/quoteSetup';
 import { api, type Context, type Member, type MemberFacets, type MemberFilters, type MemberIdResult, type ScopeParams } from '@/api/esmCart';
 import { btn } from './ui';
 import { AddedFilter, FilterChips, MultiSelect, SortSelect, presetRange, addedLabel, isRecent, ADDED_LABEL, type AddedPreset, Hl, words, QuickViews, downloadCsv } from './Filters';
@@ -24,6 +25,12 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
   const [dropFile, setDropFile] = useState<File | null>(null);
   const [addMode, setAddMode] = useState<'file' | 'one'>('file');
   const [reload, setReload] = useState(0);
+  /* what the customer already has installed at these sites (from past orders), shown on the rows and as a filter */
+  const [installed, setInstalled] = useState<Installed[]>([]);
+  const [hasSel, setHasSel] = useState<string[]>([]);
+  useEffect(() => { setup.account(ctx.quote.id).then((v) => setInstalled(v.installed.filter((i) => i.onThisQuote > 0))).catch(() => setInstalled([])); }, [ctx.quote.id]);
+  const hasAt = new Map<string, string[]>();
+  installed.forEach((i) => i.memberIds.forEach((id) => hasAt.set(id, [...(hasAt.get(id) ?? []), i.product])));
   const [dragging, setDragging] = useState(false);
   const pageSize = 15;
   const groups = ctx.scope.byGroup;
@@ -32,6 +39,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
   /* search and filters: when the location was added, quote group, city, access, address status, with or without products; plus sorting */
   const [showFilters, setShowFilters] = useState(true);
   const [f, setF] = useState<MemberFilters>({ sort: 'name' });
+  useEffect(() => { if (!f.ids?.length) setHasSel([]); }, [f.ids]);
   const [added, setAdded] = useState<{ p: AddedPreset; c: { from?: string; to?: string } }>({ p: 'any', c: {} });
   const [facets, setFacets] = useState<MemberFacets | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -41,7 +49,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
   const [pasteResult, setPasteResult] = useState<MemberIdResult | null>(null);
   const [exporting, setExporting] = useState(false);
   const [saveAs, setSaveAs] = useState<null | { info: MemberIdResult | null; name: string; busy: boolean; done?: string; error?: string }>(null);
-  const filters: MemberFilters = { ...f, ...presetRange(added.p, added.c) };
+  const filters: MemberFilters = { ...f, idsLabel: undefined, ...presetRange(added.p, added.c) };
   const fKey = JSON.stringify(filters);
   const set = (patch: Partial<MemberFilters>) => { setPage(1); setQview(null); setF((x) => ({ ...x, ...patch })); };
   const filtered = !!search.trim() || Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
@@ -103,6 +111,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
     } catch (e: any) { setSaveAs({ ...saveAs, busy: false, error: String(e?.message ?? e) }); }
   };
   const chips = [
+    ...(f.ids?.length || f.idGroups?.length ? [{ key: 'ids', label: f.idsLabel ?? 'Locations from the coworker card', onRemove: () => set({ ids: undefined, idGroups: undefined, idsLabel: undefined }) }] : []),
     ...(search.trim() ? [{ key: 'q', label: `Search: ${search.trim()}`, onRemove: () => setSearch('') }] : []),
     ...(added.p !== 'any' ? [{ key: 'added', label: added.p === 'custom' ? `Added ${added.c.from ?? '…'} – ${added.c.to ?? '…'}` : `Added ${ADDED_LABEL[added.p].toLowerCase()}`, onRemove: () => { setPage(1); setAdded({ p: 'any', c: {} }); } }] : []),
     ...(f.groupIds ?? []).map((id) => ({ key: 'g' + id, label: `Group: ${nameOf(facets?.groups, id)}`, onRemove: () => set({ groupIds: (f.groupIds ?? []).filter((x) => x !== id) }) })),
@@ -175,6 +184,8 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
           <MultiSelect label="Address status" searchable={false} hint="Result of the address check" options={(facets?.addressStatuses ?? []).map((o) => ({ ...o, id: o.name }))} value={f.addressStatuses ?? []} onChange={(v) => set({ addressStatuses: v })} />
           <MultiSelect label="Access" searchable={false} hint="Known once the address is verified and its serviceability checked" options={[...(facets?.connectionTypes ?? []).map((o) => ({ ...o, id: o.name })), ...(facets?.notChecked ? [{ id: 'notchecked', name: 'Not checked yet', count: facets.notChecked }] : [])]} value={f.connectionTypes ?? []} onChange={(v) => set({ connectionTypes: v })} />
           <MultiSelect label="Quoted" single searchable={false} hint="Whether the location already has an offer on this quote, directly or through its quote group" options={[{ id: 'with', name: 'Already quoted', count: facets?.quoted ?? NaN }, { id: 'without', name: 'Not quoted yet', count: facets?.notQuoted ?? NaN }]} value={f.products ? [f.products] : []} onChange={(v) => set({ products: (v[0] as 'with' | 'without') ?? '' })} />
+          {installed.length > 0 && <MultiSelect label="Already has" searchable={false} hint="Products already installed at the site, from the customer's past orders" options={installed.map((i) => ({ id: i.product, name: i.product, count: i.onThisQuote }))} value={hasSel}
+            onChange={(v) => { setHasSel(v); const ids = Array.from(new Set(installed.filter((i) => v.includes(i.product)).flatMap((i) => i.memberIds))); set(v.length ? { ids, idGroups: [], idsLabel: `Already has ${v.join(' or ')}` } : { ids: undefined, idGroups: undefined, idsLabel: undefined }); }} />}
           {(facets?.offers?.length ?? 0) > 0 && <MultiSelect label="Offer on quote" hint="Locations that already have this offer, directly or through their quote group" placeholder="Search offers" options={facets?.offers ?? []} value={f.offerIds ?? []} onChange={(v) => set({ offerIds: v })} />}
           <button onClick={() => setPasteOpen(!pasteOpen)} className={'inline-flex items-center gap-1 rounded border px-2 py-1.5 text-sm ' + (f.list?.length ? 'border-brand bg-brand-light text-brand' : 'border-gray-300 bg-white text-gray-800')} title="Paste site names, postcodes or addresses from Excel"><ClipboardList className="size-3.5" />Paste a list</button>
           <div className="ml-auto"><SortSelect value={f.sort ?? 'name'} onChange={(v) => set({ sort: v })} options={[['name', 'Name A–Z'], ['newest', 'Newest added first'], ['oldest', 'Oldest added first'], ['city', 'City'], ['group', 'Quote group']]} /></div>
@@ -214,7 +225,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
             )) : data.rows.map((m) => (
               <tr key={m.id} className={'border-t border-gray-200 ' + (checked(m) ? 'bg-blue-50' : '')}>
                 <td className="p-2"><input type="checkbox" checked={checked(m)} disabled={inGroup(m)} onChange={() => toggle(m)} /></td>
-                {cols.map((c) => <td key={c} className={'p-2 ' + (c === 'Offer' ? 'text-gray-400' : c === 'Added' ? 'whitespace-nowrap text-xs text-gray-600' : '')}>{['Location', 'Street Address', 'City', 'Postal Code', 'Quote Group'].includes(c) ? <Hl text={cell(m, c)} words={ws} /> : cell(m, c)}{c === 'Added' && isRecent(m.createdDate) && <span className="ml-1 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-brand">New</span>}</td>)}
+                {cols.map((c) => <td key={c} className={'p-2 ' + (c === 'Offer' ? 'text-gray-400' : c === 'Added' ? 'whitespace-nowrap text-xs text-gray-600' : '')}>{['Location', 'Street Address', 'City', 'Postal Code', 'Quote Group'].includes(c) ? <Hl text={cell(m, c)} words={ws} /> : cell(m, c)}{c === 'Location' && hasAt.has(m.id) && <span title="Already installed at this site (past order)" className="ml-1 whitespace-nowrap rounded bg-green-50 px-1 py-0.5 text-[10px] font-semibold text-green-800">Has {hasAt.get(m.id)!.join(', ')}</span>}{c === 'Added' && isRecent(m.createdDate) && <span className="ml-1 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-brand">New</span>}</td>)}
               </tr>
             ))}
           </tbody>

@@ -37,7 +37,9 @@ export type SummaryFilters = { addedFrom?: string; addedTo?: string; rootProduct
 export type MemberFacets = { groups: Facet[]; cities: Facet[]; connectionTypes: Facet[]; addressStatuses: Facet[]; offers?: Facet[]; notChecked?: number; quoted?: number; notQuoted?: number; firstAdded?: string; lastAdded?: string };
 export type MemberIdResult = { ids: string[]; total: number; unmatched: string[]; inGroups: Facet[]; ungrouped: number; ungroupedIds: string[] };
 export type MemberFilters = { addedFrom?: string; addedTo?: string; groupIds?: string[]; cities?: string[]; connectionTypes?: string[]; addressStatuses?: string[];
-  products?: '' | 'with' | 'without'; list?: string[]; offerIds?: string[]; sort?: string };
+  products?: '' | 'with' | 'without'; list?: string[]; offerIds?: string[]; sort?: string;
+  /** specific locations, for example the ones that already have a product: these locations and every location of these groups */
+  ids?: string[]; idGroups?: string[]; idsLabel?: string };
 const cleanF = (f?: object) => Object.fromEntries(Object.entries(f ?? {}).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)));
 const filtersQs = (f?: object) => { const clean = cleanF(f); return Object.keys(clean).length ? `&filters=${encodeURIComponent(JSON.stringify(clean))}` : ''; };
 export type ScopeParams = { groupIds?: string[]; memberIds?: string[] };

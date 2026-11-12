@@ -77,10 +77,46 @@ private class EsmQuoteSetupTest {
         System.assertEquals(true, pv.get('ready'), pv);
         Map<String, Object> created = call('POST', 'createfinalorders', new Map<String, Object>{ 'quoteId' => q.Id }, null);
         Map<String, Object> listed = call('GET', 'orders', null, new Map<String, String>{ 'quoteId' => q.Id });
+        call('GET', 'orders', null, new Map<String, String>{ 'quoteId' => q.Id, 'statuses' => 'Draft', 'kinds' => 'location', 'cities' => 'Leeds', 'products' => 'P', 'search' => 's', 'sort' => 'monthly', 'pageSize' => 'all' });
         Test.stopTest();
         System.assert(created.get('masterOrderId') != null || created.get('error') != null, created);
         System.assert(listed.containsKey('master') || listed.containsKey('error'), listed);
+        // the suborder preview on a hand-made suborder with a bundle and an item
+        Order so = new Order(AccountId = a.Id, EffectiveDate = Date.today(), Status = 'Draft', Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__QuoteId__c = q.Id);
+        insert so;
+        p.vlocity_cmt__JSONAttribute__c = '{"C":[{"attributeuniquecode__c":"SPEED","attributedisplayname__c":"Download speed","attributedisplaysequence__c":"1"}]}'; update p;
+        OrderItem root = new OrderItem(OrderId = so.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__LineNumber__c = '0001', vlocity_cmt__AttributeSelectedValues__c = '{"SPEED":"1 Gbps","TERM":"36"}', vlocity_cmt__RecurringTotal__c = 10);
+        insert root;
+        insert new OrderItem(OrderId = so.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__LineNumber__c = '0001.0001', vlocity_cmt__ParentItemId__c = String.valueOf(root.Id));
+        Map<String, Object> pre = call('GET', 'suborder', null, new Map<String, String>{ 'orderId' => so.Id });
+        List<Object> prods = (List<Object>) pre.get('products');
+        System.assertEquals(1, prods.size(), pre);
+        System.assertEquals(1, ((List<Object>) ((Map<String, Object>) prods[0]).get('items')).size(), pre);
+        System.assertEquals('Download speed', ((Map<String, Object>) ((List<Object>) ((Map<String, Object>) prods[0]).get('attributes'))[0]).get('label'), pre);
         Map<String, Object> again = call('POST', 'createfinalorders', new Map<String, Object>{ 'quoteId' => q.Id }, null);
         System.assert(again.get('error') != null, again);
+    }
+    @IsTest
+    static void customerViewQuotesInstalledOrders() {
+        Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
+        Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());
+        insert o;
+        Quote q = new Quote(Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        insert q;
+        insert new vlocity_cmt__QuoteMember__c(Name = 'Store 1 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberType__c = 'Location',
+            vlocity_cmt__StreetAddress__c = '1 High Street', vlocity_cmt__PostalCode__c = 'LS1 1AA');
+        Account svc = new Account(Name = 'Store 1 Leeds', ParentId = a.Id, ShippingStreet = '1 High Street', ShippingPostalCode = 'LS11AA');
+        insert svc;
+        Product2 p = new Product2(Name = 'BT Net 1G', IsActive = true); insert p;
+        insert new Asset(Name = 'BT Net 1G', Product2Id = p.Id, AccountId = a.Id, Status = 'Installed', vlocity_cmt__ServiceAccountId__c = svc.Id, vlocity_cmt__RecurringTotal__c = 425);
+        Test.startTest();
+        Map<String, Object> v = call('GET', 'account', null, new Map<String, String>{ 'quoteId' => q.Id, 'product' => 'bt net' });
+        Test.stopTest();
+        List<Object> inst = (List<Object>) v.get('installed');
+        System.assertEquals(1, inst.size(), v);
+        System.assertEquals(1, ((Map<String, Object>) inst[0]).get('onThisQuote'), v);   // matched by street and postcode
+        System.assertEquals(1, ((List<Object>) call('GET', 'account', null, new Map<String, String>{ 'quoteId' => q.Id, 'product' => 'Full Fibre or BT Net' }).get('installed')).size());
+        System.assertNotEquals(null, v.get('quotes'), v);
+        System.assertNotEquals(null, call('GET', 'account', null, new Map<String, String>{ 'quoteId' => '' }).get('error'));
     }
 }
