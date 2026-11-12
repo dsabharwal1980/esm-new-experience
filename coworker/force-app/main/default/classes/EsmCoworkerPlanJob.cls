@@ -8,6 +8,8 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
     final Id requestId; final String pid; final String step; final Integer i;
     public EsmCoworkerPlanJob(Id requestId, String pid, String step, Integer i) { this.requestId = requestId; this.pid = pid; this.step = step; this.i = i; }
     public static Boolean chain = true;
+    /** Eligibility and site checks while applying (off in the older tests, which run the whole plan in one transaction). */
+    @TestVisible static Boolean checks = !Test.isRunningTest();
     public static Boolean inBatch = false;
     static void next(EsmCoworkerPlanJob j, Integer delay) {
         if (!chain || inBatch) return;
@@ -93,8 +95,54 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
             for (Object v : created.values()) ids.add(new Map<String, Object>{ 'Id' => v });
             try { EsmCwEsm.ip('ESM_AddressValidation', new Map<String, Object>{ 'memberIds' => ids }); res.put('addressCheck', 'requested'); }
             catch (Exception e) { res.put('addressCheck', 'not available: ' + e.getMessage().left(120)); }
+            res.put('siteCheck', siteCheck(r.Quote__c, EsmCoworkerStore.strs(created.values())));
         }
         EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null);
+    }
+
+
+    /** The org's site check (address and access) for new locations, when the org has one; eligibility needs the access it sets. */
+    public static String siteCheck(String quoteId, List<String> memberIds) {
+        if (!checks || memberIds.isEmpty()) return 'nothing to check';
+        try {
+            Invocable.Action a = Invocable.Action.createCustomAction('apex', 'ESMIntentQualifySites');
+            a.setInvocationParameter('quoteId', quoteId);
+            a.setInvocationParameter('memberIds', String.join(memberIds, ','));
+            a.setInvocationParameter('checks', 'both');
+            a.setInvocationParameter('onlyUnchecked', false);
+            Invocable.Action.Result rr = a.invoke()[0];
+            return rr.isSuccess() ? 'checked' : 'not available: ' + (rr.getErrors().isEmpty() ? '' : rr.getErrors()[0].getMessage()).left(120);
+        } catch (Exception e) { return 'not available: ' + e.getMessage().left(120); }
+    }
+
+    /** The sites that can take an offer, by ESM's eligibility rules: asked once per access type, site by site only when a group is mixed. */
+    public static List<String> eligibleSites(String quoteId, String productCode, List<String> memberIds, List<String> leftOut) {
+        if (!checks || String.isBlank(productCode) || memberIds.isEmpty()) return memberIds;
+        Map<String, List<String>> byAccess = new Map<String, List<String>>();
+        Map<Id, vlocity_cmt__QuoteMember__c> info = new Map<Id, vlocity_cmt__QuoteMember__c>([SELECT Id, Name, vlocity_cmt__BroadbandConnectionType__c FROM vlocity_cmt__QuoteMember__c WHERE Id IN :memberIds]);
+        for (String id : memberIds) {
+            vlocity_cmt__QuoteMember__c m = info.get((Id) id);
+            String k = m == null || m.vlocity_cmt__BroadbandConnectionType__c == null ? 'not checked' : m.vlocity_cmt__BroadbandConnectionType__c;
+            if (!byAccess.containsKey(k)) byAccess.put(k, new List<String>());
+            byAccess.get(k).add(id);
+        }
+        Set<String> ok = new Set<String>();
+        for (String k : byAccess.keySet()) {
+            List<String> ids = byAccess.get(k);
+            Integer bad = ineligible(quoteId, productCode, ids);
+            if (bad == 0) { ok.addAll(ids); continue; }
+            if (bad >= ids.size()) { for (String id : ids) leftOut.add(info.get((Id) id).Name + ' (' + (k == 'not checked' ? 'access not checked yet' : k + ' access') + ')'); continue; }
+            for (String id : ids) { if (ineligible(quoteId, productCode, new List<String>{ id }) == 0) ok.add(id); else leftOut.add(info.get((Id) id).Name + ' (' + k + ' access)'); }
+        }
+        List<String> out = new List<String>();
+        for (String id : memberIds) if (ok.contains(id)) out.add(id);
+        return out;
+    }
+
+    static Integer ineligible(String quoteId, String productCode, List<String> ids) {
+        Map<String, Object> el = EsmCartApi.getEligibility(quoteId, '', String.join(ids, ','), null, null, null);
+        Map<String, Object> e = (Map<String, Object>) ((Map<String, Object>) el.get('products')).get(productCode);
+        return e == null ? 0 : (Integer) e.get('ineligible');
     }
 
     public static final Integer CHUNK = 200;
@@ -154,6 +202,16 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         if (c * CHUNK >= all.size()) return;
         List<String> slice = new List<String>();
         for (Integer k = c * CHUNK; k < Math.min(all.size(), (c + 1) * CHUNK); k++) slice.add(all[k]);
+        // only the sites ESM's eligibility rules allow; the others are named on the card, never added silently
+        List<String> notEligible = new List<String>();
+        if (checks) slice = eligibleSites(quoteId, [SELECT ProductCode FROM Product2 WHERE Id = :((Id) String.valueOf(l.get('productId')))].ProductCode, slice, notEligible);
+        if (!notEligible.isEmpty()) {
+            Map<String, Object> lo = res.get('notEligible') == null ? new Map<String, Object>() : (Map<String, Object>) res.get('notEligible');
+            List<String> prevNames = lo.containsKey(String.valueOf(l.get('productName'))) ? EsmCoworkerStore.strs(lo.get(String.valueOf(l.get('productName')))) : new List<String>();
+            prevNames.addAll(notEligible); lo.put(String.valueOf(l.get('productName')), prevNames); res.put('notEligible', lo);
+            EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null);
+        }
+        if (slice.isEmpty()) return;
         // "Replace": the sites' existing lines of the same kind are removed (once, before the first chunk), then the offer is added
         if (c == 0) {
             List<String> replace = new List<String>();
@@ -222,8 +280,17 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         Integer replaced = EsmCoworkerStore.strs(res.get('replacedIds')).size();
         res.put('summary', 'Added ' + roots.size() + ' lines' + (createdM.size() > 0 ? ' and ' + createdM.size() + ' new locations' : '')
             + (replaced > 0 ? '; replaced ' + replaced + ' existing line' + (replaced == 1 ? '' : 's') + ' (Undo does not bring them back)' : '')
-            + (missing.isEmpty() ? '' : '. ESM did not create ' + String.join(missing, ', ') + ', so ' + (missing.size() == 1 ? 'it was' : 'they were') + ' left out'));
+            + (missing.isEmpty() ? '' : '. ESM did not create ' + String.join(missing, ', ') + ', so ' + (missing.size() == 1 ? 'it was' : 'they were') + ' left out')
+            + notEligibleText(res));
         EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => 'Applied', 'result' => res }, null);
+    }
+
+    static String notEligibleText(Map<String, Object> res) {
+        if (!(res.get('notEligible') instanceof Map<String, Object>)) return '';
+        List<String> parts = new List<String>();
+        Map<String, Object> lo = (Map<String, Object>) res.get('notEligible');
+        for (String prodName : lo.keySet()) { List<String> n = EsmCoworkerStore.strs(lo.get(prodName)); parts.add(prodName + ' at ' + n.size() + ' site' + (n.size() == 1 ? '' : 's') + ': ' + String.join(n, ', ')); }
+        return parts.isEmpty() ? '' : '. Not added because ESM\'s eligibility rules do not allow it: ' + String.join(parts, '; ');
     }
 
     void undoLines(ESM_Coworker_Request__c r, String quoteId, Map<String, Object> res) {

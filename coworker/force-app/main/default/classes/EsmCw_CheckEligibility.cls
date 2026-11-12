@@ -47,7 +47,7 @@ public with sharing class EsmCw_CheckEligibility {
                             allCount++;
                         } else {
                             List<String> why = new List<String>();
-                            for (Object y : (List<Object>) e.get('reasons')) { Map<String, Object> rr = (Map<String, Object>) y; why.add(String.valueOf(rr.get('message') == null ? 'do not meet ' + rr.get('field') : rr.get('message'))); }
+                            for (Object y : (List<Object>) e.get('reasons')) { Map<String, Object> rr = (Map<String, Object>) y; why.add(unchecked(rr) ? 'their access has not been checked yet (run the access check; they may be eligible after it)' : String.valueOf(rr.get('message') == null ? 'do not meet ' + rr.get('field') : rr.get('message'))); }
                             (bad >= total ? none : some).add(p.get('name') + (bad >= total ? '' : ' (' + bad + ' of ' + total + ' cannot)') + ': ' + String.join(why, '; '));
                         }
                     }
@@ -71,7 +71,7 @@ public with sharing class EsmCw_CheckEligibility {
                     String line = p.get('name') + ': ' + (total - bad) + ' of ' + total + ' eligible' + (byCode.containsKey(String.valueOf(p.get('code'))) ? '' : ' (ESM has no eligibility rule for this offer, so every location is eligible)');
                     if (bad > 0) {
                         List<String> why = new List<String>();
-                        for (Object x : (List<Object>) e.get('reasons')) { Map<String, Object> rr = (Map<String, Object>) x; why.add(rr.get('count') + ' because ' + (rr.get('message') == null ? 'they do not meet ' + rr.get('field') : rr.get('message')) + ' (found ' + JSON.serialize(rr.get('found')) + ')'); }
+                        for (Object x : (List<Object>) e.get('reasons')) { Map<String, Object> rr = (Map<String, Object>) x; why.add(rr.get('count') + (unchecked(rr) ? ' because their access has not been checked yet (run the access check; they may be eligible after it)' : ' because ' + (rr.get('message') == null ? 'they do not meet ' + rr.get('field') : rr.get('message')) + ' (found ' + JSON.serialize(rr.get('found')) + ')')); }
                         line += '; ' + bad + ' not eligible: ' + String.join(why, '; ');
                     }
                     lines.add(line + '.');
@@ -85,5 +85,14 @@ public with sharing class EsmCw_CheckEligibility {
             outs.add(o);
         }
         return outs;
+    }
+
+    /** A rule failed only because the location has no value yet (no access check), not because of what it has. */
+    @TestVisible static Boolean unchecked(Map<String, Object> rr) {
+        // ESM counts locations without a value under an empty label: {"": 4}
+        if (!(rr.get('found') instanceof Map<String, Object>)) return rr.get('found') == null;
+        Map<String, Object> f = (Map<String, Object>) rr.get('found');
+        for (String k : f.keySet()) if (String.isNotBlank(k)) return false;
+        return true;
     }
 }

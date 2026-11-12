@@ -193,6 +193,14 @@ global with sharing class EsmQuoteSetup {
             if (!useEsm) addressCheck = 'requested';
             else try { vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_AddressValidation', new Map<String, Object>{ 'memberIds' => locIds }, new Map<String, Object>()); addressCheck = 'requested'; }
             catch (Exception e) { addressCheck = 'not available: ' + e.getMessage().left(120); }
+            // ESM's address check works on order members only: quote sites get the org's site check (address and access), when it has one
+            if (useEsm) try {
+                List<String> ids = new List<String>(); for (Object o : locIds) ids.add(String.valueOf(((Map<String, Object>) o).get('Id')));
+                Invocable.Action a = Invocable.Action.createCustomAction('apex', 'ESMIntentQualifySites');
+                a.setInvocationParameter('quoteId', quoteId); a.setInvocationParameter('memberIds', String.join(ids, ','));
+                a.setInvocationParameter('checks', 'both'); a.setInvocationParameter('onlyUnchecked', false);
+                if (a.invoke()[0].isSuccess()) addressCheck = 'checked';
+            } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
         }
         return new Map<String, Object>{ 'added' => createdIds.size(), 'memberIds' => createdIds, 'skipped' => skipped, 'groupsCreated' => newGroups.size(), 'addressCheck' => addressCheck };
     }

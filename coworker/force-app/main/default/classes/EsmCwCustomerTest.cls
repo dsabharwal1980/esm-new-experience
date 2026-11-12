@@ -73,4 +73,17 @@ private class EsmCwCustomerTest {
         System.assertEquals('Start Retail Ltd', EsmCw_StartDeal.customerIn('rfp from start retail ltd for 30 sites'));
         EsmCw_StartDeal.ensureCard(r.Id);   // the card exists already: nothing more
     }
+
+    @IsTest
+    static void uncheckedAccessAndEligibleSites() {
+        System.assertEquals(true, EsmCw_CheckEligibility.unchecked(new Map<String, Object>{ 'found' => new Map<String, Object>{ '' => 4 } }));
+        System.assertEquals(false, EsmCw_CheckEligibility.unchecked(new Map<String, Object>{ 'found' => new Map<String, Object>{ 'Copper' => 2 } }));
+        ESM_Coworker_Request__c r = request();
+        Id q = [SELECT Quote__c FROM ESM_Coworker_Request__c WHERE Id = :r.Id].Quote__c;
+        List<String> ids = new List<String>(); for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :q]) ids.add(m.Id);
+        List<String> left = new List<String>();
+        EsmCoworkerPlanJob.checks = true;
+        System.assertEquals(ids.size(), EsmCoworkerPlanJob.eligibleSites(q, 'NO_RULE_CODE', ids, left).size());   // no rule for the offer: every site
+        System.assert(EsmCoworkerPlanJob.siteCheck(q, ids) != null);
+    }
 }
