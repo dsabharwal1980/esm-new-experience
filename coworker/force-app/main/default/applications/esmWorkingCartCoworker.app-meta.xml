@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomApplication xmlns="http://soap.sforce.com/2006/04/metadata">
+    <brand>
+        <headerColor>#0176D3</headerColor>
+        <shouldOverrideOrgTheme>false</shouldOverrideOrgTheme>
+    </brand>
+    <description>ESM New Experience with the ESM Coworker: the same Summary, Location and working cart screens, plus a coworker that prepares work you review and apply.</description>
+    <formFactors>Large</formFactors>
+    <isNavAutoTempTabsDisabled>false</isNavAutoTempTabsDisabled>
+    <isNavPersonalizationDisabled>false</isNavPersonalizationDisabled>
+    <isNavTabPersistenceDisabled>false</isNavTabPersistenceDisabled>
+    <isOmniPinnedViewEnabled>false</isOmniPinnedViewEnabled>
+    <label>ESM New Experience + Coworker (Preview)</label>
+    <navType>Standard</navType>
+    <uiBundle>c__esmWorkingCartCoworker</uiBundle>
+    <uiType>Lightning</uiType>
+</CustomApplication>

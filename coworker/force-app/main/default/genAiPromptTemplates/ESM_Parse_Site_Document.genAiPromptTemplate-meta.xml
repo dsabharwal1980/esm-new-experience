@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GenAiPromptTemplate xmlns="http://soap.sforce.com/2006/04/metadata">
+    <activeVersionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_1</activeVersionIdentifier>
+    <description>ESM Coworker: reads the text of a customer document (RFP, tender, site schedule, email) and returns the sites and the service requirements as JSON. Used only to read; ESM matches, validates and prices.</description>
+    <developerName>ESM_Parse_Site_Document</developerName>
+    <masterLabel>ESM Parse Site Document</masterLabel>
+    <overridable>false</overridable>
+    <templateVersions>
+        <content>You read the text of a customer document for a telecoms quote (an RFP, tender, site schedule or email) and extract the sites and the service requirements. Use only what the document states. If something is not stated, use an empty string. Do not invent sites, products or values, and do not correct spellings or addresses.
+
+Return ONLY valid JSON, with no text before or after it, in exactly this shape:
+{
+  "sites": [
+    { "ref": "", "name": "", "street": "", "town": "", "postcode": "", "type": "", "service": "", "bandwidth": "", "resilience": "", "term": "", "source": "" }
+  ],
+  "requirements": [
+    { "site_type": "", "service": "", "bandwidth": "", "resilience": "", "term": "", "extras": "", "source": "" }
+  ]
+}
+
+Rules:
+- One entry in sites for every site the document lists, in the order listed. name is the full site name exactly as written in the site column, including any site code in it (for example "DC 0004 Leeds", "Store 0042 Bristol"), without notes in brackets such as (new 2027). ref is only a separate reference or row number column.
+- type is the kind of site as written, for example Distribution centre, Regional office, Retail store.
+- service, bandwidth, resilience and term on a site are only what is written for that site; leave them empty when the requirement is given per site type.
+- One entry in requirements per site type or per group of sites the document describes, with the wording as written: service (for example "1 Gbps leased line", "full fibre broadband 500 Mbps"), bandwidth, resilience (for example dual, two diverse paths), term (for example 36 months), extras (for example managed router, static IP, complete Wi-Fi, digital voice for 2 lines).
+- source is where it was found, for example "page 2, row 14" or "section 2".
+
+Document:
+{!$Input:Document_Text}
+</content>
+        <inputs>
+            <apiName>Document_Text</apiName>
+            <definition>primitive://String</definition>
+            <masterLabel>Document Text</masterLabel>
+            <referenceName>Input:Document_Text</referenceName>
+            <required>true</required>
+        </inputs>
+        <isCitationEnabled>false</isCitationEnabled>
+        <primaryModel>sfdc_ai__DefaultOpenAIGPT4OmniMini</primaryModel>
+        <status>Published</status>
+        <versionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_1</versionIdentifier>
+    </templateVersions>
+    <type>einstein_gpt__flex</type>
+    <visibility>Global</visibility>
+</GenAiPromptTemplate>

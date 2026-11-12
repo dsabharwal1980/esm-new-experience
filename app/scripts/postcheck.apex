@@ -1,9 +1,9 @@
 // Post-deploy check for the ESM New Experience app. Read-only.
 // Run after deploying and read the lines starting with CHECK.
 List<String> out = new List<String>(); Boolean ok = true;
-Integer cls = [SELECT COUNT() FROM ApexClass WHERE Name IN ('EsmCartApi', 'EsmCartApiTest')];
+Integer cls = [SELECT COUNT() FROM ApexClass WHERE Name IN ('EsmCartApi', 'EsmCartApiTest', 'EsmQuoteSetup', 'EsmQuoteSetupTest')];
 List<PermissionSet> dps = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Working_Cart_Deploy'];
-out.add((cls == 2 ? 'PASS ' : 'FAIL ') + 'Apex service EsmCartApi and its test (' + cls + ' of 2)'); ok = ok && cls == 2;
+out.add((cls == 4 ? 'PASS ' : 'FAIL ') + 'Apex services EsmCartApi and EsmQuoteSetup with their tests (' + cls + ' of 4)'); ok = ok && cls == 4;
 List<PermissionSet> ps = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Working_Cart_Access'];
 out.add((ps.size() == 1 ? 'PASS ' : 'FAIL ') + 'permission set ESM_Working_Cart_Access'); ok = ok && ps.size() == 1;
 if (ps.size() == 1) {
@@ -17,7 +17,8 @@ List<Quote> qs = [SELECT Id, Name FROM Quote WHERE RecordType.DeveloperName = 'E
 if (!qs.isEmpty()) {
     // Exercise the service the screens call, on a real quote, without changing anything
     // Calls the service the screens use, on a real quote, without changing anything (run after deploying: needs EsmCartApi)
-    try { Map<String, Object> r = EsmCartApi.getSummaryLines(qs[0].Id, '1', '10', ''); out.add('PASS service answers for quote "' + qs[0].Name + '"'); }
+    try { Map<String, Object> r = EsmCartApi.getSummaryLines(qs[0].Id, '1', '10', ''); out.add('PASS service answers for quote "' + qs[0].Name + '"');
+          Map<String, Object> pv = EsmQuoteSetup.orderPreview(qs[0].Id); out.add('PASS final-order preview answers (' + pv.get('suborders') + ' suborders)'); }
     catch (Exception e) { out.add('FAIL service call: ' + e.getMessage()); ok = false; }
 }
 for (String l : out) System.debug('CHECK ' + l);

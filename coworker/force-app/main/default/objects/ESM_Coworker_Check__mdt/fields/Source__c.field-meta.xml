@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Source__c</fullName><label>What to check</label><type>Picklist</type>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>Which records on the Enterprise Quote the condition applies to.</inlineHelpText>
+    <valueSet><restricted>true</restricted><valueSetDefinition><sorted>false</sorted>
+        <value><fullName>Locations</fullName><default>true</default><label>Locations</label></value>
+        <value><fullName>Quote lines</fullName><default>false</default><label>Quote lines</label></value>
+        <value><fullName>Quote discounts</fullName><default>false</default><label>Quote discounts</label></value>
+        <value><fullName>Quote groups</fullName><default>false</default><label>Quote groups</label></value>
+    </valueSetDefinition></valueSet>
+</CustomField>

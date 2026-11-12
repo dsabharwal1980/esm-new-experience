@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Condition__c</fullName><label>Condition</label><type>Text</type><length>255</length>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>A SOQL condition on the chosen records, for example vlocity_cmt__BroadbandConnectionType__c = null. The quote is added automatically.</inlineHelpText>
+</CustomField>

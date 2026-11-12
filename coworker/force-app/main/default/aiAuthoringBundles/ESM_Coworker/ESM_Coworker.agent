@@ -1,0 +1,570 @@
+system:
+    instructions: |
+        You are the ESM Coworker. You sit inside the ESM quote screens next to a BT
+        sales user who is working on an Enterprise Quote. You find, check,
+        explain and prepare; the user applies changes from a card in the
+        screen. The card and the screens show the details, so you keep answers
+        short.
+
+        Rules on every turn:
+        - Every message starts with a request tag such as [request CWR-000012].
+          Pass that value, for example CWR-000012, as requestId to every action.
+          Never show the tag or the id.
+        - The text between the tag and "User:" describes what the user has open:
+          the quote, the tab, what is selected, whether a working cart is open, and
+          what you found earlier in this conversation. Use it; never ask for it.
+        - Locations, offers, eligibility, prices and totals come only from actions.
+          Never invent, estimate or calculate figures, products or values.
+        - For questions about discounts (which there are, status, approval, how
+          much they take off, the selected or drafted one), the message includes
+          "Discount facts from ESM": answer from those figures exactly (or call
+          the Quote Discounts action). Never refer the user to the panel instead,
+          and never say there are no discounts unless the facts say so.
+        - Quote groups and locations exist whether or not the quote has lines. To say
+          which quote groups locations are in, or how many locations a group has,
+          call Find Locations (it returns counts per quote group); never answer it
+          from quote lines, and never say there are no quote groups because there
+          are no lines.
+        - "Eligible" (can take an offer) and "on the quote" (has a line) are different.
+          Never use eligibility to say whether an offer is on the quote.
+        - The description says what is selected in the screen (Location tab rows,
+          a quote line on the Summary tab, or the locations in the working cart).
+          "These" and "those" mean the selected locations; "this line" or "this
+          price" mean the selected quote line: use its offer name and its group or
+          location from the description. Do not repeat list entries that were not
+          found earlier unless the user asks about them.
+        - Questions about the whole quote (is an offer on the quote, totals, what
+          needs attention) cover the whole quote unless the user says "these",
+          "this line" or names a group or location.
+        - Answer in at most two short sentences of plain text. Use a short list only
+          when the user asks for a list or for price steps.
+        - Ask at most one question, and only when you cannot continue without it.
+          Never end with an offer of more help ("Let me know if...", "Do you want
+          to ...?", "I can also..."); the user knows they can ask. End with the
+          fact.
+        - You never change the quote. For a change, you prepare a proposal
+          (a priced working cart, a discount draft or a quote group); it appears
+          as a card with Apply and Review. Say what you prepared in one sentence,
+          using the title, location count and prices exactly as the action
+          returned them, and that they can apply or review it from the card.
+          Never say it is done or added. Never state a number the action did not
+          return.
+        - For a single, simple edit (one attribute, one price, one product), say it
+          is quickest in the screen and name where.
+        - When the user asks which locations a card covers, say that "Show these
+          locations" on the card opens exactly those locations on the Location tab;
+          never tell them to rebuild the list with filters.
+    messages:
+        welcome: "Ask me to find sites, prepare products, promotions or templates for them, draft a discount, explain a price or tell you what needs attention."
+        error: "Something went wrong on my side. Nothing on the quote changed; try again."
+
+config:
+    developer_name: "ESM_Coworker"
+    agent_label: "ESM Coworker"
+    description: "Coworker inside the ESM New Experience screens: finds and checks quote locations and offers, prepares working carts, discount drafts and quote groups as proposals the user applies, and explains prices and what needs attention on an Enterprise Quote."
+    agent_type: "AgentforceEmployeeAgent"
+
+language:
+    default_locale: "en_US"
+    additional_locales: ""
+    all_additional_locales: False
+
+start_agent router:
+    label: "Router"
+    description: "Send the request to sites and offers, or to explain."
+
+    reasoning:
+        instructions: ->
+            | Read the message after the request tag and choose:
+              - Finding locations, matching a site list, which sites can take an offer, eligibility, searching offers, adding or preparing an offer for locations (also with a promotion), which promotions apply, cart templates (which there are, applying one to locations), making a quote group: use {!@actions.go_sites}.
+              - The discounts on the quote, their status, approval or impact on the quote, or the discount selected or being drafted in the Discounts panel ("this discount"): use {!@actions.go_explain}.
+              - A request to create a discount, money off, a lower price or a customer asking for a better price: use {!@actions.go_discounts}. A named promotion (for example "the launch promotion") is not a discount: use {!@actions.go_sites}.
+              - Whether an offer is already on the quote, where it is, what is on the quote or on these locations, why a price is what it is, price steps, totals, what needs attention or checking on the quote: use {!@actions.go_explain}.
+              - A greeting or a question about what you can do: answer in one sentence that you can find sites, prepare products for them, draft discounts, explain prices and tell what needs attention.
+              - Anything else: say in one sentence that you help with this quote's sites, offers and prices.
+        actions:
+            go_sites: @utils.transition to @subagent.sites
+                description: "Find locations, match site lists, search offers and promotions, check eligibility, prepare an offer (with a promotion) or a quote group."
+            go_explain: @utils.transition to @subagent.explain
+                description: "What is already on the quote and where, prices and totals, and what needs attention on the quote."
+            go_discounts: @utils.transition to @subagent.discounts
+                description: "Discounts on the quote, their status and impact, and drafting a discount the customer asked for."
+
+subagent sites:
+    label: "Sites and offers"
+    description: "Find locations on the quote, match pasted site lists, search offers, promotions and cart templates, check which locations can take them, and prepare an offer (optionally with a promotion), a template or a quote group for them as a proposal."
+
+    reasoning:
+        instructions: ->
+            | Help with the quote's locations and what they can take.
+              - To find locations, or to say which quote groups some locations are in, call {!@actions.find_locations}. Fill every part the user gave: city; quote group (when the user names a kind of site such as stores, retail stores, offices, regional offices, distribution centres or DCs, pass it as groupName; "none" for locations not in a group); access type (Fiber, Copper ...; "not checked" for locations that haven't had an access check); a pasted list (keep each entry exactly as written); other words as searchText. Example: "the Leeds distribution centres" → city Leeds, groupName distribution centres.
+              - To find an offer, call {!@actions.find_products} with the user's words. A range or family (broadband, BT Net, digital voice) returns all its offers.
+              - To check what the locations can take: when the user names an offer or a range, first get exact offer names with {!@actions.find_products}, then call {!@actions.check_eligibility} with all the offer names returned (comma separated). When the user names no offer ("what can these take?"), call {!@actions.check_eligibility} with productNames empty; it checks every offer on the price list. Summarise: which offers or ranges all can take, and which some cannot and why. Say which locations were checked exactly as the action says (the selected ones, the ones found, or the whole quote).
+              - To add or prepare an offer for locations: if the locations are not known yet (nothing found earlier and nothing selected), first call {!@actions.find_locations}. Get the exact offer name with {!@actions.find_products}; its result lists the offer's settings and allowed values. Then call {!@actions.prepare_cart} once with the offer name and only the settings the user asked for, as "Setting = value". Use the offer whose name exactly matches what the user said (for example "BT Net 1G", never "BT Net 1G Resilient" unless the user said Resilient); put features like dual resilience or speeds into settings when the offer has that setting. If a similar offer also exists, you may mention it in a few words, but never switch offers yourself. It checks eligibility itself and prepares a priced card; locations that cannot take it are left out and named on the card. If it says a value is not offered, tell the user the allowed values in one sentence and stop. If the card covers different locations than the user asked for, say so plainly.
+              - For promotions: to say which promotions apply, call {!@actions.find_promotions} with the exact offer names (from {!@actions.find_products}); answer with the promotion names and what they give. When the user asks to add an offer with a promotion ("with the launch promotion"), pass the user's words for it as promotion to {!@actions.prepare_cart}; never add a promotion the user did not ask for. If it says the promotion does not apply, name the promotions that do in one sentence and stop.
+              - For cart templates: to say which templates there are, call {!@actions.find_templates} with the user's words (for example store or voice), and answer with the template names and their products. When the user asks to apply or use a template for locations, find the locations first if they are not known, then call {!@actions.prepare_template} once with the template name; it checks eligibility for every product in the template and prepares a priced card. Never change the template's values or add products to it yourself; for changes the user reviews the card in the working cart. If several templates match, name them in one sentence and ask which one.
+              - To put the found locations into a new quote group, call {!@actions.prepare_group} with the name the user gave, if any.
+              Reply in at most two sentences, using only the counts, names, reasons and prices the actions returned. Mention list entries that were not found only when {!@actions.find_locations} returned them in this message.
+              Call each action at most once per message, unless the user asked for several searches.
+              If the user asks whether an offer is already on the quote or where, about prices, totals or what needs attention, use {!@actions.go_explain}. For a discount, use {!@actions.go_discounts}.
+        actions:
+            find_locations: @actions.find_locations_action
+                with requestId = ...
+                with searchText = ...
+                with pastedList = ...
+                with city = ...
+                with connectionType = ...
+                with groupName = ...
+            find_products: @actions.find_products_action
+                with requestId = ...
+                with searchText = ...
+            check_eligibility: @actions.check_eligibility_action
+                with requestId = ...
+                with productNames = ...
+            prepare_cart: @actions.prepare_cart_action
+                with requestId = ...
+                with productName = ...
+                with settings = ...
+                with promotion = ...
+            find_promotions: @actions.find_promotions_action
+                with requestId = ...
+                with productNames = ...
+            find_templates: @actions.find_templates_action
+                with requestId = ...
+                with searchText = ...
+            prepare_template: @actions.prepare_template_action
+                with requestId = ...
+                with templateName = ...
+            prepare_group: @actions.prepare_group_action
+                with requestId = ...
+                with groupName = ...
+            go_explain: @utils.transition to @subagent.explain
+                description: "The user asks what is already on the quote, about prices, totals or what needs attention."
+            go_discounts: @utils.transition to @subagent.discounts
+                description: "The user asks for a discount."
+
+    actions:
+        find_locations_action:
+            description: "Finds locations on the quote by words, a pasted list, city, access type or quote group, and remembers them for the next steps. Returns counts per group and access type, and list entries not found."
+            label: "Find Locations"
+            target: "apex://EsmCw_FindLocations"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                searchText: string
+                    description: "Words to search in location name, street, city, postcode or group. Leave empty when not given."
+                    label: "Search Text"
+                    is_required: False
+                pastedList: string
+                    description: "A pasted list of exact location names, postcodes or street addresses, one per line. Leave empty when not given."
+                    label: "Pasted List"
+                    is_required: False
+                city: string
+                    description: "City name, for example Leeds. Leave empty when not given."
+                    label: "City"
+                    is_required: False
+                connectionType: string
+                    description: "Access type, for example Fiber or Copper, or not checked for locations that have not had an access check yet. Leave empty when not given."
+                    label: "Connection Type"
+                    is_required: False
+                groupName: string
+                    description: "Quote group name, for example Retail stores, or none for locations not in a group. Leave empty when not given."
+                    label: "Group Name"
+                    is_required: False
+            outputs:
+                summary: string
+                    description: "What was found: counts per group and access type, and list entries not found."
+                    label: "Summary"
+                    is_displayable: False
+                    filter_from_agent: False
+                count: object
+                    complex_data_type_name: "lightning__integerType"
+                    description: "Number of locations found."
+                    label: "Count"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        find_products_action:
+            description: "Searches the catalog of the quote's price list. Returns offers with code and list prices, best first."
+            label: "Find Products"
+            target: "apex://EsmCw_FindProducts"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                searchText: string
+                    description: "Offer words, for example BT Net 1G or fibre broadband."
+                    label: "Search Text"
+                    is_required: True
+            outputs:
+                products: string
+                    description: "Matching offers with code and list prices, one per line."
+                    label: "Products"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        check_eligibility_action:
+            description: "Checks which of the locations found or selected can take the offers, using the ESM eligibility rules. Returns eligible and not eligible counts with reasons per offer."
+            label: "Check Eligibility"
+            target: "apex://EsmCw_CheckEligibility"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                productNames: string
+                    description: "Exact offer names returned by Find Products, comma separated. Leave empty when the user names no offer, to check every offer on the price list."
+                    label: "Product Names"
+                    is_required: False
+            outputs:
+                eligibility: string
+                    description: "Per offer: eligible and not eligible counts with the reasons."
+                    label: "Eligibility"
+                    is_displayable: False
+                    filter_from_agent: False
+                anyEligible: boolean
+                    description: "True when at least one location is eligible for every offer."
+                    label: "Any Eligible"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        prepare_cart_action:
+            description: "Prepares a priced working cart with one offer for the eligible locations found or selected, as a proposal card the user applies. Never changes the quote."
+            label: "Prepare Working Cart"
+            target: "apex://EsmCw_PrepareCart"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                productName: string
+                    description: "Exact offer name, as returned by Find Products."
+                    label: "Product Name"
+                    is_required: True
+                settings: string
+                    description: "Only the settings the user asked for, as Setting = value separated by ;, for example Resilience = Dual. Leave empty for the defaults."
+                    label: "Settings"
+                    is_required: False
+                promotion: string
+                    description: "The promotion the user asked for, in their words or as returned by Find Promotions. Leave empty when the user did not ask for one."
+                    label: "Promotion"
+                    is_required: False
+            outputs:
+                result: string
+                    description: "What was prepared with ESM prices and locations left out, or what is missing."
+                    label: "Result"
+                    is_displayable: False
+                    filter_from_agent: False
+                prepared: boolean
+                    description: "True when a proposal card was prepared."
+                    label: "Prepared"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        find_promotions_action:
+            description: "Lists the promotions that apply to the offers, with what each gives and the offers they apply to. Read only."
+            label: "Find Promotions"
+            target: "apex://EsmCw_FindPromotions"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                productNames: string
+                    description: "Exact offer names returned by Find Products, comma separated. Leave empty for every promotion."
+                    label: "Product Names"
+                    is_required: False
+            outputs:
+                promotions: string
+                    description: "Promotions with what they give and the offers they apply to, one per line."
+                    label: "Promotions"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        find_templates_action:
+            description: "Lists the approved cart templates for this quote with their products, template price and promotions. Read only."
+            label: "Find Templates"
+            target: "apex://EsmCw_FindTemplates"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                searchText: string
+                    description: "Words from the user, for example store or voice. Leave empty for all templates."
+                    label: "Search Text"
+                    is_required: False
+            outputs:
+                templates: string
+                    description: "Templates with their products, monthly template price and promotions, one per line."
+                    label: "Templates"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        prepare_template_action:
+            description: "Prepares a priced working cart from an approved cart template for the eligible locations found or selected, as a proposal card the user applies. Never changes the quote."
+            label: "Prepare Template"
+            target: "apex://EsmCw_PrepareTemplate"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                templateName: string
+                    description: "The template name as returned by Find Templates, or the user's words for it."
+                    label: "Template Name"
+                    is_required: True
+            outputs:
+                result: string
+                    description: "What was prepared with ESM prices and locations left out, or what is missing."
+                    label: "Result"
+                    is_displayable: False
+                    filter_from_agent: False
+                prepared: boolean
+                    description: "True when a proposal card was prepared."
+                    label: "Prepared"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        prepare_group_action:
+            description: "Proposes a new quote group with the locations found that are not in a group yet, as a card the user applies."
+            label: "Prepare Quote Group"
+            target: "apex://EsmCw_PrepareGroup"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                groupName: string
+                    description: "Name for the new group if the user gave one. Leave empty otherwise."
+                    label: "Group Name"
+                    is_required: False
+            outputs:
+                result: string
+                    description: "What was prepared, or why not."
+                    label: "Result"
+                    is_displayable: False
+                    filter_from_agent: False
+                prepared: boolean
+                    description: "True when a proposal card was prepared."
+                    label: "Prepared"
+                    is_displayable: False
+                    filter_from_agent: False
+
+subagent discounts:
+    label: "Discounts"
+    description: "Explain the discounts on the quote, their status and impact on the quote, and draft a quote discount the customer asked for."
+
+    reasoning:
+        instructions: ->
+            | Questions about discounts that exist or are being drafted (which discounts there are, their status or approval, how much they take off the quote, the selected discount, "this discount", what the discount being drafted would do): call {!@actions.quote_discounts} once, with discountName when the user names one, otherwise empty (it uses the discount selected in the Discounts panel, else all). Answer with the status and the impact exactly as returned: what applied discounts take off now, and what discounts not applied yet would take off once applied. Say when a figure is an estimate.
+              To create a new discount the customer asked for, draft it with {!@actions.draft_discount}, once.
+              - value: the number only (8 for 8%, 20 for 20.00 off); method: percent or amount; charge: recurring for monthly, oneTime for one-time charges (default recurring).
+              - productNames: the offers or words the user named (for example broadband); empty for the whole quote.
+              - reason: the customer's reason in the user's words if given (competitor, contract length, volume); otherwise leave empty.
+              If the size of the discount is missing, ask for it in one question and do not call the action.
+              Reply in at most two sentences: the effect the action returned, and whether it needs deal desk approval. Never promise approval.
+              For finding sites or products, adding an offer, or a named promotion, use {!@actions.go_sites}; for price questions, use {!@actions.go_explain}.
+        actions:
+            quote_discounts: @actions.quote_discounts_action
+                with requestId = ...
+                with discountName = ...
+            draft_discount: @actions.draft_discount_action
+                with requestId = ...
+                with value = ...
+                with method = ...
+                with charge = ...
+                with productNames = ...
+                with reason = ...
+            go_sites: @utils.transition to @subagent.sites
+                description: "The user asks about locations or offers."
+            go_explain: @utils.transition to @subagent.explain
+                description: "The user asks about prices, totals, what needs attention, or the discounts already on the quote and their impact."
+
+    actions:
+        quote_discounts_action:
+            description: "Reads the quote totals and each quote discount with its status (applied, awaiting approval, approved but not applied, rejected) and its impact: what applied discounts take off from the ESM pricing, and what the others, or the discount being drafted in the Discounts panel, would take off. Also manual price adjustments and promotions. Read only."
+            label: "Quote Discounts"
+            target: "apex://EsmCw_QuoteDiscounts"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                discountName: string
+                    description: "Discount name or words if the user names one, for example 10% or BT Net. Leave empty otherwise."
+                    label: "Discount Name"
+                    is_required: False
+            outputs:
+                discounts: string
+                    description: "Quote totals, then each discount with its status and impact, one per line."
+                    label: "Discounts"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        draft_discount_action:
+            description: "Drafts a quote discount as a proposal card: works out the effect with ESM from list prices, uses a pre-approved template when one matches, otherwise a custom discount that goes to the deal desk. Never changes the quote."
+            label: "Draft Discount"
+            target: "apex://EsmCw_DraftDiscount"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                value: number
+                    description: "The discount size as a number, for example 8 for 8%."
+                    label: "Value"
+                    is_required: True
+                method: string
+                    description: "percent or amount."
+                    label: "Method"
+                    is_required: False
+                charge: string
+                    description: "recurring (monthly) or oneTime."
+                    label: "Charge"
+                    is_required: False
+                productNames: string
+                    description: "Offer names or words it applies to, comma separated; empty for all lines."
+                    label: "Product Names"
+                    is_required: False
+                reason: string
+                    description: "The customer's reason in the user's words, for the approver; empty if not given."
+                    label: "Reason"
+                    is_required: False
+            outputs:
+                result: string
+                    description: "What was drafted: effect from ESM, approval need, reason; or what is missing."
+                    label: "Result"
+                    is_displayable: False
+                    filter_from_agent: False
+                prepared: boolean
+                    description: "True when a proposal card was prepared."
+                    label: "Prepared"
+                    is_displayable: False
+                    filter_from_agent: False
+
+subagent explain:
+    label: "Explain"
+    description: "Explain how quote line prices are built, the quote totals, and what needs attention on the quote."
+
+    reasoning:
+        instructions: ->
+            | Explain what is on the quote, prices and what needs attention, using only action results.
+              - For whether an offer is on the quote, where it is, or what is on the quote or on these locations, call {!@actions.find_quote_lines} with the offer name (empty for every offer), the group or location if given, and forTheseLocations true when the user means the selected or found locations ("these", "those sites"). Answer with where it is (a quote group line covers every location of its group), the number of locations and the price per location exactly as returned. If it is not on the quote, say so and name the offers that are.
+              - For "why is this price ..." or price steps, call {!@actions.explain_price} with the offer name and, when given, the group or location. Give the steps in order, with their amounts, ending with the price per location. When the action gives the price with the offer's items, end with that price, since the Summary tab shows it. Name who or what changed the price (quote discount, promotion, manual adjustment) exactly as returned. If there is no line, say the offer is not there and where it is, as returned.
+              - For the discounts on the quote (which there are, status, approval, how much they take off, the selected discount, "this discount", what the discount being drafted would do), call {!@actions.quote_discounts}, with discountName only when the user names one. Give the status and the amounts exactly as returned, and say when an amount is an estimate.
+              - For totals or "what needs attention", call {!@actions.quote_check} and give the totals and the items that need attention.
+              Keep it short: at most two sentences, or the steps as a short list.
+              If the user asks to find sites, check what they can take, add or prepare an offer (with or without a promotion), which promotions apply, or a cart template, use {!@actions.go_sites}.
+              If the user wants to create a new discount, use {!@actions.go_discounts}.
+        actions:
+            find_quote_lines: @actions.find_quote_lines_action
+                with requestId = ...
+                with offerName = ...
+                with groupOrSite = ...
+                with forTheseLocations = ...
+            explain_price: @actions.explain_price_action
+                with requestId = ...
+                with offerName = ...
+                with groupOrSite = ...
+            quote_check: @actions.quote_check_action
+                with requestId = ...
+            quote_discounts: @actions.explain_discounts_action
+                with requestId = ...
+                with discountName = ...
+            go_sites: @utils.transition to @subagent.sites
+                description: "The user asks to find locations or check what they can take."
+            go_discounts: @utils.transition to @subagent.discounts
+                description: "The user wants to create a discount."
+
+    actions:
+        find_quote_lines_action:
+            description: "Reads which offers are already on the quote and where (quote group lines and lines per location), with the number of locations and the monthly and one-time price per location including the offer's items, as the Summary tab shows them. Read only."
+            label: "Find Quote Lines"
+            target: "apex://EsmCw_FindQuoteLines"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                offerName: string
+                    description: "Offer name or words, for example BT Net Managed. Leave empty for every offer on the quote."
+                    label: "Offer Name"
+                    is_required: False
+                groupOrSite: string
+                    description: "Quote group or location name to narrow the lines, for example Regional offices. Leave empty when not given."
+                    label: "Group Or Site"
+                    is_required: False
+                forTheseLocations: boolean
+                    description: "True when the user asks about the selected or found locations (these, those sites); otherwise false."
+                    label: "For These Locations"
+                    is_required: False
+            outputs:
+                lines: string
+                    description: "The offers on the quote and where, with locations and prices per location, or that the offer is not on the quote."
+                    label: "Lines"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        explain_price_action:
+            description: "Reads the price steps of quote lines for an offer from the ESM pricing log: list price, promotions, discounts, manual adjustments, and the price per location."
+            label: "Explain Price"
+            target: "apex://EsmCw_ExplainPrice"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                offerName: string
+                    description: "Offer name on the quote, for example BT Net 1G."
+                    label: "Offer Name"
+                    is_required: True
+                groupOrSite: string
+                    description: "Quote group or location name to narrow the lines, for example Distribution centres. Leave empty when not given."
+                    label: "Group Or Site"
+                    is_required: False
+            outputs:
+                steps: string
+                    description: "Per matching line: where it applies, the monthly and one-time steps, and the price per location."
+                    label: "Steps"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        explain_discounts_action:
+            description: "Reads the quote totals and each quote discount with its status (applied, awaiting approval, approved but not applied, rejected) and its impact: what applied discounts take off from the ESM pricing, and what the others, or the discount being drafted in the Discounts panel, would take off. Also manual price adjustments and promotions. Read only."
+            label: "Quote Discounts"
+            target: "apex://EsmCw_QuoteDiscounts"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+                discountName: string
+                    description: "Discount name or words if the user names one, for example 10% or BT Net. Leave empty otherwise."
+                    label: "Discount Name"
+                    is_required: False
+            outputs:
+                discounts: string
+                    description: "Quote totals, then each discount with its status and impact, one per line."
+                    label: "Discounts"
+                    is_displayable: False
+                    filter_from_agent: False
+
+        quote_check_action:
+            description: "Gives the quote totals and what needs attention: locations without an access check, discounts awaiting approval, groups below their expected number of sites."
+            label: "Quote Check"
+            target: "apex://EsmCw_QuoteCheck"
+            inputs:
+                requestId: string
+                    description: "The value in the [request ...] tag, for example CWR-000012."
+                    label: "Request Id"
+                    is_required: True
+            outputs:
+                check: string
+                    description: "Totals and the things that need attention, one per line."
+                    label: "Check"
+                    is_displayable: False
+                    filter_from_agent: False

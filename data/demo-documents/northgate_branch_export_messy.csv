@@ -1,0 +1,26 @@
+Branch export - Northgate North East
+"exported by: area manager, 3 Nov 2026"
+
+Branch,Street,City,Zip,Requirement,Contract
+store 0010 newcastle upon tyne,19 High Street,Newcastle upon Tyne,NE1 1NE,FTTP 300Mb Enhanced,36 Months
+  Store 0020 Newcastle upon Tyne ,29 Station Road,Newcastle upon Tyne,NE1 2ZS,FTTP 300Mb Enhanced,36 Months
+Store 0030 Newcastle upon Tyne,39 Market Street,Newcastle upon Tyne,NE1 3NE,FTTP 300Mb Enhanced,36 Months
+store 0040 newcastle upon tyne,49 Church Lane,Newcastle upon Tyne,NE1 4ZS,FTTP 300Mb Enhanced,36 Months
+  Store 0050 Newcastle upon Tyne ,59 Victoria Road,Newcastle upon Tyne,NE1 5NE,Full Fibre 500 Pro,36 Months
+Store 0060 Newcastle upon Tyne,69 King Street,Newcastle upon Tyne,NE1 6ZS,full fibre 500 pro,36 Months
+store 0070 newcastle upon tyne,79 Queen Street,Newcastle upon Tyne,NE1 7NE,Full Fibre 500 Pro,36 Months
+  Store 0080 Newcastle upon Tyne ,89 Park Road,Newcastle upon Tyne,NE1 8ZS,full fibre 500 pro,36 Months
+Store 0090 Newcastle upon Tyne,99 Mill Lane,Newcastle upon Tyne,NE1 9NE,Full Fibre 500 Pro,36 Months
+store 0100 newcastle upon tyne,109 Bridge Street,Newcastle upon Tyne,NE1 1ZS,full fibre 500 pro,36 Months
+
+  Store 0110 Newcastle upon Tyne ,119 High Street,Newcastle upon Tyne,NE1 2NE,Full Fibre 500 Pro,36 Months
+Store 0120 Newcastle upon Tyne,129 Station Road,Newcastle upon Tyne,NE1 3ZS,full fibre 500 pro,36 Months
+store 0130 newcastle upon tyne,139 Market Street,Newcastle upon Tyne,NE1 4NE,Full Fibre 500 Pro,36 Months
+  Store 0140 Newcastle upon Tyne ,149 Church Lane,Newcastle upon Tyne,NE1 5ZS,full fibre 500 pro,36 Months
+Store 0150 Newcastle upon Tyne,159 Victoria Road,Newcastle upon Tyne,NE1 6NE,Full Fibre 500 Pro,36 Months
+store 0160 newcastle upon tyne,169 King Street,Newcastle upon Tyne,NE1 7ZS,full fibre 500 pro,36 Months
+  Store 0170 Newcastle upon Tyne ,179 Queen Street,Newcastle upon Tyne,NE1 8NE,Full Fibre 500 Pro,36 Months
+Store 0180 Newcastle upon Tyne,189 Park Road,Newcastle upon Tyne,NE1 9ZS,full fibre 500 pro,36 Months
+store 0190 newcastle upon tyne,19 Mill Lane,Newcastle upon Tyne,NE1 1NE,Full Fibre 500 Pro,36 Months
+  Store 0200 Newcastle upon Tyne ,29 Bridge Street,Newcastle upon Tyne,NE1 2ZS,full fibre 500 pro,36 Months
+Store 0060 Newcastle upon Tyne,69 King Street,Newcastle upon Tyne,NE1 6ZS,Full Fibre 500 Pro,36 Months

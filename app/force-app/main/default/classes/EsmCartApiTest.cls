@@ -111,10 +111,22 @@ private class EsmCartApiTest {
         System.assertNotEquals(null, added.get('createdId'));
         vlocity_cmt__QuoteDiscount__c d = [SELECT Id, vlocity_cmt__AppliesToAllItems__c, (SELECT vlocity_cmt__AdjustmentValue__c FROM vlocity_cmt__QuoteDiscountPricing__r), (SELECT Id FROM vlocity_cmt__QuoteDiscountItems__r) FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :String.valueOf(added.get('createdId'))];
         System.assertEquals(false, d.vlocity_cmt__AppliesToAllItems__c);
-        System.assertEquals(-5, d.vlocity_cmt__QuoteDiscountPricing__r[0].vlocity_cmt__AdjustmentValue__c);
         System.assertEquals(1, d.vlocity_cmt__QuoteDiscountItems__r.size());
         Map<String, Object> list1 = callGet('discounts', new Map<String, String>{ 'cartId' => q.Id });
         System.assertEquals(1, ((List<Object>) list1.get('discounts')).size());
+        if (d.vlocity_cmt__QuoteDiscountPricing__r.isEmpty()) {
+            // with the approval process active, a custom discount is held: no pricing (no price changes) until it is approved
+            System.assertEquals(true, ((Map<String, Object>) ((List<Object>) list1.get('discounts'))[0]).get('held'));
+            System.assertEquals('percent', EsmCartApi.heldPricing([SELECT vlocity_cmt__Description__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :d.Id].vlocity_cmt__Description__c).get('method'));
+            Boolean notYet = false;
+            try { EsmCartApi.applyApprovedDiscount(new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => d.Id }); } catch (Exception e) { notYet = e.getMessage().contains('not approved'); }
+            System.assert(notYet, 'cannot be applied before approval');
+            update new vlocity_cmt__QuoteDiscount__c(Id = d.Id, vlocity_cmt__ApprovalStatus__c = 'Approved');
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :d.Id], 'approved is not applied');
+            Map<String, Object> list2 = callPost('applydiscount', new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => d.Id });
+            System.assertEquals(1, list2.get('activated'), 'applied when the user chooses to');
+        }
+        System.assertEquals(-5, [SELECT vlocity_cmt__AdjustmentValue__c FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :d.Id LIMIT 1].vlocity_cmt__AdjustmentValue__c);
         // invalid input is refused with a plain message
         Map<String, Object> bad = callPost('adddiscount', new Map<String, Object>{ 'cartId' => q.Id, 'name' => 'Too much', 'method' => 'percent', 'value' => 150 });
         System.assert(String.valueOf(bad.get('error')).contains('100%'));
@@ -343,6 +355,9 @@ private class EsmCartApiTest {
         Map<String, Object> members = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'search' => 'Store', 'filters' => mf });
         Map<String, Object> without = callGet('memberlist', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'products' => 'without', 'addressStatuses' => new List<String>{ 'Valid' }, 'sort' => 'city' }) });
         Map<String, Object> ids = callGet('memberlistids', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'groupIds' => new List<String>{ 'none' }, 'sort' => 'group' }) });
+        Id oneMember = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :q.Id LIMIT 1].Id;
+        Map<String, Object> byIds = callGet('memberlistids', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'ids' => new List<String>{ oneMember } }) });
+        System.assertEquals(1, ((List<Object>) byIds.get('ids')).size(), byIds);
         Map<String, Object> mfacets = callGet('memberfacets', new Map<String, String>{ 'quoteId' => q.Id });
         QuoteLineItem rootLine = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :q.Id LIMIT 1];
         rootLine.vlocity_cmt__RootItemId__c = 'ref-1'; rootLine.vlocity_cmt__AssetReferenceId__c = 'ref-1'; update rootLine;

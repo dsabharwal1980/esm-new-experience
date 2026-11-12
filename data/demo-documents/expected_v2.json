@@ -1,0 +1,53 @@
+{
+ "Northgate_quick_start_12_stores.csv": [
+  12,
+  0,
+  []
+ ],
+ "Northgate_three_offers_by_site_type.xlsx": [
+  124,
+  0,
+  []
+ ],
+ "Northgate_new_openings_2027.xlsx": [
+  0,
+  24,
+  [
+   [
+    "Store 1519 Perth",
+    "postcode not valid"
+   ],
+   [
+    "Store 1520 Ely",
+    "town missing"
+   ]
+  ]
+ ],
+ "Northgate_attribute_check.xlsx": [
+  24,
+  0,
+  []
+ ],
+ "Northgate_unknown_products.xlsx": [
+  15,
+  0,
+  []
+ ],
+ "northgate_branch_export_messy.csv": [
+  20,
+  0,
+  [
+   [
+    "Store 0060 Newcastle upon Tyne",
+    "listed twice in the file"
+   ]
+  ]
+ ],
+ "Northgate_tender_workbook_multi_sheet.xlsx": [
+  42,
+  0,
+  []
+ ],
+ "Northgate_email_request.pdf": "AI-read: 4 on the quote (DC 0004, DC 0014, Office 0004, Office 0014 Leeds), 1 new (Store 1601 Wakefield), 1 needs input (the store on Briggate)",
+ "Northgate_sites_list.docx": "Refused: I can read Excel, CSV and PDF files"
+}

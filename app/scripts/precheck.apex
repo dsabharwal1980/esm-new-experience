@@ -25,6 +25,10 @@ try {
         found.add((String) p.get('vlocity_cmt__Type__c') + '_' + (String) p.get('vlocity_cmt__SubType__c'));
 } catch (Exception e) { }
 for (String n : need) { Boolean has = found.contains(n); out.add((has ? 'PASS ' : 'FAIL ') + 'integration procedure ' + n + ' active'); ok = ok && has; }
+// used by New deal / Add sites (address check) and Create Final Orders; the rest of the app works without them
+for (String n : new List<String>{ 'ESM_AddressValidation', 'b2bExpress_SalesOrder', 'ESM_BulkDeleteQuoteLineItems' }) out.add((found.contains(n) ? 'PASS ' : 'WARN ') + 'integration procedure ' + n + ' active' + (found.contains(n) ? '' : ' (needed for address checks / Create Final Orders / removing lines)'));
+Integer eqRt = [SELECT COUNT() FROM RecordType WHERE SobjectType = 'Order' AND DeveloperName IN ('MasterOrder', 'SubOrder')];
+out.add((eqRt == 2 ? 'PASS ' : 'WARN ') + 'Order record types MasterOrder and SubOrder (' + eqRt + ' of 2; needed for Create Final Orders)');
 
 // 4. Field access the app needs (granted by its permission sets if missing)
 for (String f : new List<String>{ 'vlocity_cmt__SalesConfigTemplate__c.vlocity_cmt__TemplateQuoteId__c' }) {

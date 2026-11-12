@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Coworker Request</label>
+    <pluralLabel>ESM Coworker Requests</pluralLabel>
+    <nameField><label>Request</label><type>AutoNumber</type><displayFormat>CWR-{000000}</displayFormat></nameField>
+    <deploymentStatus>Deployed</deploymentStatus>
+    <sharingModel>Private</sharingModel>
+    <externalSharingModel>Private</externalSharingModel>
+    <description>Short-term memory of the ESM Coworker: one record per request with its context, status, reply, proposals and what Apply created (for Undo). Holds no ESM logic; figures are snapshots of ESM results.</description>
+    <enableActivities>false</enableActivities>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableHistory>false</enableHistory>
+    <enableFeeds>false</enableFeeds>
+    <enableBulkApi>true</enableBulkApi>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+</CustomObject>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Title__c</fullName><label>Wording</label><type>Text</type><length>255</length>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>What the user reads. {n} is the number found; for One per record, {Name}, any field in braces and {diff} can be used.</inlineHelpText>
+</CustomField>

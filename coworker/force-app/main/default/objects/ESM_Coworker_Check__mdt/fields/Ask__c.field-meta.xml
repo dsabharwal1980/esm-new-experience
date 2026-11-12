@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Ask__c</fullName><label>Follow-up question</label><type>Text</type><length>255</length>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>Optional: a question the user can ask the coworker next, shown under the result.</inlineHelpText>
+</CustomField>

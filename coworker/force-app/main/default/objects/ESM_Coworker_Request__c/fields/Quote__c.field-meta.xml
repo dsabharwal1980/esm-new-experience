@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Quote__c</fullName><label>Quote</label><type>Lookup</type><referenceTo>Quote</referenceTo>
+    <relationshipName>ESM_Coworker_Requests</relationshipName><relationshipLabel>ESM Coworker Requests</relationshipLabel><deleteConstraint>SetNull</deleteConstraint>
+</CustomField>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Compare__c</fullName><label>Compare fields</label><type>Text</type><length>255</length>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>Optional, for One per record: two number fields to compare, for example vlocity_cmt__ExpectedMemberCount__c &gt; vlocity_cmt__MemberCount__c. {diff} in the title is the difference.</inlineHelpText>
+</CustomField>

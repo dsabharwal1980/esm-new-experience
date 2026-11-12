@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Search, ChevronLeft, ChevronRight, Loader2, Filter, CheckSquare, ClipboardList, Download, FolderPlus, X } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Loader2, Filter, CheckSquare, ClipboardList, Download, FolderPlus, X, MapPin, Upload } from 'lucide-react';
+import AddSitesPanel from './AddSitesPanel';
 import { api, type Context, type Member, type MemberFacets, type MemberFilters, type MemberIdResult, type ScopeParams } from '@/api/esmCart';
 import { btn } from './ui';
 import { AddedFilter, FilterChips, MultiSelect, SortSelect, presetRange, addedLabel, isRecent, ADDED_LABEL, type AddedPreset, Hl, words, QuickViews, downloadCsv } from './Filters';
@@ -19,6 +20,11 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; rows: Member[] }>({ total: 0, rows: [] });
   const [loading, setLoading] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [dropFile, setDropFile] = useState<File | null>(null);
+  const [addMode, setAddMode] = useState<'file' | 'one'>('file');
+  const [reload, setReload] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const pageSize = 15;
   const groups = ctx.scope.byGroup;
   const gid = (g: { id?: string; key: string }) => g.id ?? g.key;
@@ -39,7 +45,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
   const fKey = JSON.stringify(filters);
   const set = (patch: Partial<MemberFilters>) => { setPage(1); setQview(null); setF((x) => ({ ...x, ...patch })); };
   const filtered = !!search.trim() || Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
-  useEffect(() => { api.memberFacets(ctx.quote.id).then(setFacets).catch(() => setFacets(null)); }, [ctx.quote.id]);
+  useEffect(() => { api.memberFacets(ctx.quote.id).then(setFacets).catch(() => setFacets(null)); }, [ctx.quote.id, reload]);
   useEffect(() => {
     if (groupBy === 'group') return;
     const t = setTimeout(() => {
@@ -47,7 +53,7 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
       api.memberList(ctx.quote.id, page, pageSize, search.trim(), filters).then((data) => setData({ total: data.total, rows: data.rows })).finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(t);
-  }, [search, page, groupBy, ctx.quote.id, fKey]);
+  }, [search, page, groupBy, ctx.quote.id, fKey, reload]);
   const selectAllMatching = () => { setSelecting(true); api.memberListIds(ctx.quote.id, search.trim(), filters).then((r) => setMemberIds((x) => Array.from(new Set([...x, ...r.ids])))).finally(() => setSelecting(false)); };
   const nameOf = (list: { id?: string; name: string }[] | undefined, id: string) => list?.find((o) => (o.id ?? o.name) === id)?.name ?? id;
   const clearAll = () => { setPage(1); setF({ sort: f.sort }); setAdded({ p: 'any', c: {} }); setSearch(''); setQview(null); setPasteResult(null); };
@@ -127,14 +133,38 @@ export default function LocationsTab({ ctx, onAddProducts, onChanged }: { ctx: C
     'Quote Group': m.group ?? '', 'Address Status': m.addressStatus ?? '', Added: addedLabel(m.createdDate), Location: m.name,
   } as Record<string, string>)[c];
 
+  const openAdd = (file?: File | null, mode: 'file' | 'one' = 'file') => { setDropFile(file ?? null); setAddMode(mode); setAddOpen(true); };
+  const empty = !loading && !filtered && data.total === 0 && (ctx.scope.quoteTotal ?? ctx.scope.total) === 0;
+  const panel = <AddSitesPanel open={addOpen} onClose={() => setAddOpen(false)} quoteId={ctx.quote.id} groups={facets?.groups ?? []} existingNames={[]} initialFile={dropFile} startMode={addMode}
+    onAdded={(n) => { if (n) { setReload((r) => r + 1); onChanged?.(); } }} />;
+
+  if (empty) return (
+    <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+      <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f) openAdd(f); }}
+        className={'grid place-items-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 text-center ' + (dragging ? 'border-brand bg-blue-50' : 'border-gray-300')}>
+        <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-brand text-white"><MapPin className="size-7" /></span>
+        <h3 className="text-xl font-bold text-gray-900">Where does {ctx.quote.accountName ?? 'the customer'} need service?</h3>
+        <p className="max-w-lg text-sm text-gray-600">Drop the customer's site list here (Excel or CSV). You check a preview, fix anything in place, and the sites go into quote groups by type. Or add them one by one.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button onClick={() => openAdd()} className={btn.brand + ' px-4'}><Upload className="size-4" />Choose a file</button>
+          <button onClick={() => openAdd(null, 'one')} className={btn.neutral}>Add sites one by one</button>
+        </div>
+        <p className="text-xs text-gray-400">ESM checks every address in the background once the sites are on the quote.</p>
+      </div>
+      {panel}
+    </section>
+  );
+
   return (
     <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
+      {panel}
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-0.5 text-xs text-gray-600">Group by
           <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as 'none' | 'group')} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900"><option value="none">No Grouping</option><option value="group">Group</option></select></label>
         <label className="grid gap-0.5 text-xs text-gray-600">Displaying
           <select value={view} onChange={(e) => setView(e.target.value as 'location' | 'serviceability')} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900"><option value="location">All</option><option value="serviceability">Serviceability</option></select></label>
         {groupBy === 'none' && <div className="relative ml-auto w-72"><Search className="absolute left-2 top-2 size-4 text-gray-400" /><input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" placeholder="Search name, address, city, postcode, group" title="Searches location name, street, city, postal code and quote group" /></div>}
+        <button onClick={() => openAdd()} className={btn.neutral + (groupBy === 'none' ? '' : ' ml-auto')} title="Add sites from the customer's file, or one by one"><MapPin className="size-4" />Add sites</button>
         {groupBy === 'none' && <button onClick={() => setShowFilters(!showFilters)} title={showFilters ? 'Hide filters' : 'Show filters'} className={'rounded border p-1.5 ' + (showFilters ? 'border-brand text-brand' : 'border-gray-300 text-gray-600')}><Filter className="size-4" /></button>}
       </div>
       {groupBy === 'none' && showFilters && (

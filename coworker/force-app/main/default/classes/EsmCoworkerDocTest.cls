@@ -1,0 +1,231 @@
+@IsTest
+private class EsmCoworkerDocTest {
+    @TestSetup
+    static void setup() {
+        Account a = new Account(Name = 'Test Retail');
+        insert a;
+        Opportunity o = new Opportunity(Name = 'Test Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
+        insert o;
+        Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
+        Quote q = new Quote(Name = 'Doc EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        if (rts.containsKey('EnterpriseQuote')) q.RecordTypeId = rts.get('EnterpriseQuote').getRecordTypeId();
+        insert q;
+        String ff = '{"CAT":[{"attributeuniquecode__c":"TERM","attributedisplayname__c":"Contract term","attributeRunTimeInfo":{"values":[{"value":"12 months"},{"value":"24 months"},{"value":"36 months"}],"default":[{"value":"24 months"}]}}]}';
+        String bn = '{"CAT":[{"attributeuniquecode__c":"RES","attributedisplayname__c":"Resilience","attributeRunTimeInfo":{"values":[{"value":"Single"},{"value":"Dual"}],"default":[{"value":"Single"}]}}]}';
+        List<Product2> ps = new List<Product2>{
+            new Product2(Name = 'Full Fibre 500 Pro', ProductCode = 'T_FF500P', IsActive = true, Family = 'Broadband', vlocity_cmt__JSONAttribute__c = ff),
+            new Product2(Name = 'Full Fibre 500 Enhanced', ProductCode = 'T_FF500E', IsActive = true, Family = 'Broadband', vlocity_cmt__JSONAttribute__c = ff),
+            new Product2(Name = 'BT Net 1G', ProductCode = 'T_BTNET1G', IsActive = true, Family = 'BT Net', vlocity_cmt__JSONAttribute__c = bn) };
+        insert ps;
+        List<PricebookEntry> pbes = new List<PricebookEntry>();
+        for (Product2 p : ps) pbes.add(new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = p.Id, UnitPrice = 0, IsActive = true));
+        insert pbes;
+        vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = 'Retail stores', vlocity_cmt__QuoteId__c = q.Id);
+        insert g;
+        insert new List<vlocity_cmt__QuoteMember__c>{
+            new vlocity_cmt__QuoteMember__c(Name = 'Store 0001 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__PostalCode__c = 'LS1 1AA'),
+            new vlocity_cmt__QuoteMember__c(Name = 'Store 0002 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__PostalCode__c = 'LS1 2AA'),
+            new vlocity_cmt__QuoteMember__c(Name = 'DC 0004 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__PostalCode__c = 'LS1 5EB') };
+    }
+
+    class FakeEsm implements EsmCwEsm.Caller {
+        public List<String> calls = new List<String>();
+        public Map<String, Object> ip(String key, Map<String, Object> input) {
+            calls.add(key);
+            if (key == 'create_WorkingCart') {
+                Quote eq = [SELECT OpportunityId FROM Quote WHERE Id = :String.valueOf(input.get('SalesQuoteId'))];
+                Quote wc = new Quote(Name = 'WC', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId());
+                insert wc;
+                return new Map<String, Object>{ 'WorkingCartId' => wc.Id };
+            }
+            if (key.startsWith('AddQMQGToWC_CopyToEQ')) {
+                Product2 p = [SELECT Id FROM Product2 WHERE ProductCode = 'T_FF500P'];
+                PricebookEntry pbe = [SELECT Id FROM PricebookEntry WHERE Product2Id = :p.Id LIMIT 1];
+                insert new QuoteLineItem(QuoteId = String.valueOf(input.get('SalesQuoteId')), Product2Id = p.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0);
+            }
+            return new Map<String, Object>{ 'code' => 202 };
+        }
+        public Map<String, Object> action(String name, Map<String, Object> params) {
+            calls.add(name);
+            if (name == 'vlocity_cmt__B2BCmexCreateQuoteMembersInvocable') {
+                List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
+                for (Object o : (List<Object>) JSON.deserializeUntyped(String.valueOf(params.get('members')))) {
+                    Map<String, Object> m = (Map<String, Object>) o;
+                    ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__QuoteId__c = String.valueOf(params.get('quoteId')),
+                        vlocity_cmt__StreetAddress__c = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
+                }
+                insert ms;
+            }
+            if (name == 'vlocity_cmt__CpqCartAddProductInvocable') {
+                Product2 p = [SELECT Id FROM Product2 WHERE ProductCode = 'T_FF500P'];
+                PricebookEntry pbe = [SELECT Id FROM PricebookEntry WHERE Product2Id = :p.Id LIMIT 1];
+                insert new QuoteLineItem(QuoteId = String.valueOf(params.get('cartId')), Product2Id = p.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0);
+            }
+            if (name == 'vlocity_cmt__B2BCmexAsyncJobStatusInvocable') return new Map<String, Object>{ 'asyncJobFound' => false };
+            return new Map<String, Object>();
+        }
+    }
+
+    static User me() {
+        User u = [SELECT Id FROM User WHERE Id = :UserInfo.getUserId()];
+        PermissionSet ps = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Coworker_Access'];
+        if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId = :u.Id AND PermissionSetId = :ps.Id] == 0)
+            System.runAs(u) { insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = ps.Id); }
+        return u;
+    }
+
+    static void catalog() {
+        List<Object> cat = new List<Object>();
+        for (PricebookEntry e : [SELECT Id, Product2Id, Product2.Name, Product2.Family, Product2.ProductCode FROM PricebookEntry WHERE Product2.ProductCode LIKE 'T_%'])
+            cat.add(new Map<String, Object>{ 'id' => e.Product2Id, 'name' => e.Product2.Name, 'family' => e.Product2.Family, 'code' => e.Product2.ProductCode, 'pricebookEntryId' => e.Id });
+        EsmCwDocument.catalogOverride = cat;
+    }
+
+    static List<Object> rows() {
+        return new List<Object>{
+            new Map<String, Object>{ 'name' => 'Store 0001 Leeds', 'service' => 'Full Fibre 500', 'term' => '48 months' },
+            new Map<String, Object>{ 'name' => 'Store 0002', 'service' => 'Full Fibre 500', 'term' => '48 months' },
+            new Map<String, Object>{ 'name' => 'DC 0004 Leeds', 'service' => 'BT Net 1G', 'resilience' => 'Dual' },
+            new Map<String, Object>{ 'name' => 'Store 1301 York', 'street' => '14 Coney Street', 'town' => 'York', 'postcode' => 'YO1 9QL', 'type' => 'Retail store', 'service' => 'Full Fibre 500', 'term' => '48 months' },
+            new Map<String, Object>{ 'name' => 'Store 1311 Coventry', 'street' => '7 Hertford Street', 'town' => 'Coventry', 'postcode' => '', 'service' => 'Full Fibre 500' },
+            new Map<String, Object>{ 'name' => 'Store 1312 Hull', 'street' => '9 Whitefriargate', 'town' => 'Hull', 'postcode' => 'HU1 XYZ', 'service' => 'Full Fibre 500' },
+            new Map<String, Object>{ 'name' => 'Store 0001 Leeds', 'service' => 'Full Fibre 500' },
+            new Map<String, Object>{ 'name' => 'Store', 'service' => 'Full Fibre 500' } };
+    }
+
+    @IsTest
+    static void sitesThatAlreadyHaveAProduct() {
+        Quote q = [SELECT Id FROM Quote WHERE Name = 'Doc EQ'];
+        vlocity_cmt__QuoteMember__c s1 = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 0001 Leeds'];
+        vlocity_cmt__QuoteMember__c s2 = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 0002 Leeds'];
+        PricebookEntry enh = [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2.ProductCode = 'T_FF500E'];
+        PricebookEntry pro = [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2.ProductCode = 'T_FF500P'];
+        QuoteLineItem had = new QuoteLineItem(QuoteId = q.Id, Product2Id = enh.Product2Id, PricebookEntryId = enh.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__QuoteMemberId__c = s1.Id);
+        insert had;
+        Map<String, Object> line = new Map<String, Object>{ 'key' => 'l1', 'source' => 'row 5', 'productId' => pro.Product2Id, 'productName' => 'Full Fibre 500 Pro',
+            'memberIds' => new List<Object>{ s1.Id, s2.Id }, 'newRows' => new List<Object>() };
+        Map<String, Object> payload = new Map<String, Object>{ 'quoteId' => q.Id, 'lines' => new List<Object>{ line }, 'questions' => new List<Object>() };
+        Test.startTest();
+        EsmCwDocument.checkExisting(q.Id, payload);
+        List<Object> qs = (List<Object>) payload.get('questions');
+        System.assertEquals(1, qs.size(), qs);
+        Map<String, Object> x = (Map<String, Object>) qs[0];
+        System.assert(String.valueOf(x.get('label')).startsWith('1 of the 2 sites for Full Fibre 500 Pro already has Full Fibre 500 Enhanced'), x);
+        System.assertEquals(3, ((List<Object>) x.get('choices')).size());
+        EsmCwDocument.answer(payload, new Map<String, Object>{ (String) x.get('id') => 'skip' });
+        System.assertEquals(new List<Object>{ s2.Id }, line.get('memberIds'));
+        EsmCwDocument.answer(payload, new Map<String, Object>{ (String) x.get('id') => 'replace' });
+        System.assertEquals(2, ((List<Object>) line.get('memberIds')).size());
+        System.assertEquals(new List<Object>{ had.Id }, line.get('replaceRootIds'));
+        EsmCwDocument.answer(payload, new Map<String, Object>{ (String) x.get('id') => 'add' });
+        System.assertEquals(null, line.get('replaceRootIds'));
+        Test.stopTest();
+        System.assertEquals(0, EsmCwDocument.openQuestions(payload));
+    }
+
+    @IsTest
+    static void planAnswersApplyUndo() {
+        System.runAs(me()) {
+            FakeEsm fake = new FakeEsm();
+            EsmCwEsm.caller = fake;
+            EsmCoworkerApi.runInBackground = false;
+            EsmCoworkerPlanJob.chain = false;
+            EsmCoworkerApplyJob.chain = false;
+            EsmCoworkerPlanBatch.chain = false;
+            catalog();
+            Quote q = [SELECT Id FROM Quote WHERE Name = 'Doc EQ'];
+            Map<String, Object> created = EsmCoworkerApi.createDocument(new Map<String, Object>{ 'quoteId' => q.Id, 'fileName' => 'sites.xlsx', 'rows' => rows() });
+            Id rid = (Id) String.valueOf(created.get('requestId'));
+            Test.startTest();
+            new EsmCoworkerDocJob(rid, 'sites.xlsx', rows(), null).execute(null);
+            ESM_Coworker_Request__c r = EsmCoworkerStore.load(rid);
+            System.assertEquals('Done', r.Status__c, r.Reply__c + ' :: ' + r.Result__c);
+            Map<String, Object> p = EsmCoworkerStore.proposal(r, 'p1');
+            Map<String, Object> pl = (Map<String, Object>) p.get('payload');
+            System.assertEquals(3, pl.get('onQuote'), JSON.serialize(pl.get('needInput')));
+            System.assertEquals(1, ((List<Object>) pl.get('newSites')).size());
+            System.assertEquals(4, ((List<Object>) pl.get('needInput')).size(), JSON.serialize(pl.get('needInput')));
+            List<Object> qs = (List<Object>) pl.get('questions');
+            System.assert(qs.size() >= 2, JSON.serialize(qs));   // which Full Fibre 500; 48 months not offered
+            // apply is blocked until every choice is made
+            Boolean blocked = false;
+            try { EsmCoworkerApi.runOp(rid, 'p1', 'apply', new Map<String, Object>()); } catch (Exception e) { blocked = e.getMessage().contains('choices'); }
+            System.assert(blocked);
+            Map<String, Object> answers = new Map<String, Object>();
+            Product2 pro = [SELECT Id FROM Product2 WHERE ProductCode = 'T_FF500P'];
+            for (Object o : qs) {
+                Map<String, Object> qq = (Map<String, Object>) o;
+                answers.put(String.valueOf(qq.get('id')), qq.get('kind') == 'offer' ? String.valueOf(pro.Id) : '36 months');
+            }
+            Boolean bad = false;
+            try { EsmCoworkerApi.saveAnswers(rid, 'p1', new Map<String, Object>{ 'answers' => new Map<String, Object>{ 'q1' => 'nonsense' } }); } catch (Exception e) { bad = true; }
+            System.assert(bad);
+            Map<String, Object> v = EsmCoworkerApi.saveAnswers(rid, 'p1', new Map<String, Object>{ 'answers' => answers });
+            pl = (Map<String, Object>) ((Map<String, Object>) ((List<Object>) v.get('proposals'))[0]).get('payload');
+            System.assertEquals(0, EsmCwDocument.openQuestions(pl));
+            // apply: new locations, then a working cart per offer line, then finish
+            EsmCoworkerApi.runOp(rid, 'p1', 'apply', new Map<String, Object>());
+            new EsmCoworkerApplyJob(rid, 'p1', 'apply').execute(null);
+            EsmCoworkerPlanBatch b = new EsmCoworkerPlanBatch(rid, 'p1', 'apply', 0);
+            List<String> steps = new List<String>();
+            for (String st : b.start(null)) steps.add(st);
+            System.assertEquals('members', steps[0]);
+            for (String st : steps) b.execute(null, new List<String>{ st });
+            b.finish(null);
+            EsmCoworkerPlanBatch f = new EsmCoworkerPlanBatch(rid, 'p1', 'finish', 0);
+            for (String st : f.start(null)) f.execute(null, new List<String>{ st });
+            f.finish(null);
+            p = EsmCoworkerStore.proposal(EsmCoworkerStore.load(rid), 'p1');
+            System.assertEquals('Applied', p.get('state'), JSON.serialize(p.get('result')));
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York'], 'renamed to the customer site name');
+            System.assert(fake.calls.contains('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable'));
+            // undo: lines first, then the locations it created
+            EsmCoworkerApi.runOp(rid, 'p1', 'undo', new Map<String, Object>());
+            new EsmCoworkerApplyJob(rid, 'p1', 'undo').execute(null);
+            EsmCoworkerPlanBatch u = new EsmCoworkerPlanBatch(rid, 'p1', 'undo', 0);
+            for (String st : u.start(null)) u.execute(null, new List<String>{ st });
+            u.finish(null);
+            delete [SELECT Id FROM QuoteLineItem WHERE QuoteId = :q.Id];
+            EsmCoworkerPlanBatch w = new EsmCoworkerPlanBatch(rid, 'p1', 'undowait', 0);
+            for (String st : w.start(null)) w.execute(null, new List<String>{ st });
+            w.finish(null);
+            Test.stopTest();
+            System.assertEquals('Undone', EsmCoworkerStore.proposal(EsmCoworkerStore.load(rid), 'p1').get('state'));
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York']);
+        }
+    }
+
+    @IsTest
+    static void pdfTextAndProblems() {
+        System.runAs(me()) {
+            EsmCoworkerApi.runInBackground = false;
+            catalog();
+            Quote q = [SELECT Id FROM Quote WHERE Name = 'Doc EQ'];
+            EsmCwDocument.cannedGeneration = 'Here: {"sites":[{"name":"DC 0004 Leeds","type":"Distribution centre"},{"name":"Unit 7, Thorpe Park","street":"Thorpe Park","type":"Distribution centre"}],'
+                + '"requirements":[{"site_type":"Distribution centres","service":"1 Gbps leased line","resilience":"two diverse paths","term":"36 months","source":"section 2"}]}';
+            Map<String, Object> c = EsmCoworkerApi.createDocument(new Map<String, Object>{ 'quoteId' => q.Id, 'fileName' => 'rfp.pdf', 'text' => 'Request for proposal text that is long enough to read for the coworker.' });
+            Id rid = (Id) String.valueOf(c.get('requestId'));
+            Test.startTest();
+            new EsmCoworkerDocJob(rid, 'rfp.pdf', new List<Object>(), 'Request for proposal text that is long enough to read for the coworker.').execute(null);
+            Test.stopTest();
+            ESM_Coworker_Request__c r = EsmCoworkerStore.load(rid);
+            System.assertEquals('Done', r.Status__c, r.Reply__c + ' :: ' + r.Result__c);
+            Map<String, Object> pl = (Map<String, Object>) EsmCoworkerStore.proposal(r, 'p1').get('payload');
+            System.assertEquals(1, pl.get('onQuote'));
+            Map<String, Object> line = (Map<String, Object>) ((List<Object>) pl.get('lines'))[0];
+            System.assertEquals('BT Net 1G', line.get('productName'), JSON.serialize(line));
+            System.assertEquals('Dual', ((Map<String, Object>) line.get('settings')).get('RES'));
+            // scanned / empty text
+            Boolean thrown = false;
+            try { EsmCwDocument.parseText('  '); } catch (EsmCwDocument.DocException e) { thrown = true; }
+            System.assert(thrown);
+            ESM_Coworker_Request__c r2 = new ESM_Coworker_Request__c(Quote__c = q.Id, Request_Text__c = 'x', Status__c = 'Working');
+            insert r2;
+            new EsmCoworkerDocJob(r2.Id, 'scan.pdf', new List<Object>(), 'tiny').execute(null);
+            System.assertEquals('Failed', [SELECT Status__c FROM ESM_Coworker_Request__c WHERE Id = :r2.Id].Status__c);
+            Boolean noInput = false;
+            try { EsmCoworkerApi.createDocument(new Map<String, Object>{ 'quoteId' => q.Id }); } catch (Exception e) { noInput = true; }
+            System.assert(noInput);
+        }
+    }
+}

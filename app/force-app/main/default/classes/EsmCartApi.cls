@@ -438,6 +438,7 @@ global with sharing class EsmCartApi {
             else if (a == 'reprice') out = repriceStep(b);
             else if (a == 'decidediscount') out = decideDiscount(b);
             else if (a == 'resubmitdiscount') out = resubmitDiscount(b);
+            else if (a == 'applydiscount') out = applyApprovedDiscount(b);
             else if (a == 'memberlist') out = getMemberList(String.valueOf(b.get('quoteId')), b.get('page') == null ? null : String.valueOf(b.get('page')), b.get('pageSize') == null ? null : String.valueOf(b.get('pageSize')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else if (a == 'memberlistids') out = getMemberListIds(String.valueOf(b.get('quoteId')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
             else { out.put('error', 'Unknown action: ' + a); RestContext.response.statusCode = 404; }
@@ -585,10 +586,14 @@ global with sharing class EsmCartApi {
             }
             ((List<Object>) d.get('pricing')).add(new Map<String, Object>{ 'charge' => a.get('charge'), 'method' => a.get('method'), 'value' => a.get('value') });
         }
-        Set<String> usedTemplates = new Set<String>();
-        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id, vlocity_cmt__DiscountTemplateId__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId]) {
+        Set<String> usedTemplates = new Set<String>(), usedNames = new Set<String>();
+        List<Quote> parent = [SELECT vlocity_cmt__ParentQuoteId__c FROM Quote WHERE Id = :cartId LIMIT 1];
+        Set<Id> quotes = new Set<Id>{ (Id) cartId };
+        if (!parent.isEmpty() && parent[0].vlocity_cmt__ParentQuoteId__c != null) quotes.add(parent[0].vlocity_cmt__ParentQuoteId__c);
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id, Name, vlocity_cmt__DiscountTemplateId__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c IN :quotes]) {
             if (byId.containsKey(d.Id)) byId.get(d.Id).put('templateId', d.vlocity_cmt__DiscountTemplateId__c);
             if (d.vlocity_cmt__DiscountTemplateId__c != null) usedTemplates.add(d.vlocity_cmt__DiscountTemplateId__c);
+            if (d.Name != null) usedNames.add(d.Name.trim().toLowerCase());
         }
         List<Object> templates = new List<Object>();
         try {
@@ -596,8 +601,10 @@ global with sharing class EsmCartApi {
             Object recs = res.get('records');
             if (recs instanceof List<Object>) for (Object o : (List<Object>) recs) {
                 Map<String, Object> t = (Map<String, Object>) o;
-                String id = String.valueOf(t.get('id'));
-                if (usedTemplates.contains(id)) continue;
+                if (t.get('fields') instanceof Map<String, Object>) t = (Map<String, Object>) t.get('fields');   // ESM returns the details inside "fields"
+                String id = String.valueOf(t.get('id') != null ? t.get('id') : t.get('Id'));
+                if (String.isBlank(id) || id == 'null' || t.get('name') == null) continue;
+                if (usedTemplates.contains(id) || usedNames.contains(String.valueOf(t.get('name')).trim().toLowerCase())) continue;
                 List<Object> pricing = new List<Object>();
                 if (t.get('Discount') instanceof List<Object>) for (Object p : (List<Object>) t.get('Discount')) {
                     Map<String, Object> pm = (Map<String, Object>) p;
@@ -634,7 +641,7 @@ global with sharing class EsmCartApi {
         Boolean pct = b.get('method') != 'amount';
         Decimal value = b.get('value') == null ? 0 : Math.abs(Decimal.valueOf(String.valueOf(b.get('value'))));
         List<QuoteLineItem> ls = [SELECT Id, Product2Id, Quantity, vlocity_cmt__RecurringCharge__c, vlocity_cmt__OneTimeCharge__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__ParentItemId__c,
-                                         vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c
+                                         vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c
                                   FROM QuoteLineItem WHERE QuoteId = :cartId LIMIT 20000];
         // list prices from the cart's price list: a discount is worked out from the list price, as the pricing engine does
         Set<Id> lineProducts = new Set<Id>();
@@ -648,6 +655,10 @@ global with sharing class EsmCartApi {
             listPrice.put(e.vlocity_cmt__ProductId__c + (code == 'OT_STD_PRC' ? '|oneTime' : '|recurring'), e.vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c);
         }
         Map<String, Decimal> rootN = new Map<String, Decimal>();
+        // where each root line applies: its quote group (counted once) or its location, so a location is not counted once per line
+        Map<String, String> rootPlace = new Map<String, String>();
+        for (QuoteLineItem l : ls) if (l.vlocity_cmt__ParentItemId__c == null)
+            rootPlace.put(l.vlocity_cmt__AssetReferenceId__c, l.vlocity_cmt__QuoteGroupId__c != null ? 'g' + l.vlocity_cmt__QuoteGroupId__c : 'm' + (l.vlocity_cmt__QuoteMemberId__c != null ? String.valueOf(l.vlocity_cmt__QuoteMemberId__c) : String.valueOf(l.Id)));
         for (QuoteLineItem l : ls) if (l.vlocity_cmt__ParentItemId__c == null)
             rootN.put(l.vlocity_cmt__AssetReferenceId__c, l.vlocity_cmt__QuoteGroupId__c == null ? 1 : (l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c == null ? 0 : l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c));
         Decimal total = 0, perSet = 0; Integer lines = 0; Set<String> roots = new Set<String>();
@@ -664,7 +675,11 @@ global with sharing class EsmCartApi {
             total += off * q * n; perSet += off * q; lines++; roots.add(root);
         }
         Decimal locs = 0;
-        for (String r : roots) locs += rootN.containsKey(r) ? rootN.get(r) : 1;
+        Set<String> places = new Set<String>();
+        for (String r : roots) {
+            String place = rootPlace.containsKey(r) ? rootPlace.get(r) : r;
+            if (places.add(place)) locs += rootN.containsKey(r) ? rootN.get(r) : 1;
+        }
         return new Map<String, Object>{ 'lines' => lines, 'rootLines' => roots.size(), 'locations' => locs, 'total' => total.setScale(2), 'perLocation' => perSet.setScale(2), 'charge' => charge };
     }
 
@@ -694,32 +709,79 @@ global with sharing class EsmCartApi {
             vlocity_cmt__DurationUnitOfMeasure__c = 'Month', vlocity_cmt__Status__c = 'Not Activated',
             vlocity_cmt__Description__c = def.get('description') == null ? null : String.valueOf(def.get('description')).left(255),
             vlocity_cmt__ReferenceNumber__c = EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
+        Boolean hold = approvalReady();
+        if (hold) d.vlocity_cmt__Description__c = withHeld(d.vlocity_cmt__Description__c, charge, pct ? 'percent' : 'amount', value);
         insert d;
-        insert new vlocity_cmt__QuoteDiscountPricing__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -value, vlocity_cmt__PricingVariableId__c = pricingVariable(charge, pct));
+        // a custom discount needs approval: it is held (no pricing, so no price changes anywhere) until it is approved, then activated
+        if (!hold) insert new vlocity_cmt__QuoteDiscountPricing__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -value, vlocity_cmt__PricingVariableId__c = pricingVariable(charge, pct));
         List<vlocity_cmt__QuoteDiscountItem__c> items = new List<vlocity_cmt__QuoteDiscountItem__c>();
         for (String p : prods) items.add(new vlocity_cmt__QuoteDiscountItem__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__ProductId__c = p));
         if (!items.isEmpty()) insert items;
-        // a custom discount on the Enterprise Quote goes for approval; in a working cart it is submitted when the cart is applied
-        if (isEnterpriseQuote(cartId)) submitForApproval(d.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));
+        // sent for approval straight away (custom discounts are always created on the Enterprise Quote, see addDiscount)
+        if (hold) submitForApproval(d.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));
         return d.Id;
+    }
+
+    // ================= held discounts: a custom discount changes no price until it is approved =================
+    private static final String HELD = '[esm-held ';
+    private static String withHeld(String description, String charge, String method, Decimal value) {
+        return (String.isBlank(description) ? '' : description + '\n') + HELD + charge + '|' + method + '|' + value.stripTrailingZeros().toPlainString() + ']';
+    }
+    @TestVisible private static Map<String, Object> heldPricing(String description) {
+        if (String.isBlank(description) || !description.contains(HELD)) return null;
+        List<String> p = description.substringAfter(HELD).substringBefore(']').split('\\|');
+        if (p.size() < 3) return null;
+        return new Map<String, Object>{ 'charge' => p[0], 'method' => p[1], 'value' => Decimal.valueOf(p[2]) };
+    }
+    private static String stripHeld(String description) {
+        if (String.isBlank(description) || !description.contains(HELD)) return description;
+        String s = (description.substringBefore(HELD) + description.substringAfter(HELD).substringAfter(']')).trim();
+        return String.isBlank(s) ? null : s;
+    }
+    /** Applies an approved held custom discount: its pricing is added (the quote is then repriced). Returns how many. */
+    @TestVisible private static Integer activateApproved(String quoteId, Id onlyId) {
+        List<vlocity_cmt__QuoteDiscount__c> ready = new List<vlocity_cmt__QuoteDiscount__c>();
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id, Name, vlocity_cmt__Description__c, (SELECT Id FROM vlocity_cmt__QuoteDiscountPricing__r LIMIT 1) FROM vlocity_cmt__QuoteDiscount__c
+                                                WHERE vlocity_cmt__QuoteId__c = :quoteId AND Id = :onlyId AND vlocity_cmt__ApprovalStatus__c = 'Approved' AND vlocity_cmt__DiscountTemplateId__c = null LIMIT 50])
+            if (d.vlocity_cmt__QuoteDiscountPricing__r.isEmpty() && heldPricing(d.vlocity_cmt__Description__c) != null) ready.add(d);
+        if (ready.isEmpty()) return 0;
+        List<vlocity_cmt__QuoteDiscountPricing__c> rows = new List<vlocity_cmt__QuoteDiscountPricing__c>();
+        for (vlocity_cmt__QuoteDiscount__c d : ready) {
+            Map<String, Object> h = heldPricing(d.vlocity_cmt__Description__c);
+            rows.add(new vlocity_cmt__QuoteDiscountPricing__c(Name = d.Name, vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -1 * (Decimal) h.get('value'),
+                vlocity_cmt__PricingVariableId__c = pricingVariable(String.valueOf(h.get('charge')), h.get('method') != 'amount')));
+            d.vlocity_cmt__Description__c = stripHeld(d.vlocity_cmt__Description__c);
+        }
+        insert rows;
+        update ready;
+        return ready.size();
     }
 
     // ================= discount approval (ESM custom discount approval, ESM Discount Approvals queue) =================
     private static final String APPROVAL_PROCESS = 'ESM_Custom_Discount_Approval';
     private static final String APPROVAL_QUEUE = 'ESM_Discount_Approvals';
+    private static Map<String, Boolean> eqCache = new Map<String, Boolean>();
     private static Boolean isEnterpriseQuote(String cartId) {
-        List<Quote> q = [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :cartId LIMIT 1];
-        return !q.isEmpty() && q[0].RecordType != null && q[0].RecordType.DeveloperName == 'EnterpriseQuote';
+        if (!eqCache.containsKey(cartId)) {
+            List<Quote> q = [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :cartId LIMIT 1];
+            eqCache.put(cartId, !q.isEmpty() && q[0].RecordType != null && q[0].RecordType.DeveloperName == 'EnterpriseQuote');
+        }
+        return eqCache.get(cartId);
     }
+    private static Boolean approvalReadyCache;
     private static Boolean approvalReady() {
-        return [SELECT COUNT() FROM ProcessDefinition WHERE DeveloperName = :APPROVAL_PROCESS AND State = 'Active'] > 0;
+        if (approvalReadyCache == null) approvalReadyCache = [SELECT COUNT() FROM ProcessDefinition WHERE DeveloperName = :APPROVAL_PROCESS AND State = 'Active'] > 0;
+        return approvalReadyCache;
     }
+    private static List<User> approversCache;
     /** Members of the deal-desk queue (users only). */
     private static List<User> approvers() {
+        if (approversCache != null) return approversCache;
         Set<Id> ids = new Set<Id>();
         for (GroupMember m : [SELECT UserOrGroupId FROM GroupMember WHERE Group.DeveloperName = :APPROVAL_QUEUE AND Group.Type = 'Queue'])
             if (String.valueOf(m.UserOrGroupId).startsWith('005')) ids.add(m.UserOrGroupId);
-        return [SELECT Id, Name FROM User WHERE Id IN :ids AND IsActive = true ORDER BY Name];
+        approversCache = [SELECT Id, Name FROM User WHERE Id IN :ids AND IsActive = true ORDER BY Name];
+        return approversCache;
     }
     /** The queue member with the fewest open approvals, so the deal desk shares the work. */
     private static Id pickApprover() {
@@ -767,7 +829,19 @@ global with sharing class EsmCartApi {
         r.setAction(decision);
         if (b.get('comments') != null) r.setComments(String.valueOf(b.get('comments')).left(4000));
         Approval.process(r);
-        return getDiscounts(cartId);
+        return getDiscounts(cartId);   // approved: still not applied; the user applies it to the quote separately
+    }
+    /** Applies an approved custom discount to the quote, when the user chooses to (approving and applying are separate). The UI then reprices. */
+    public static Map<String, Object> applyApprovedDiscount(Map<String, Object> b) {
+        String cartId = String.valueOf(b.get('cartId'));
+        Id discountId = (Id) String.valueOf(b.get('discountId'));
+        vlocity_cmt__QuoteDiscount__c d = [SELECT Id, vlocity_cmt__ApprovalStatus__c, vlocity_cmt__QuoteId__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId];
+        if (d.vlocity_cmt__ApprovalStatus__c != 'Approved') throw new EsmException('This discount is not approved yet, so it cannot be applied.');
+        Integer n = activateApproved(d.vlocity_cmt__QuoteId__c, discountId);
+        if (n == 0) throw new EsmException('This discount is already applied.');
+        Map<String, Object> out = getDiscounts(cartId);
+        out.put('activated', n);
+        return out;
     }
     /** Send a discount for approval again (after a rejection, or if it was not sent). */
     public static Map<String, Object> resubmitDiscount(Map<String, Object> b) {
@@ -830,6 +904,10 @@ global with sharing class EsmCartApi {
     /** Adds a discount and reprices the cart; returns the discounts and header totals as they are now. */
     public static Map<String, Object> addDiscount(Map<String, Object> b) {
         String cartId = String.valueOf(b.get('cartId'));
+        if (String.isBlank((String) b.get('templateId')) && !isEnterpriseQuote(cartId)) {
+            List<Quote> wc = [SELECT vlocity_cmt__ParentQuoteId__c FROM Quote WHERE Id = :cartId LIMIT 1];
+            if (!wc.isEmpty() && wc[0].vlocity_cmt__ParentQuoteId__c != null) cartId = wc[0].vlocity_cmt__ParentQuoteId__c;
+        }
         Id id = createDiscount(cartId, b);   // the UI then reprices the cart in batches (repriceStep)
         Map<String, Object> out = getDiscounts(cartId);
         out.put('createdId', id);
@@ -871,6 +949,8 @@ global with sharing class EsmCartApi {
             String code = p.vlocity_cmt__PricingVariableId__r == null ? null : p.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
             def.put('charge', charge(code)); def.put('method', method(code)); def.put('value', p.vlocity_cmt__AdjustmentValue__c == null ? 0 : Math.abs(p.vlocity_cmt__AdjustmentValue__c));
         }
+        Map<String, Object> held = heldPricing(d.vlocity_cmt__Description__c);
+        if (held != null && !def.containsKey('value')) { def.putAll(held); def.put('description', stripHeld(d.vlocity_cmt__Description__c)); }
         List<String> prods = new List<String>();
         for (vlocity_cmt__QuoteDiscountItem__c i : d.vlocity_cmt__QuoteDiscountItems__r) prods.add(i.vlocity_cmt__ProductId__c);
         def.put('productIds', prods);
@@ -926,7 +1006,17 @@ global with sharing class EsmCartApi {
                 }
                 SObject creator = d.getSObject('CreatedBy');
                 List<SObject> prices = d.getSObjects('vlocity_cmt__QuoteDiscountPricing__r');
-                if (prices == null) continue;
+                if (prices == null || prices.isEmpty()) {
+                    Map<String, Object> held = heldPricing((String) d.get('vlocity_cmt__Description__c'));
+                    if (held == null) continue;
+                    out.add(new Map<String, Object>{
+                        'id' => d.Id, 'name' => (String) d.get('Name'), 'kind' => 'discount', 'charge' => held.get('charge'), 'method' => held.get('method'),
+                        'value' => -1 * (Decimal) held.get('value'), 'appliesToAll' => d.get('vlocity_cmt__AppliesToAllItems__c') == true, 'productIds' => prods, 'applied' => false, 'held' => true,
+                        'status' => (String) d.get('vlocity_cmt__Status__c'), 'scope' => (String) d.get('vlocity_cmt__DiscountType__c'),
+                        'description' => stripHeld((String) d.get('vlocity_cmt__Description__c')), 'approvalStatus' => (String) d.get('vlocity_cmt__ApprovalStatus__c'),
+                        'productNames' => prodNames, 'createdBy' => creator == null ? null : (String) creator.get('Name'), 'createdDate' => d.get('CreatedDate') });
+                    continue;
+                }
                 for (SObject pr : prices) {
                     SObject pv = pr.getSObject('vlocity_cmt__PricingVariableId__r');
                     String code = pv == null ? null : (String) pv.get('vlocity_cmt__Code__c');
@@ -937,7 +1027,7 @@ global with sharing class EsmCartApi {
                         'id' => d.Id, 'name' => (String) d.get('Name'), 'kind' => 'discount', 'charge' => charge(code), 'method' => method(code),
                         'value' => v, 'appliesToAll' => d.get('vlocity_cmt__AppliesToAllItems__c') == true, 'productIds' => prods, 'applied' => true,
                         'status' => (String) d.get('vlocity_cmt__Status__c'), 'scope' => (String) d.get('vlocity_cmt__DiscountType__c'),
-                        'description' => (String) d.get('vlocity_cmt__Description__c'), 'approvalStatus' => (String) d.get('vlocity_cmt__ApprovalStatus__c'),
+                        'description' => stripHeld((String) d.get('vlocity_cmt__Description__c')), 'approvalStatus' => (String) d.get('vlocity_cmt__ApprovalStatus__c'),
                         'startDate' => d.get('vlocity_cmt__EffectiveStartDate__c'), 'endDate' => d.get('vlocity_cmt__EffectiveEndDate__c'),
                         'duration' => d.get('vlocity_cmt__Duration__c'), 'durationUnit' => (String) d.get('vlocity_cmt__DurationUnitOfMeasure__c'),
                         'productNames' => prodNames, 'createdBy' => creator == null ? null : (String) creator.get('Name'), 'createdDate' => d.get('CreatedDate')
@@ -1224,6 +1314,12 @@ global with sharing class EsmCartApi {
         // a pasted list (from Excel): exact location names, postcodes or street addresses
         List<String> pasted = strList(f, 'list');
         if (!pasted.isEmpty()) { binds.put('pasted', pasted); w += ' AND (Name IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted)'; }
+        // specific locations (for example the ones a coworker card covers): these locations and every location of these quote groups
+        List<String> onlyIds = strList(f, 'ids'), idGroups = strList(f, 'idGroups');
+        if (!onlyIds.isEmpty() || !idGroups.isEmpty()) {
+            binds.put('onlyIds', onlyIds); binds.put('idGroups', idGroups);
+            w += ' AND (Id IN :onlyIds OR vlocity_cmt__QuoteGroupId__c IN :idGroups)';
+        }
         // locations that already have one of these offers on the quote, directly or through their quote group
         List<String> offers = strList(f, 'offerIds');
         if (!offers.isEmpty()) {

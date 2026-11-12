@@ -103,6 +103,7 @@ const callName = (method: string, path: string) => {
   if (/\/price$/.test(p)) return 'getCartLineItemPrices';
   if (/integrationprocedure\//.test(p)) return 'IP ' + p.split('integrationprocedure/')[1].replace(/\/$/, '');
   if (/apexrest\/esmcart\//.test(p)) return 'read ' + p.split('esmcart/')[1];
+  if (/apexrest\/esmquote\//.test(p)) return 'setup ' + p.split('esmquote/')[1];
   return method + ' ' + p;
 };
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -159,13 +160,17 @@ export function setAttr(record: any, label: string, value: string) {
 export type DiscountPricing = { charge: 'recurring' | 'oneTime'; method: 'percent' | 'amount'; value: number; label?: string };
 export type QuoteDiscountInfo = { id: string; name: string; description?: string; appliesToAll: boolean; productIds?: string[]; productNames?: string[]; approvalStatus?: string;
   createdBy?: string; createdDate?: string; templateId?: string; pricing: DiscountPricing[];
+  /** a custom discount waiting for approval: it changes no price until it is approved */
+  held?: boolean;
   /* approval: who it is with and since when, whether this user can decide, and the last decision */
   approver?: string; submittedDate?: string; canDecide?: boolean; decisionBy?: string; decisionDate?: string; decisionComment?: string };
 export type DiscountTemplate = { id: string; name: string; code?: string; description?: string; appliesToAll: boolean; pricing: DiscountPricing[] };
 /** A discount as something that can be created: from a template, or custom. */
 export type DiscountDef = { templateId?: string; name: string; description?: string; reason?: string; charge?: 'recurring' | 'oneTime'; method?: 'percent' | 'amount'; value?: number; productIds?: string[] };
 export type DiscountList = { discounts: QuoteDiscountInfo[]; templates: DiscountTemplate[]; products: { id: string; name: string; count: number }[];
-  approval?: { active: boolean; approvers: string[]; queue: string } };
+  approval?: { active: boolean; approvers: string[]; queue: string };
+  /** approved discounts that were activated when the list was read: the quote needs repricing */
+  activated?: number };
 export type DiscountPreview = { lines: number; rootLines: number; locations: number; total: number; perLocation: number; charge: 'recurring' | 'oneTime' };
 
 export const api = {
@@ -218,6 +223,8 @@ export const api = {
   /** Approve or reject a discount (the assigned approver or an admin); a rejection needs a reason. */
   decideDiscount: (cartId: string, discountId: string, decision: 'Approve' | 'Reject', comments?: string) => post<DiscountList>(`${BASE}/decidediscount`, { cartId, discountId, decision, comments }),
   resubmitDiscount: (cartId: string, discountId: string, reason?: string) => post<DiscountList>(`${BASE}/resubmitdiscount`, { cartId, discountId, reason }),
+  /** applies an approved custom discount to the Enterprise Quote (approving and applying are separate); reprice afterwards */
+  applyDiscount: (quoteId: string, discountId: string) => post<DiscountList>(`${BASE}/applydiscount`, { cartId: quoteId, discountId }),
   /** After a working cart is applied: its discount changes reach the Enterprise Quote. */
   syncDiscounts: (quoteId: string, add: DiscountDef[], remove: string[]) => post<{ added: number; removed: number }>(`${BASE}/syncdiscounts`, { quoteId, add, remove }),
 
@@ -352,3 +359,7 @@ export const api = {
     return (r.records ?? []).map((x: any) => ({ id: x.Id?.value ?? x.Id, productId: x.Product2Id?.value ?? x.Product2?.Id ?? x.Product2Id, name: x.Name?.value ?? x.Name }));
   },
 };
+
+/** shared by the other service clients (same session, error handling and timing) */
+export const apiGet = get;
+export const apiPost = post;

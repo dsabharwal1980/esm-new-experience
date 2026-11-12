@@ -4,7 +4,7 @@ New Add Products and Working Cart experience for Enterprise Sales Management (ES
 
 > Built with AI-assisted tools as an exploration for BT. Not a product commitment and not on the roadmap. Review with Product, Engineering and UX before wider use. Sandboxes only.
 
-Full guide: `docs/ESM_New_Experience_Deployment_Guide_Application.docx`
+Part of the one installer: `bash install.sh <alias>` at the top of the repository installs this app with the coworker and demo data; this folder can also be installed on its own as below. Full steps: `../docs/INSTALL.md`.
 
 ## Quick start
 ```bash
@@ -17,5 +17,6 @@ Open the App Launcher, search "ESM New Experience (Preview)" and pick an Enterpr
 
 Needs: ESM / Industries CPQ with the EnterpriseQuote and WorkingCart record types and the standard ESM integration procedures active (checked by the pre-check), Multi-Framework UI bundles, Salesforce CLI 2.x, bash. Node.js 22+ only to rebuild the screens (`--rebuild-ui`).
 
-Other scripts: `scripts/postcheck.apex` (read-only check), `scripts/uninstall.sh <alias>` (removes the app components only).
+Services: `EsmCartApi` (quote lines, cart, discounts) and `EsmQuoteSetup` (New deal, Add sites, Create Final Orders, Orders tab).
+Other scripts: `scripts/postcheck.apex` (read-only check), `scripts/uninstall.sh <alias>` (removes the app components only; remove the coworker first).
 AI assistants (Kiro): see `AGENTS.md` and `.kiro/`.

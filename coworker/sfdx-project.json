@@ -1,0 +1,1 @@
+{ "packageDirectories": [{ "path": "force-app", "default": true }], "name": "esm-coworker", "sourceApiVersion": "68.0" }

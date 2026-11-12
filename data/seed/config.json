@@ -50,5 +50,19 @@
     "ESMUILoaderEnabled": "true",
     "enableApplyConfigToMatchingLines": "true",
     "enableApplyConfigToMatchingLinesConfig": "{\"batchLimitForAddLineItems\":5,\"batchLimitForMACDLineItems\":1}"
-  }
+  },
+  "estateUngroupedSites": [
+    {
+      "name": "Store 0821 Leeds",
+      "street": "21 Briggate",
+      "city": "Leeds",
+      "postcode": "LS1 6HD"
+    },
+    {
+      "name": "Store 0822 Leeds",
+      "street": "8 Albion Street",
+      "city": "Leeds",
+      "postcode": "LS1 6AG"
+    }
+  ]
 }

@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BUSY, coworker, type CoworkerContext, type CoworkerView, type Insight, type Proposal } from '@/api/coworker';
+import { readFile } from './readFile';
+
+/** note: an answer given by the screens themselves (no AI), with an optional follow-up question for the coworker */
+export type Turn = { id: string; text: string; view?: CoworkerView; error?: string; note?: string; followUp?: string | null };
+
+const key = (quoteId: string) => `esmCoworker:${quoteId}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * One conversation per quote: sends requests with what the user has open, follows the status line,
+ * and keeps cards up to date while ESM applies, undoes or re-checks them in the background.
+ */
+export function useCoworker(quoteId: string | null, getContext: () => CoworkerContext | null, onQuoteChanged: () => void) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [insights, setInsights] = useState<Insight[]>([]);
+  const session = useRef<{ agentSessionId?: string | null; lastRequestId?: string | null }>({});
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const restored = useRef(false);
+  /* restore the conversation for this quote (same browser tab) */
+  useEffect(() => {
+    if (!quoteId) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
+      setTurns(saved?.turns ?? []); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
+    } catch { setTurns([]); session.current = {}; }
+    coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([]));
+  }, [quoteId]);
+  useEffect(() => {
+    if (!quoteId) return;
+    try { sessionStorage.setItem(key(quoteId), JSON.stringify({ turns: turns.slice(-20), session: session.current })); } catch { /* storage full: keep in memory */ }
+  }, [turns, quoteId]);
+
+  /* after a refresh the restored cards fetch their latest state (and keep following work ESM is still doing) */
+  useEffect(() => {
+    if (!quoteId || !restored.current || !turns.length) return;
+    restored.current = false;
+    turns.filter((t) => t.view?.requestId).slice(-10).forEach((t) => { void follow(t.id, t.view!.requestId); });
+  }, [quoteId, turns]);
+
+  const patchTurn = (id: string, patch: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+
+  const refreshInsights = useCallback(() => {
+    if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => null);
+  }, [quoteId]);
+
+  /** Polls one request until the reply is in and no card is still being worked on by ESM. */
+  const follow = useCallback(async (turnId: string, requestId: string, notifyOnSettle = false) => {
+    let changedQuote = false; let lastStates = '';
+    for (let i = 0; i < 400 && alive.current; i++) {
+      let v: CoworkerView;
+      try { v = await coworker.get(requestId); } catch (e: any) { patchTurn(turnId, { error: String(e.message ?? e) }); return; }
+      patchTurn(turnId, { view: v });
+      const states = v.proposals.map((p) => p.state).join(',');
+      if (states !== lastStates && /Applied|Undone/.test(states) && lastStates !== '') changedQuote = true;
+      lastStates = states;
+      const working = v.status === 'Working' || v.proposals.some((p) => BUSY.includes(p.state)) || !!v.statusText;
+      if (!working) break;
+      await sleep(i < 20 ? 900 : 2000);
+    }
+    if (changedQuote || notifyOnSettle) { onQuoteChanged(); refreshInsights(); }
+  }, [onQuoteChanged, refreshInsights]);
+
+  const ask = useCallback(async (text: string) => {
+    const ctx = getContext();
+    if (!ctx || !text.trim()) return;
+    const id = `t${Date.now()}`;
+    setTurns((ts) => [...ts, { id, text: text.trim() }]);
+    setBusy(true);
+    try {
+      const r = await coworker.ask(ctx, text.trim(), session.current.agentSessionId, session.current.lastRequestId);
+      session.current.lastRequestId = r.requestId;
+      patchTurn(id, { view: { requestId: r.requestId, name: '', status: 'Working', statusText: r.statusText ?? 'Reading your request…', proposals: [] } });
+      await follow(id, r.requestId);
+      const v = await coworker.get(r.requestId).catch(() => null);
+      if (v?.agentSessionId) session.current.agentSessionId = v.agentSessionId;
+    } catch (e: any) {
+      patchTurn(id, { error: String(e.message ?? e) });
+    } finally { setBusy(false); }
+  }, [getContext, follow]);
+
+  /** An attached file: read here (Excel/CSV rows, or PDF text), then the coworker sorts the sites and prepares one plan card. */
+  const attach = useCallback(async (file: File) => {
+    const ctx = getContext();
+    if (!ctx) return;
+    const id = `t${Date.now()}`;
+    setTurns((ts) => [...ts, { id, text: `Attached ${file.name}` }]);
+    setBusy(true);
+    try {
+      patchTurn(id, { view: { requestId: '', name: '', status: 'Working', statusText: `Reading ${file.name}…`, proposals: [] } });
+      const read = await readFile(file);
+      const r = await coworker.document(ctx.quoteId, file.name, read.kind === 'rows' ? { rows: read.rows } : { text: read.text });
+      patchTurn(id, { view: { requestId: r.requestId, name: '', status: 'Working', statusText: r.statusText ?? 'Working on it…', proposals: [] } });
+      await follow(id, r.requestId);
+    } catch (e: any) {
+      patchTurn(id, { view: undefined, error: String(e.message ?? e) });
+    } finally { setBusy(false); }
+  }, [getContext, follow]);
+
+  /** The user's choices on a document plan card. */
+  const answer = useCallback(async (turn: Turn, p: Proposal, answers: Record<string, string>) => {
+    if (!turn.view) return;
+    try { const v = await coworker.answers(turn.view.requestId, p.id, answers); patchTurn(turn.id, { view: v, error: undefined }); }
+    catch (e: any) { patchTurn(turn.id, { error: String(e.message ?? e) }); }
+  }, []);
+
+  /** Apply / Undo / Discard / Re-check on a card; ESM works in the background and the card follows. */
+  const act = useCallback(async (turn: Turn, p: Proposal, op: 'apply' | 'undo' | 'discard' | 'recheck', edits?: Record<string, string>) => {
+    if (!turn.view) return;
+    try {
+      const v = await coworker.op(turn.view.requestId, p.id, op, edits);
+      patchTurn(turn.id, { view: v, error: undefined });
+      await follow(turn.id, turn.view.requestId, op === 'apply' || op === 'undo');
+    } catch (e: any) { patchTurn(turn.id, { error: String(e.message ?? e) }); }
+  }, [follow]);
+
+  /** The user applied a reviewed cart from the working cart screen: record it on the card. */
+  const markApplied = useCallback(async (requestId: string, pid: string) => {
+    const v = await coworker.setState(requestId, pid, 'Applied', { fromScreen: true }).catch(() => null);
+    if (v) setTurns((ts) => ts.map((t) => (t.view?.requestId === requestId ? { ...t, view: v } : t)));
+  }, []);
+
+  const recheck = useCallback(async (requestId: string, pid: string) => {
+    const t = turns.find((x) => x.view?.requestId === requestId);
+    const p = t?.view?.proposals.find((x) => x.id === pid);
+    if (t && p && (p.state === 'Open' || p.state === 'Stale')) await act(t, p, 'recheck');
+  }, [turns, act]);
+
+  const clear = useCallback(() => { setTurns([]); session.current = {}; }, []);
+  /* a check answered by the screens: shown in the conversation without calling the coworker */
+  const note = useCallback((text: string, answer: string, followUp?: string | null) => { setTurns((ts) => [...ts, { id: 'n' + Date.now(), text, note: answer, followUp }]); }, []);
+
+  const openProposals = turns.flatMap((t) => (t.view?.proposals ?? []).filter((p) => p.state === 'Open' && !p.stale).map((p) => ({ turn: t, p })));
+  const working = busy || turns.some((t) => t.view && (t.view.status === 'Working' || !!t.view.statusText || t.view.proposals.some((p) => BUSY.includes(p.state))));
+  const statusText = [...turns].reverse().find((t) => t.view?.statusText)?.view?.statusText ?? (busy ? 'Working on it…' : null);
+
+  return { turns, ask, attach, answer, act, markApplied, recheck, clear, note, insights, refreshInsights, openProposals, working, statusText };
+}

@@ -181,6 +181,14 @@ def demo_quotes():
             ids = [{'Id': m['Id']} for m in members if m['Name'].startswith(g['prefix'] + ' ') and not m[NS + 'QuoteGroupId__c']]
             ip('create_NewGroupAssignMembers', {'GroupName': g['name'], 'MemberType': 'Location', 'SalesQuoteId': qid, 'Members': ids})
             print(f"     group {g['name']}: {len(ids)} locations")
+        if key == 'estate':
+            have = {m['Name'] for m in members}
+            extra = [x for x in C.get('estateUngroupedSites', []) if x['name'] not in have]
+            if extra:
+                bulk_create(NS + 'QuoteMember__c', [{'Name': x['name'], NS + 'QuoteId__c': qid, NS + 'MemberType__c': 'Location', NS + 'StreetAddress__c': x['street'],
+                    NS + 'City__c': x['city'], NS + 'PostalCode__c': x['postcode'], NS + 'Country__c': 'United Kingdom', NS + 'BroadbandConnectionType__c': 'Fiber',
+                    NS + 'MaxDownloadSpeed__c': '1000Mbps', NS + 'MaxUploadSpeed__c': '220Mbps', NS + 'AddressValidationResult__c': 'Valid'} for x in extra])
+                print(f"     {len(extra)} Leeds stores added outside any group (the 'not in a group' scenarios)")
 
 
 def working_cart(qid):

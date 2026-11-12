@@ -160,7 +160,7 @@ function AddProductsDrawer({ products, configName, onAdd, onClose }: { products:
   );
 }
 
-export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, registerLeave, registerDiscounts }: {
+export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, onApplied, registerLeave, registerDiscounts }: {
   ctx: Context; scope: ScopeParams; products: Product[]; configs: Configuration[]; onBack: () => void; edit?: QuoteLineProduct | null; onDone?: () => void;
   /** lets the page ask before the user leaves: any way out of an unfinished working cart cancels it */
   registerLeave?: (fn: (() => Promise<boolean>) | null) => void;
@@ -169,6 +169,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   onTarget?: (configId: string, target: Target, count: number) => void;
   /** after Apply: start the next working cart for other locations, or for the locations this cart did not cover */
   onNext?: (memberIds?: string[]) => void;
+  /** called once this working cart has been applied: the pass is finished, so the next Add products starts with an empty preview cart */
+  onApplied?: () => void;
 }) {
   const [uncovered, setUncovered] = useState<string[] | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -255,22 +257,27 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     const cart = carts[c.id]; if (!cart?.cartId) return false;
     try {
       const excluded = new Set(c.target.excludeIds ?? []);
-      const wholeGroups = c.target.groupIds.length > 0 && !c.target.connectionType && !c.target.city && !excluded.size;
+      // As in ESM: an offer for a whole quote group is applied to the group (one aggregate line per group on the Summary);
+      // only a cart narrowed to some locations (eligible sites, city, access, locations taken out) is applied location by location.
+      const notNarrowed = !c.target.connectionType && !c.target.city && !excluded.size;
+      const selGroups = scope.groupIds ?? [], selMembers = scope.memberIds ?? [];
+      const wholeGroups = notNarrowed && (c.target.groupIds.length > 0 || selGroups.length > 0);
       let groupIds: string[] = [], memberIds: string[] = [];
-      if (wholeGroups) groupIds = c.target.groupIds;
+      if (wholeGroups && c.target.groupIds.length > 0) groupIds = c.target.groupIds;
+      else if (wholeGroups) { groupIds = selGroups; memberIds = selMembers; }
       else {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Finding target locations' } }));
         memberIds = (await api.memberIds(ctx.quote.id, scope, c.target)).ids.filter((id) => !excluded.has(id));
       }
       const n = wholeGroups ? (c.count ?? 0) : memberIds.length;
-      if (!wholeGroups && memberIds.length > 200) {
+      if (memberIds.length > 200) {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: `${n.toLocaleString()} locations` } }));
         const r = await api.applyToQuoteBatch(ctx.quote.id, cart.cartId, groupIds, memberIds);
         setJobs((j) => ({ ...j, [c.id]: { status: 'Background job started', detail: `${n.toLocaleString()} locations · job ${r.AddToMemberJobId ?? ''}` } }));
       } else {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying', detail: `${n.toLocaleString()} locations` } }));
         await api.applyToQuote(ctx.quote.id, cart.cartId, groupIds, memberIds);
-        setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? 'to the group' : `to ${n.toLocaleString()} locations`}` } }));
+        setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? `to ${groupIds.length === 1 ? 'the group' : `${groupIds.length} groups`}${memberIds.length ? ` and ${memberIds.length.toLocaleString()} locations` : ''}` : `to ${n.toLocaleString()} locations`}` } }));
       }
       return true;
     } catch (e: any) { setJobs((j) => ({ ...j, [c.id]: { status: 'Failed', detail: String(e.message ?? e), error: true } })); return false; }
@@ -290,6 +297,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     let ok = false;
     for (const c of configs) ok = (await applyConfig(c)) || ok;
     if (ok) await syncDiscounts();
+    if (ok) onApplied?.();
     const c = configs[0];
     if (c && (c.target.connectionType || c.target.city || c.target.groupIds.length || c.target.excludeIds?.length)) {
       try {

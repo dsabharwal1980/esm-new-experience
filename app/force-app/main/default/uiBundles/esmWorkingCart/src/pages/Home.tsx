@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil, Percent } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, FileText, MapPin, Search, SlidersHorizontal, ListOrdered, Users, ShoppingCart, Info, Pencil, Percent, Plus, Package } from 'lucide-react';
 import { api, type Context, type Product, type QuoteLineProduct, type QuoteSummary, type ScopeParams } from '@/api/esmCart';
 import FindProducts, { type Configuration, newConfiguration, hasContent } from './FindProducts';
 import WorkingCart from './WorkingCart';
 import LocationsTab from './LocationsTab';
+import OrdersTab, { FinalOrdersPanel } from './OrdersTab';
+import NewDealPanel from './NewDealPanel';
+import type { OrderCheck } from '@/api/quoteSetup';
 import SummaryTab from './SummaryTab';
 import { registerDiscounts } from './Waterfall';
 import DiscountsPanel from './DiscountsPanel';
 import { IconTile } from './ui';
 
-type Tab = 'summary' | 'locations' | 'subscribers' | 'add';
+type Tab = 'summary' | 'locations' | 'subscribers' | 'orders' | 'add';
 const params = () => new URLSearchParams(window.location.search);
 const qp = (k: string) => params().get(k) || params().get(`c__${k}`);
 function scopeFromUrl(): ScopeParams {
@@ -19,7 +22,7 @@ function scopeFromUrl(): ScopeParams {
 /** Opening from the ESM Locations tab passes the selection, so the user lands straight on Add products. */
 function initialTab(): Tab {
   const t = qp('tab') as Tab | null;
-  if (t && ['summary', 'locations', 'subscribers', 'add'].includes(t)) return t;
+  if (t && ['summary', 'locations', 'subscribers', 'orders', 'add'].includes(t)) return t;
   const s = scopeFromUrl();
   return s.groupIds?.length || s.memberIds?.length || qp('step') ? 'add' : 'summary';
 }
@@ -32,6 +35,10 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab());
+  const [finalOpen, setFinalOpen] = useState(false);
+  const [ordersKey, setOrdersKey] = useState(0);
+  const [dealOpen, setDealOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [scope, setScope] = useState<ScopeParams>(scopeFromUrl());
   const [step, setStep] = useState<'find' | 'configure'>('find');
   const [configs, setConfigs] = useState<Configuration[]>([newConfiguration(0)]);
@@ -71,7 +78,12 @@ export default function Home() {
     api.context(quoteId, scope).then((c) => setCtx(c)).catch((e) => setError(String(e.message ?? e)));
   }, [quoteId, scopeKey]);
 
-  const openAddProducts = (s: ScopeParams) => { setEdit(null); setScope(s); setTab('add'); };
+  /* a working cart that was applied finishes the pass: the next Add products starts with an empty preview cart, so the user picks the products again */
+  const finishedRef = useRef(false);
+  const startFresh = () => { finishedRef.current = false; setConfigs([newConfiguration(0)]); setStep('find'); };
+  useEffect(() => { if (tab === 'add' && finishedRef.current && !edit) startFresh(); }, [tab]);
+  const fixOrder = (fix: OrderCheck['fix']) => go(() => { setEdit(null); if (fix === 'discounts') openDiscounts(); else setTab(fix === 'orders' ? 'orders' : fix); });
+  const openAddProducts = (s: ScopeParams) => { setEdit(null); if (finishedRef.current) startFresh(); setScope(s); setTab('add'); };
   const openEdit = (p: QuoteLineProduct) => { setEdit(p); setTab('add'); };
 
   const head = quoteCtx;
@@ -86,6 +98,7 @@ export default function Home() {
     { key: 'summary', label: `Summary (${summaryCount ?? '…'})`, icon: ListOrdered },
     { key: 'locations', label: `Location (${head ? head.scope.quoteTotal.toLocaleString() : '…'})`, icon: MapPin },
     { key: 'subscribers', label: 'Subscriber (0)', icon: Users },
+    { key: 'orders', label: 'Orders', icon: Package },
     ...(tab === 'add' ? [{ key: 'add' as Tab, label: edit ? `Working cart · editing ${edit.name}` : 'Working cart · add products', icon: edit ? Pencil : ShoppingCart }] : []),
   ];
 
@@ -107,6 +120,7 @@ export default function Home() {
             <span className="text-xs text-gray-500">Enterprise Quote</span>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button onClick={() => go(() => setDealOpen(true))} title="Start a new Enterprise Quote for a customer, on an open or new opportunity" className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-brand-dark"><Plus className="size-3.5" />New deal</button>
             {quotes.length > 1 && (
               <select title="Switch quote (prototype only)" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs" value={quoteId ?? ''} onChange={(e) => { const v = e.target.value; go(() => { setQuoteId(v); setEdit(null); }); }}>
                 {quotes.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
@@ -121,7 +135,7 @@ export default function Home() {
               <button onClick={openDiscounts} title="Price Changes: add or remove quote discounts" className="inline-flex items-center gap-1 border-y border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50"><Percent className="size-3.5" />Discounts{head ? ` (${discStatus.total})` : ''}
                 {discStatus.waiting > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title="Awaiting approval by the deal desk">{discStatus.waiting} awaiting approval</span>}
                 {discStatus.rejected > 0 && <span className="rounded-full bg-red-100 px-1.5 text-[11px] font-semibold text-red-800" title="Rejected: remove it or send it again">{discStatus.rejected} rejected</span>}</button>
-              <button disabled title={discStatus.waiting + discStatus.rejected ? `Not available until every discount is approved (${discStatus.waiting} awaiting approval, ${discStatus.rejected} rejected)` : 'Standard ESM action (not part of this preview)'} className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand">Create Final Orders</button>
+              <button onClick={() => setFinalOpen(true)} title="Check the quote, see the suborders ESM will create, and create the final orders" className="rounded-r-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50">Create Final Orders</button>
             </div>
           </div>
         </div>
@@ -155,6 +169,8 @@ export default function Home() {
           <SummaryTab key={refresh} ctx={quoteCtx} onEdit={openEdit} onCount={setSummaryCount} />
         ) : tab === 'locations' ? (
           <LocationsTab ctx={quoteCtx} onAddProducts={openAddProducts} onChanged={() => setRefresh((r) => r + 1)} />
+        ) : tab === 'orders' ? (
+          <OrdersTab quoteId={quoteCtx.quote.id} groups={quoteCtx.scope.byGroup} refreshKey={ordersKey} onOpenFinal={() => setFinalOpen(true)} onFix={fixOrder} />
         ) : tab === 'subscribers' ? (
           <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-end gap-3">
@@ -188,12 +204,21 @@ export default function Home() {
             {step === 'find' ? (
               <FindProducts ctx={ctx} scope={scope} products={products} configs={configs} onChange={setConfigs} onConfigure={() => setStep('configure')} />
             ) : (
-              <WorkingCart registerLeave={registerLeave} registerDiscounts={registerCartDiscounts} ctx={ctx} scope={scope} products={products} configs={ready} onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))} onBack={() => setStep('find')} onDone={() => { setRefresh((n) => n + 1); setTab('summary'); }}
+              <WorkingCart onApplied={() => { finishedRef.current = true; }} registerLeave={registerLeave} registerDiscounts={registerCartDiscounts} ctx={ctx} scope={scope} products={products} configs={ready} onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))} onBack={() => { if (finishedRef.current) startFresh(); else setStep('find'); }} onDone={() => { setRefresh((n) => n + 1); setTab('summary'); }}
                 onNext={(ids) => { setRefresh((n) => n + 1); if (ids && ids.length) openAddProducts({ memberIds: ids }); else { setStep('find'); setConfigs([newConfiguration(0)]); setTab('locations'); } }} />
             )}
           </>
         )}
       </main>
+      {notice && <div role="status" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg" onClick={() => setNotice(null)}>{notice}</div>}
+      <NewDealPanel open={dealOpen} onClose={() => setDealOpen(false)} onCreated={(id, info) => {
+        setDealOpen(false);
+        api.quotes().then((data) => setQuotes(data.quotes)).catch(() => null);
+        setEdit(null); setQuoteId(id); setTab('locations');
+        setNotice(`Created ${info.quoteName}. Next: drop the customer's site list here.`); setTimeout(() => setNotice(null), 6000);
+      }} />
+      {head && <FinalOrdersPanel open={finalOpen} onClose={() => setFinalOpen(false)} quoteId={head.quote.id} quoteName={head.quote.name} onFix={fixOrder}
+        onCreated={() => { setOrdersKey((k) => k + 1); setTab('orders'); setRefresh((n) => n + 1); }} />}
       {quoteId && <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => setRefresh((n) => n + 1)} />}
     </div>
   );

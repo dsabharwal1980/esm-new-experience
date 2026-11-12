@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Screen__c</fullName><label>Opens</label><type>Picklist</type>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>The screen that shows the matching records when the user clicks the check.</inlineHelpText>
+    <valueSet><restricted>true</restricted><valueSetDefinition><sorted>false</sorted>
+        <value><fullName>Location tab</fullName><default>true</default><label>Location tab</label></value>
+        <value><fullName>Summary tab</fullName><default>false</default><label>Summary tab</label></value>
+        <value><fullName>Discounts</fullName><default>false</default><label>Discounts</label></value>
+        <value><fullName>Nothing</fullName><default>false</default><label>Nothing</label></value>
+    </valueSetDefinition></valueSet>
+</CustomField>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Things the ESM coworker shows under "To check" on a quote. Each record counts locations, quote lines, discounts or quote groups that match a condition, says so in words, and opens the screen that shows them. Admins add, change or switch off checks here, without code.</description>
+    <label>ESM Coworker Check</label>
+    <pluralLabel>ESM Coworker Checks</pluralLabel>
+    <visibility>Public</visibility>
+</CustomObject>
