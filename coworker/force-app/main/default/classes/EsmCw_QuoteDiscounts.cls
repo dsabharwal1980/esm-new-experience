@@ -60,6 +60,8 @@ public with sharing class EsmCw_QuoteDiscounts {
         }
         Decimal totRec = 0, totOt = 0; Integer rootLines = 0;
         Map<String, Impact> byDiscount = new Map<String, Impact>();
+        // lines added through a working cart carry the id of the cart's copy of the discount, so its name is matched too
+        Map<String, Impact> byName = new Map<String, Impact>();
         Impact manual = new Impact(), promo = new Impact();
         for (QuoteLineItem l : ls) {
             String root = l.vlocity_cmt__ParentItemId__c == null ? l.vlocity_cmt__AssetReferenceId__c : l.vlocity_cmt__RootItemId__c;
@@ -81,7 +83,17 @@ public with sharing class EsmCw_QuoteDiscounts {
                         if (e.get('LogType') != 'ADJUSTMENT' || e.get('StartValue') == null || e.get('EndValue') == null) continue;
                         Decimal off = (Decimal.valueOf(String.valueOf(e.get('StartValue'))) - Decimal.valueOf(String.valueOf(e.get('EndValue')))) * q * n;
                         Impact t;
-                        if (e.get('DiscountId') != null) { String id = String.valueOf(e.get('DiscountId')).left(15); t = byDiscount.get(id); if (t == null) { t = new Impact(); byDiscount.put(id, t); } }
+                        if (e.get('DiscountId') != null) {
+                            String id = String.valueOf(e.get('DiscountId')).left(15); t = byDiscount.get(id); if (t == null) { t = new Impact(); byDiscount.put(id, t); }
+                            if (e.get('DisplayText') != null) {
+                                String nk = String.valueOf(e.get('DisplayText')).trim().toLowerCase();
+                                Impact tn = byName.get(nk); if (tn == null) { tn = new Impact(); byName.put(nk, tn); }
+                                if (key == 'REC_MNTH_STD_PRC') tn.rec += off; else tn.ot += off;
+                                tn.lines++;
+                                String placeN = rootWhere.containsKey(root) ? rootWhere.get(root) : root;
+                                if (!tn.roots.contains(placeN)) { tn.roots.add(placeN); tn.locations += n; }
+                            }
+                        }
                         else if (e.get('PromotionId') != null || e.get('AdjustmentType') == 'Promotion') t = promo;
                         else t = manual;
                         if (key == 'REC_MNTH_STD_PRC') t.rec += off; else t.ot += off;
@@ -110,7 +122,7 @@ public with sharing class EsmCw_QuoteDiscounts {
             String applies = d.get('appliesToAll') == true ? 'all lines' : String.join(EsmCoworkerStore.strs(d.get('productNames')), ', ');
             String line = name + ' · ' + String.join(gives, ' and ') + ' on ' + (String.isBlank(applies) ? 'the chosen products' : applies) + ' · ' + status;
             if (status == 'applied') {
-                Impact t = byDiscount.get(id.left(15));
+                Impact t = byName.containsKey(name.trim().toLowerCase()) ? byName.get(name.trim().toLowerCase()) : byDiscount.get(id.left(15));
                 line += t == null ? ' · takes nothing off the current lines (none of them are covered, or they were priced before it was added)'
                     : ' · takes off ' + EsmCoworkerStore.money(t.rec) + ' a month and ' + EsmCoworkerStore.money(t.ot) + ' one-time across ' + t.locations.setScale(0) + ' locations (' + t.lines + ' lines), from the ESM pricing';
             } else if (status != 'rejected') {
