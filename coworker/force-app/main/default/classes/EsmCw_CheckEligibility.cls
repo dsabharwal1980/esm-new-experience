@@ -20,6 +20,8 @@ public with sharing class EsmCw_CheckEligibility {
                 EsmCoworkerStore.status(r.Id, 'Checking eligibility…');
                 Map<String, Object> ctx = EsmCoworkerStore.context(r);
                 Map<String, List<String>> sc = EsmCoworkerStore.scope(ctx);
+                // locations without an access check are checked first (the org's site check), so the answer reflects their real access
+                String preChecked = checkUnchecked(r.Id, r.Quote__c, sc);
                 Map<String, Object> el = EsmCartApi.getEligibility(r.Quote__c, String.join(sc.get('groupIds'), ','), String.join(sc.get('memberIds'), ','), null, null, null);
                 Integer total = (Integer) el.get('total');
                 Map<String, Object> byCode = (Map<String, Object>) el.get('products');
@@ -53,6 +55,7 @@ public with sharing class EsmCw_CheckEligibility {
                     }
                     List<String> fams = new List<String>();
                     for (String f : allByFamily.keySet()) fams.add(f + ': ' + String.join(allByFamily.get(f), ', '));
+                    if (preChecked != null) lines.add(preChecked);
                     lines.add('Checked ' + who + ' against all ' + catalog.size() + ' offers on the price list.');
                     lines.add('All of them can take ' + allCount + ' offers. ' + String.join(fams, '. ') + '.');
                     if (!some.isEmpty()) lines.add('Some cannot take: ' + String.join(some, ' | ') + '.');
@@ -62,6 +65,7 @@ public with sharing class EsmCw_CheckEligibility {
                     outs.add(o);
                     continue;
                 }
+                if (preChecked != null) lines.add(preChecked);
                 lines.add('Checked ' + who + '.');
                 for (String name : EsmCoworkerStore.strs(i.productNames)) {
                     Map<String, Object> p = EsmCw_FindProducts.byName(catalog, name);
@@ -94,5 +98,24 @@ public with sharing class EsmCw_CheckEligibility {
         Map<String, Object> f = (Map<String, Object>) rr.get('found');
         for (String k : f.keySet()) if (String.isNotBlank(k)) return false;
         return true;
+    }
+
+
+    /** Runs the org's site check on the in-scope locations that have no access value yet (up to 200); returns a sentence, or null when there were none. */
+    @TestVisible static String checkUnchecked(Id requestId, String quoteId, Map<String, List<String>> sc) {
+        List<String> gIds = sc.get('groupIds'), mIds = sc.get('memberIds');
+        List<vlocity_cmt__QuoteMember__c> ms;
+        if (gIds.isEmpty() && mIds.isEmpty())
+            ms = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c = 'Location' AND vlocity_cmt__BroadbandConnectionType__c = null LIMIT 200];
+        else
+            ms = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c = 'Location' AND vlocity_cmt__BroadbandConnectionType__c = null
+                  AND (Id IN :mIds OR vlocity_cmt__QuoteGroupId__c IN :gIds) LIMIT 200];
+        if (ms.isEmpty()) return null;
+        List<String> ids = new List<String>(); for (vlocity_cmt__QuoteMember__c m : ms) ids.add(m.Id);
+        EsmCoworkerStore.status(requestId, 'Checking access for ' + ids.size() + ' locations…');
+        String res = EsmCoworkerPlanJob.siteCheck(quoteId, ids);
+        return res == 'checked'
+            ? 'First ran the access check for ' + ids.size() + ' location' + (ids.size() == 1 ? '' : 's') + ' that had not been checked; the result below uses their access.'
+            : ids.size() + ' location' + (ids.size() == 1 ? ' has' : 's have') + ' not had their access check yet and it could not be run (' + res + '); they may become eligible after it.';
     }
 }

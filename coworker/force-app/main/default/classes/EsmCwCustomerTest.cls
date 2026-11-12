@@ -85,5 +85,8 @@ private class EsmCwCustomerTest {
         EsmCoworkerPlanJob.checks = true;
         System.assertEquals(ids.size(), EsmCoworkerPlanJob.eligibleSites(q, 'NO_RULE_CODE', ids, left).size());   // no rule for the offer: every site
         System.assert(EsmCoworkerPlanJob.siteCheck(q, ids) != null);
+        ESM_Coworker_Request__c full = [SELECT Id FROM ESM_Coworker_Request__c WHERE Id = :r.Id];
+        String pre = EsmCw_CheckEligibility.checkUnchecked(full.Id, q, new Map<String, List<String>>{ 'groupIds' => new List<String>(), 'memberIds' => new List<String>() });
+        System.assert(pre == null || pre.contains('access check'), pre);
     }
 }
