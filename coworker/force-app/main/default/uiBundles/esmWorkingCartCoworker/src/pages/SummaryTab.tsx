@@ -1,7 +1,7 @@
 import type { CwSelection } from '../api/coworker';
 import { Fragment, useEffect, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Pencil, Search, Trash2, Filter, Move, Repeat2 } from 'lucide-react';
-import { api, type Context, type QuoteLineProduct, type QuoteLineVariant, type RootItem, type SummaryFacets, type SummaryFilters } from '@/api/esmCart';
+import { api, type Context, type QuoteLineProduct, type QuoteLineVariant, type RootItem, type SummaryFacets, type SummaryFilters, type TrailStep } from '@/api/esmCart';
 import { AddedFilter, FilterChips, MultiSelect, SortSelect, presetRange, addedLabel, isRecent, ADDED_LABEL, type AddedPreset, Hl, words, QuickViews, downloadCsv } from './Filters';
 import { Download } from 'lucide-react';
 import { PriceHover, money, netOf, r2 } from './Waterfall';
@@ -104,7 +104,16 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
   useEffect(() => () => onSelection?.(null), []);
   const [disc, setDisc] = useState<string | null>(null);
   const [allPromos, setAllPromos] = useState<Record<string, boolean>>({});
-  const promoRows = (v: QuoteLineVariant) => v.recurringTrail.filter((s) => s.kind === 'promotion' || s.kind === 'discount');
+  /* discounts and promotions on the monthly and the one-time price: one row each, saying what it takes off and on which charge */
+  const promoRows = (v: QuoteLineVariant) => {
+    const rows: (TrailStep & { charges: { charge: 'a month' | 'one-time'; amount: number }[] })[] = [];
+    const add = (steps: TrailStep[], charge: 'a month' | 'one-time') => steps.filter((s) => s.kind === 'promotion' || s.kind === 'discount').forEach((s) => {
+      const r = rows.find((x) => x.label === s.label);
+      if (r) r.charges.push({ charge, amount: s.amount }); else rows.push({ ...s, charges: [{ charge, amount: s.amount }] });
+    });
+    add(v.recurringTrail, 'a month'); add(v.oneTimeTrail ?? [], 'one-time');
+    return rows;
+  };
   const tool = 'rounded border border-gray-300 bg-white p-1.5 text-gray-600 disabled:opacity-40';
 
   return (
@@ -194,7 +203,7 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
                         const dk = `${key}|${i}`;
                         return (
                           <div key={i} className="ml-5 mt-1 grid gap-1 text-xs text-gray-600">
-                            <p>{s.kind === 'discount' ? 'Quote discount: ' : ''}{s.label.replace(/^(Promotion|Quote discount|Discount) · /, '')} {d && <button onClick={() => setDisc(disc === dk ? null : dk)} className="text-brand hover:underline">{disc === dk ? 'Hide terms' : 'Terms'}</button>}</p>
+                            <p>{s.kind === 'discount' ? 'Quote discount: ' : ''}{s.label.replace(/^(Promotion|Quote discount|Discount) · /, '')}<span className="text-gray-500"> · {s.charges.map((c) => `${c.amount < 0 ? '−' : ''}${Math.abs(r2(c.amount)).toFixed(2)} ${c.charge}`).join(', ')}</span> {d && <button onClick={() => setDisc(disc === dk ? null : dk)} className="text-brand hover:underline">{disc === dk ? 'Hide terms' : 'Terms'}</button>}</p>
                             {d && disc === dk && <DiscountDetails d={d} impact={{ perLocation: r2(s.amount), total: r2(r2(s.amount) * v.count), locations: v.count, label: 'On this line' }} />}
                           </div>
                         );
