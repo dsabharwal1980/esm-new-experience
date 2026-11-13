@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{overflow:hidden}body{width:1600px;height:1180px;background:#fff;font-family:"DejaVu Sans",Arial,sans-serif;color:#181818;padding:26px 30px}
+h1{font-size:26px;color:#001E5B}
+.sub{font-size:14px;color:#5C5C5C;margin:4px 0 14px}
+.tier{border-radius:12px;padding:10px 12px 12px;margin-bottom:10px;border:1.5px solid}
+.tt{font-size:13px;font-weight:700;margin-bottom:8px;letter-spacing:.2px}
+.grid{display:flex;gap:10px}
+.c{flex:1;background:#fff;border:1px solid #d8dde6;border-radius:8px;padding:8px 10px;font-size:11.8px;line-height:1.36}
+.c b{display:block;font-size:12.8px;margin-bottom:3px;color:#001E5B}
+.mono{font-family:"DejaVu Sans Mono",monospace;font-size:11px;color:#333}
+.browser{background:#eef5fd;border-color:#9cc3ef}.browser .tt{color:#0b4f9c}
+.org{background:#f7f9fc;border-color:#c3ccd9}.org>.tt{color:#2b3a55}
+.svc{background:#eef5fd;border-color:#b6d0f0}.svc .tt{color:#0b4f9c}
+.cw{background:#eefaf8;border-color:#9fdad2}.cw .tt{color:#05675f}
+.esm{background:#fff8e8;border-color:#ecd08f}.esm .tt{color:#7a5300}
+.data{background:#f6f2fd;border-color:#cdbdf0}.data .tt{color:#4b2a91}
+.del{background:#f4f4f4;border-color:#d5d5d5}.del .tt{color:#444}
+.arrow{font-size:12px;color:#0176D3;font-weight:700;text-align:center;margin:2px 0 8px}
+.flow{display:flex;gap:6px;align-items:center;font-size:11.5px;margin-top:8px;flex-wrap:wrap}
+.flow span{background:#05675f;color:#fff;border-radius:999px;padding:4px 9px}
+.flow i{color:#05675f;font-style:normal;font-weight:700}
+</style></head><body>
+<h1>ESM New Experience – technical architecture</h1>
+<div class="sub">Two React apps on Salesforce Multi-Framework, three Apex REST services, an Agent Script coworker with 18 Apex actions, all on standard ESM operations in one org.</div>
+
+<div class="tier browser"><div class="tt">BROWSER – UI bundles (React 19, TypeScript, Vite, Tailwind 4) on Salesforce Multi-Framework</div><div class="grid">
+ <div class="c"><b>esmWorkingCart</b>App "ESM New Experience (Preview)". Start page, Summary, Location, Orders, Add products, Working cart, Discounts, Create Final Orders.</div>
+ <div class="c"><b>esmWorkingCartCoworker</b>App "… + Coworker (Preview)". Same screens plus the coworker panel, cards, document plan card, screen bus.</div>
+ <div class="c"><b>API clients</b><span class="mono">esmCart.ts · quoteSetup.ts · coworker.ts</span> – fetch as the signed-in user; standard Cart APIs called directly.</div>
+ <div class="c"><b>In-browser reading</b><span class="mono">readFile.ts</span>: Excel/CSV rows exactly (xlsx); PDF text with page markers (pdf.js); scanned PDFs refused.</div>
+ <div class="c"><b>Resilience</b><span class="mono">UpdateBar</span> newer-version notice; conversation per quote in the tab; New conversation stops old polls.</div>
+</div></div>
+<div class="arrow">▼ HTTPS REST (/services/apexrest/…) and standard Cart APIs, session of the signed-in user ▼</div>
+
+<div class="tier org"><div class="tt">SALESFORCE ORG (esm264, Release 264, Communications Cloud / Vlocity CMT Winter '27)</div>
+ <div class="tier svc" style="margin-bottom:8px"><div class="tt">Apex REST services (app package)</div><div class="grid">
+  <div class="c"><b>EsmCartApi – /esmcart</b>Quote context, catalog, eligibility, members and facets, Summary lines with price trail and settings, line tree, templates, working cart save/finish edit, discounts (preview, add, approve, apply), reprice.</div>
+  <div class="c"><b>EsmQuoteSetup – /esmquote/v1</b>Accounts, opportunities, price lists, create Enterprise Quote, add locations (with address and access checks), customer view, order preview, Create Final Orders, orders and suborder detail.</div>
+  <div class="c"><b>EsmCoworkerApi – /esmcoworker/v1</b>Requests, documents, proposals (apply, undo, discard, recheck, answers, state), insights. Stores each turn in ESM_Coworker_Request__c.</div>
+ </div></div>
+ <div class="tier cw" style="margin-bottom:8px"><div class="tt">Coworker runtime (coworker package)</div><div class="grid">
+  <div class="c"><b>Background jobs (as the user)</b><span class="mono">EsmCoworkerTurnJob · DocJob · ApplyJob · PlanJob / PlanBatch · StepBatch · Cleanup</span> (nightly)</div>
+  <div class="c"><b>Agent: ESM_Coworker (Agent Script)</b>Router + 4 subagents: Sites and offers · Discounts · Explain · Customer, deals and orders. Reached via <span class="mono">EsmCoworkerGateway</span>.</div>
+  <div class="c"><b>18 Apex actions (EsmCw_*)</b>Find locations / products / promotions / templates / quote lines · check eligibility · prepare cart / template / group · draft discount · explain price · quote check · discounts · customer · start deal · order readiness · open screen</div>
+  <div class="c"><b>Reading documents</b>Prompt template <span class="mono">ESM_Parse_Site_Document</span>; <span class="mono">EsmCwDocument</span> sorts sites, matches the catalog, builds exact references.</div>
+  <div class="c"><b>Checks</b>Custom metadata <span class="mono">ESM_Coworker_Check__mdt</span>: access checks, discounts awaiting approval, approved not applied, groups below expected.</div>
+ </div>
+ <div class="flow"><span>Seller asks in the panel</span><i>→</i><span>POST /requests</span><i>→</i><span>TurnJob → Gateway → agent</span><i>→</i><span>actions read ESM / prepare proposals</span><i>→</i><span>card in the panel (polled)</span><i>→</i><span>seller Applies</span><i>→</i><span>ApplyJob runs standard ESM operations</span><i>→</i><span>Summary refreshes · Undo kept</span></div>
+ </div>
+ <div class="tier esm" style="margin-bottom:8px"><div class="tt">Standard ESM operations used (no custom pricing logic)</div><div class="grid">
+  <div class="c"><b>Working cart</b><span class="mono">create_WorkingCart · AddQMQGToWC_CopyToEQ(+Batch) · Cart APIs v2 (items, pricing, attributes, promotions)</span></div>
+  <div class="c"><b>Cart actions</b><span class="mono">CpqCartAddProduct · CpqCartUpdateProductAttributes · CpqCartAddPromotion · SalesConfigTemplateApply</span></div>
+  <div class="c"><b>Locations and checks</b><span class="mono">B2BCmexCreateQuoteMembers · ESM_AddressValidation · ESMIntentQualifySites · B2BCmexAsyncJobStatus</span></div>
+  <div class="c"><b>Orders and pricing</b><span class="mono">b2bExpress_SalesOrder</span> (Create Final Orders) · pricing plan with compiled data · eligibility matrix · approval process</div>
+ </div></div>
+ <div class="tier data" style="margin-bottom:0"><div class="tt">Data and security</div><div class="grid">
+  <div class="c"><b>ESM records</b>Quote (Enterprise Quote, working carts, templates), QuoteLineItem, QuoteMember, QuoteGroup, QuoteDiscount, Product2 / catalog, Order.</div>
+  <div class="c"><b>Coworker records</b>ESM_Coworker_Request__c – request, context, reply, proposals, status (short-term memory; cleaned nightly).</div>
+  <div class="c"><b>Approvals</b>Approval process ESM_Custom_Discount_Approval, queue ESM Discount Approvals, workflow.</div>
+  <div class="c"><b>Access</b>Permission sets ESM_Working_Cart_Access, ESM_Coworker_Access, Prompt Template User. Everything runs as the signed-in user.</div>
+ </div></div>
+</div>
+
+<div class="tier del" style="margin-top:2px"><div class="tt">DELIVERY – one Git repository (esm-new-experience)</div><div class="grid">
+ <div class="c"><b>install.sh</b>Pre-check → BT catalog DataPacks → finish catalog → demo data → app → coworker (publishes the agent) → post-check.</div>
+ <div class="c"><b>app/ and coworker/</b>Salesforce DX projects with deploy, pre/post-check and uninstall scripts.</div>
+ <div class="c"><b>data/</b>Catalog DataPacks with link and verify scripts; <span class="mono">seed.py</span> demo data; <span class="mono">reset.py</span> demo reset.</div>
+ <div class="c"><b>docs/ and .kiro/</b>Install guide, BT document, deck; steering and task guides for BT's own AI tooling.</div>
+</div></div>
+</body></html>
