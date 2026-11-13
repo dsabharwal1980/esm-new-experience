@@ -274,7 +274,7 @@ export const api = {
     const override = a.method === 'Override';
     return post<any>(`${CART}/${cartId}/items/${lineId}/pricing`, {
       price: true, validate: true,
-      adjustments: [{ AdjustmentValue: a.value.toFixed(2), AdjustmentMethod: override ? 'Absolute' : a.method, AdjustmentType: override ? 'Override' : 'Adjustment', Field: field, PricingVariableCode: variable, DetailType: override ? 'OVERRIDE' : 'ADJUSTMENT' }],
+      adjustments: [{ AdjustmentValue: Math.round(a.value * 100) / 100, AdjustmentMethod: override ? 'Absolute' : a.method, AdjustmentType: override ? 'Override' : 'Adjustment', Field: field, PricingVariableCode: variable, DetailType: override ? 'OVERRIDE' : 'ADJUSTMENT' }],
     });
   },
   /** Reads a line's configurable attributes from the cart. */
