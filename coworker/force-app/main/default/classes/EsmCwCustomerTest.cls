@@ -89,4 +89,19 @@ private class EsmCwCustomerTest {
         String pre = EsmCw_CheckEligibility.checkUnchecked(full.Id, q, new Map<String, List<String>>{ 'groupIds' => new List<String>(), 'memberIds' => new List<String>() });
         System.assert(pre == null || pre.contains('access check'), pre);
     }
+    @IsTest
+    static void workingCartLinesComeFromTheOpenCart() {
+        ESM_Coworker_Request__c r = request();
+        Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
+        Quote cart = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId()); insert cart;
+        update new ESM_Coworker_Request__c(Id = r.Id, Context__c = JSON.serialize(new Map<String, Object>{ 'cartId' => cart.Id, 'selection' => new Map<String, Object>{ 'groupIds' => new List<Object>(), 'memberIds' => new List<Object>{ 'a' } } }));
+        EsmCw_FindQuoteLines.Input i = new EsmCw_FindQuoteLines.Input(); i.requestId = r.Id;
+        Test.startTest();
+        String out = EsmCw_FindQuoteLines.run(new List<EsmCw_FindQuoteLines.Input>{ i })[0].lines;
+        Test.stopTest();
+        System.assert(out.startsWith('In the working cart open on screen (for 1 location)'), out);
+        System.assert(out.contains('No offers yet'), out);
+        System.assert(out.contains('Already on the quote'), out);
+        System.assertEquals(null, EsmCw_FindQuoteLines.cartLines(new Map<String, Object>(), null));
+    }
 }

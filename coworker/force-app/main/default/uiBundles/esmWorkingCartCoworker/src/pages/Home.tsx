@@ -14,7 +14,7 @@ import StartPage from './StartPage';
 import { IconTile } from './ui';
 import { useCallback } from 'react';
 import CoworkerPanel, { CoworkerButton } from '@/coworker/CoworkerPanel';
-import { setCoworkerOpen, useScreenBus } from '@/coworker/screenBus';
+import { getOpenCart, setCoworkerOpen, useScreenBus } from '@/coworker/screenBus';
 import type { Insight, CwSelection } from '@/api/coworker';
 import { useCoworker, type Turn } from '@/coworker/useCoworker';
 import type { Proposal } from '@/api/coworker';
@@ -110,7 +110,7 @@ export default function Home() {
     const l = live.current;
     if (!l.quoteId) return { quoteId: '', tab: 'start', selection: { groupIds: [], memberIds: [] }, start: true };
     const reviewing = l.tab === 'add' ? l.configs.find((c) => c.preparedCartId) : undefined;
-    return { quoteId: l.quoteId, tab: l.tab === 'add' ? 'working cart' : l.tab, cartId: reviewing?.preparedCartId ?? null, selection: l.sel };
+    return { quoteId: l.quoteId, tab: l.tab === 'add' ? 'working cart' : l.tab, cartId: reviewing?.preparedCartId ?? (l.tab === 'add' ? getOpenCart() : null), selection: l.sel };
   }, []);
   const onQuoteChanged = useCallback(() => setRefresh((n) => n + 1), []);
   const cw = useCoworker(quoteId, getContext, onQuoteChanged);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { setOpenCart } from '@/coworker/screenBus';
 import {
   Check, Link2, Layers, History, Tag, Percent, FileText, Pencil, Rocket, Receipt,
   Loader2, RefreshCw, HelpCircle, AlertTriangle, Save, Trash2, Plus, Users, Search, X,
@@ -209,6 +210,9 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   }
   useEffect(() => { registerLeave?.(leave); return () => registerLeave?.(null); }, []);
   useEffect(() => { registerDiscounts?.(() => setDiscPanel(true)); return () => registerDiscounts?.(null); }, []);
+  /* tell the coworker which working cart is open: the line being edited, else the first cart on screen */
+  useEffect(() => { const ids = Object.entries(carts).filter(([, c]) => c.cartId).sort(([a], [b]) => (a === 'edit' ? -1 : b === 'edit' ? 1 : 0)).map(([, c]) => c.cartId as string); setOpenCart(ids[0] ?? null); }, [carts]);
+  useEffect(() => () => setOpenCart(null), []);
   const reload = async (k: string, cartId: string) => { const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' }); };
 
   /* build the real working carts */

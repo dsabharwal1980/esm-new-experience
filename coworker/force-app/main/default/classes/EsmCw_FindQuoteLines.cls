@@ -10,10 +10,10 @@ public with sharing class EsmCw_FindQuoteLines {
         @InvocableVariable(description='True when the user asks about the locations selected or found earlier ("these", "those sites").') public Boolean forTheseLocations;
     }
     public class Output {
-        @InvocableVariable(description='The offers on the quote and where, one per line, or that the offer is not on the quote.') public String lines;
+        @InvocableVariable(description='First what is in the working cart the user has open (not on the quote until they apply it), when one is open; then the offers already on the quote and where.') public String lines;
     }
 
-    @InvocableMethod(label='ESM Coworker: Find Quote Lines' description='Lists which offers are on the quote and where, with prices per location as the Summary tab shows them.')
+    @InvocableMethod(label='ESM Coworker: Find Quote Lines' description='Lists what is in the working cart the user has open (when one is open) and which offers are already on the quote and where, with prices per location.')
     public static List<Output> run(List<Input> inputs) {
         List<Output> outs = new List<Output>();
         for (Input i : inputs) {
@@ -44,7 +44,9 @@ public with sharing class EsmCw_FindQuoteLines {
     static String find(Input i) {
         ESM_Coworker_Request__c r = EsmCoworkerStore.load(i.requestId);
         String quoteId = r.Quote__c;
-        EsmCoworkerStore.status(r.Id, 'Reading the quote lines…');
+        Map<String, Object> ctx = EsmCoworkerStore.context(r);
+        String cartText = cartLines(ctx, String.isBlank(i.offerName) ? null : i.offerName.trim());
+        EsmCoworkerStore.status(r.Id, cartText == null ? 'Reading the quote lines…' : 'Reading the working cart and the quote lines…');
         String offer = String.isBlank(i.offerName) ? null : i.offerName.trim();
         String place = String.isBlank(i.groupOrSite) ? null : i.groupOrSite.trim();
 
@@ -94,14 +96,51 @@ public with sharing class EsmCw_FindQuoteLines {
         String scopeText = scopeMembers == null ? '' : ' for the ' + scopeMembers.size() + ' location' + (scopeMembers.size() == 1 ? '' : 's') + ' the user means';
         if (aggs.isEmpty()) {
             EsmCoworkerStore.status(r.Id, null);
-            if (scanned == 0) return 'There are no lines on this quote yet.';
+            if (scanned == 0) return withCart(cartText, 'There are no lines on this quote yet.');
             List<String> onQuote = new List<String>(offersOnQuote); onQuote.sort();
-            return (offer == null ? 'No lines' : offer + ' is not on this quote') + (place == null ? '' : ' at "' + place + '"') + scopeText + '. Offers on the quote: ' + String.join(onQuote, ', ') + '.';
+            return withCart(cartText, (offer == null ? 'No lines' : offer + ' is not on this quote') + (place == null ? '' : ' at "' + place + '"') + scopeText + '. Offers on the quote: ' + String.join(onQuote, ', ') + '.');
         }
         List<String> out = new List<String>();
         if (scopeText != '') out.add('Lines' + scopeText + ' (a quote group line covers every location of its group):');
         for (Agg a : aggs.values()) { out.add(a.text()); if (out.size() >= 15) { out.add('… and more; the Summary tab lists them all.'); break; } }
         EsmCoworkerStore.status(r.Id, null);
-        return String.join(out, '\n');
+        return withCart(cartText, String.join(out, '\n'));
+    }
+
+    static String withCart(String cartText, String quoteText) {
+        return cartText == null ? quoteText : cartText + '\nAlready on the quote (applied earlier, not part of the working cart):\n' + quoteText;
+    }
+
+    /** The working cart the user has open: its offers as they are now, per location, and how many locations they go to when applied. Null when no cart is open. */
+    @TestVisible static String cartLines(Map<String, Object> ctx, String offer) {
+        String cartId = ctx == null ? null : (String) ctx.get('cartId');
+        if (String.isBlank(cartId)) return null;
+        Integer locations = null;
+        Object selObj = ctx.get('selection');
+        if (selObj instanceof Map<String, Object>) {
+            Map<String, Object> sel = (Map<String, Object>) selObj;
+            Set<String> g = new Set<String>(), m = new Set<String>();
+            if (sel.get('groupIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('groupIds')) g.add(String.valueOf(x));
+            if (sel.get('memberIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('memberIds')) m.add(String.valueOf(x));
+            Integer n = m.size();
+            if (!g.isEmpty()) n += [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :g AND Id NOT IN :m];
+            if (n > 0) locations = n;
+        }
+        List<String> out = new List<String>();
+        Integer roots = 0;
+        for (QuoteLineItem l : [SELECT Id, Product2.Name, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
+                                FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null ORDER BY vlocity_cmt__LineNumber__c LIMIT 200]) {
+            roots++;
+            if (offer != null && !l.Product2.Name.containsIgnoreCase(offer)) continue;
+            Decimal rec = l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c;
+            Decimal ot = l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+            String t = l.Product2.Name + ' · ' + EsmCoworkerStore.money(rec) + ' a month and ' + EsmCoworkerStore.money(ot) + ' one-time per location, with its items';
+            if (locations != null) t += ' · ' + EsmCoworkerStore.money(rec * locations) + ' a month and ' + EsmCoworkerStore.money(ot * locations) + ' one-time for the ' + locations + ' locations';
+            out.add(t);
+        }
+        String head = 'In the working cart open on screen' + (locations == null ? '' : ' (for ' + locations + ' location' + (locations == 1 ? '' : 's') + ')') + ', not on the quote until the user applies it:';
+        if (roots == 0) return head + '\nNo offers yet.';
+        if (out.isEmpty()) return head + '\n' + offer + ' is not in this working cart.';
+        return head + '\n' + String.join(out, '\n');
     }
 }
