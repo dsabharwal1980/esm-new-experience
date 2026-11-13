@@ -7,6 +7,7 @@ import { Download } from 'lucide-react';
 import { PriceHover, money, netOf, r2 } from './Waterfall';
 import { ReviewDrawer } from './ScopePanel';
 import { DiscountDetails } from './DiscountDetails';
+import { ItemSettings, KeySettingsLine, SettingsSheet, settingsText } from './LineSettings';
 
 /**
  * ESM Summary tab with today's columns. Two additions only:
@@ -29,6 +30,8 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
     }
   };
   const [selected, setSelected] = useState<string | null>(null);
+  /* lines whose settings are open in place under the row */
+  const [sheet, setSheet] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [locs, setLocs] = useState<null | { v: QuoteLineVariant; name: string }>(null);
   /* filters: when the line was added, root product, a child product inside the bundle, group or location, quote group, action, monthly price; plus sorting */
@@ -68,13 +71,13 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
     try {
       const all: QuoteLineProduct[] = [];
       for (let pg = 1; pg <= Math.min(25, Math.ceil(total / 200)); pg++) all.push(...(await api.summaryLines(ctx.quote.id, pg, 200, query, filters)).rows);
-      downloadCsv(`${ctx.quote.name} - summary.csv`, ['Member/Group', 'Locations', 'Expected locations', 'Quantity', 'Offer', 'Monthly recurring price', 'Monthly recurring price total', 'One time price', 'One time price total', 'Price changes', 'Added', 'Action'],
+      downloadCsv(`${ctx.quote.name} - summary.csv`, ['Member/Group', 'Locations', 'Expected locations', 'Quantity', 'Offer', 'Monthly recurring price', 'Monthly recurring price total', 'One time price', 'One time price total', 'Configuration', 'Price changes', 'Added', 'Action'],
         all.map((qp) => {
           const v = qp.variants[0]; const q = Number(v.quantity ?? 1) || 1; const n = (v.components ?? 0) > 0;
           const ur = n && v.bundleRecurring != null ? r2(Number(v.bundleRecurring) / q) : r2(netOf(v.recurringTrail));
           const uo = n && v.bundleOneTime != null ? r2(Number(v.bundleOneTime) / q) : r2(v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : v.oneTimeNet);
           return [v.member ? v.member.replace(' (group)', '') : (v.site ?? ''), v.count, v.expected ?? '', q, qp.name, ur, r2(ur * q * v.count), uo, r2(uo * q * v.count),
-            promoRows(v).map((x) => x.label).join('; '), v.createdDate ? new Date(v.createdDate).toLocaleString() : '', v.action ?? 'Add'];
+            settingsText(v.settings), promoRows(v).map((x) => x.label).join('; '), v.createdDate ? new Date(v.createdDate).toLocaleString() : '', v.action ?? 'Add'];
         }));
     } finally { setExporting(false); }
   };
@@ -87,6 +90,7 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
     ...(f.groupIds ?? []).map((id) => ({ key: 'g' + id, label: `Group: ${nameOf(facets?.groups, id)}`, onRemove: () => set({ groupIds: (f.groupIds ?? []).filter((x) => x !== id) }) })),
     ...(f.actions ?? []).map((a) => ({ key: 'x' + a, label: `Action: ${a}`, onRemove: () => set({ actions: (f.actions ?? []).filter((x) => x !== a) }) })),
     ...(price.min || price.max ? [{ key: 'p', label: `Monthly ${price.min || '0'} – ${price.max || 'any'}`, onRemove: () => setPrice({ min: '', max: '' }) }] : []),
+    ...(f.settings ?? []).map((x) => ({ key: 's' + x, label: `Setting: ${x.replace('=', ': ')}`, onRemove: () => set({ settings: (f.settings ?? []).filter((y) => y !== x) }) })),
     ...(f.priceChanges ?? []).map((x) => ({ key: 'pc' + x, label: PC[x] ?? x, onRemove: () => set({ priceChanges: (f.priceChanges ?? []).filter((y) => y !== x) }) })),
   ];
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -121,7 +125,7 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-0.5 text-xs text-gray-600">View By<select className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900"><option>No Grouping</option><option>Group</option></select></label>
         <label className="grid gap-0.5 text-xs text-gray-600">Displaying<select className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900"><option>Summary View</option></select></label>
-        <div className="relative ml-auto w-72"><Search className="absolute left-2 top-2 size-4 text-gray-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" placeholder="Search offer, location, postcode, group" title="Searches offer name and code, location name, city, postcode and street, and quote group (including the locations inside a group). A whole phrase such as a postcode is tried first, then each word." /></div>
+        <div className="relative ml-auto w-72"><Search className="absolute left-2 top-2 size-4 text-gray-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" placeholder="Search offer, setting, location, postcode" title="Searches offer name and code, settings and their values (for example 10 Gbps or Enterprise HA), location name, city, postcode and street, and quote group (including the locations inside a group). A whole phrase such as a postcode is tried first, then each word." /></div>
         <div className="flex gap-1">
           <button className={tool} disabled title="Delete"><Trash2 className="size-4" /></button>
           <button className={tool + (showFilters ? ' border-brand text-brand' : '')} onClick={() => setShowFilters(!showFilters)} title={showFilters ? 'Hide filters' : 'Show filters'}><Filter className="size-4" /></button>
@@ -137,6 +141,8 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
           <AddedFilter noun="line" preset={added.p} custom={added.c} onChange={(p, c) => { setPage(1); setAdded({ p, c }); }} />
           <MultiSelect label="Offer" hint="Lines for these offers" placeholder="Search offers" options={facets?.rootProducts ?? []} value={f.rootProductIds ?? []} onChange={(v) => set({ rootProductIds: v, childProductId: undefined })} />
           <MultiSelect label="Includes" single hint="Lines whose offer includes this item, for example a router or a licence" placeholder="Search, for example router" options={facets?.childProducts ?? []} value={f.childProductId ? [f.childProductId] : []} onChange={(v) => set({ childProductId: v[0] })} />
+          {(facets?.settings?.length ?? 0) > 0 && <MultiSelect label="Setting" hint="Lines whose offer or its items have these settings; values of the same setting widen the match, different settings narrow it" placeholder="Search, for example 10 Gbps"
+            options={(facets?.settings ?? []).flatMap((st) => st.values.map((x) => ({ id: `${st.label}=${x.value}`, name: `${st.label}: ${x.value}`, count: x.count })))} value={f.settings ?? []} onChange={(v) => set({ settings: v })} />}
           <MultiSelect label="Applied to" single searchable={false} options={[{ id: 'group', name: 'A whole quote group', count: 0 }, { id: 'location', name: 'A single location', count: 0 }].map((o) => ({ ...o, count: o.id === 'group' ? (facets?.groups ?? []).reduce((t, g) => t + g.count, 0) : Math.max(0, (facets?.total ?? 0) - (facets?.groups ?? []).reduce((t, g) => t + g.count, 0)) }))} value={f.appliedTo ? [f.appliedTo] : []} onChange={(v) => set({ appliedTo: (v[0] as 'group' | 'location') ?? '' })} />
           {(facets?.groups.length ?? 0) > 0 && <MultiSelect label="Quote group" options={facets?.groups ?? []} value={f.groupIds ?? []} onChange={(v) => set({ groupIds: v })} />}
           {(facets?.actions.length ?? 0) > 1 && <MultiSelect label="Action" searchable={false} options={(facets?.actions ?? []).map((a) => ({ ...a, id: a.name }))} value={f.actions ?? []} onChange={(v) => set({ actions: v })} />}
@@ -191,12 +197,13 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
                     <td className={'sticky left-0 z-10 p-2 ' + (selected === key ? 'bg-blue-50' : 'bg-white')}><input type="radio" name="sumsel" checked={selected === key} onChange={() => setSelected(key)} /></td>
                     <td className={'sticky left-8 z-10 w-40 max-w-[10rem] border-r p-2 text-gray-700 ' + (selected === key ? 'bg-blue-50' : 'bg-white')}><button title={`${memberGroup(v)} · view the locations on this line`} onClick={() => setLocs({ v, name: qp.name })} className="block max-w-full truncate text-left text-brand hover:underline"><Hl text={v.member ? v.member.replace(' (group)', '') : (v.site ?? '1 location')} words={ws} /></button>
                       <span className="block whitespace-nowrap text-[11px] text-gray-500">{v.member ? `Group · ${v.count.toLocaleString()} locations` : 'Single location'}</span>
-                      {ws.length > 0 && v.member && !ws.every((w) => `${qp.name} ${memberGroup(v)}`.toLowerCase().includes(w.toLowerCase())) && <span className="mt-0.5 block text-[11px] text-gray-500">Matched a location in this group</span>}</td>
+                      {ws.length > 0 && v.member && !ws.every((w) => `${qp.name} ${memberGroup(v)} ${(v.settings ?? []).map((st) => `${st.label} ${st.value}`).join(' ')}`.toLowerCase().includes(w.toLowerCase())) && <span className="mt-0.5 block text-[11px] text-gray-500">Matched a location in this group</span>}</td>
                     <td className="p-2 text-right">{Number(v.quantity ?? 1) >= 1 ? Number(v.quantity ?? 1).toLocaleString() : 1}</td>
                     <td className="p-2">
                       <button onClick={() => toggle(key, v.lineId)} title={nItems ? `Show the ${nItems} items inside this offer` : 'Show the price of this line'} className="inline-flex items-center gap-1 text-left">
                         {isOpen ? <ChevronDown className="size-4 text-gray-500" /> : <ChevronRight className="size-4 text-gray-500" />}<Hl text={qp.name} words={ws} />
                       </button>
+                      <KeySettingsLine settings={v.settings} ws={ws} open={!!sheet[key]} onToggle={() => setSheet((x) => ({ ...x, [key]: !x[key] }))} />
                       {promoRows(v).length > 0 && <button onClick={() => setAllPromos((x) => ({ ...x, [key]: !x[key] }))} title={promoRows(v).map((s) => s.label).join('\n')} className="ml-5 mt-0.5 block text-left text-[11px] text-gray-600 hover:underline">{promoRows(v).length} discount{promoRows(v).length === 1 ? '' : 's'} or promotion{promoRows(v).length === 1 ? '' : 's'} <span className="text-brand">{allPromos[key] ? 'Hide' : 'Details'}</span></button>}
                       {allPromos[key] && promoRows(v).map((s, i) => {
                         const d = s.kind === 'discount' ? (ctx.quoteAdjustments ?? []).find((a) => a.kind === 'discount' && s.label.includes(a.name)) : undefined;
@@ -230,6 +237,7 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
                     <td className="whitespace-nowrap p-2 text-xs text-gray-600" title={v.createdDate ? new Date(v.createdDate).toLocaleString() : ''}>{addedLabel(v.createdDate)}{isRecent(v.createdDate) && <span className="ml-1 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-brand">New</span>}
                       <span className="mt-1 block w-fit rounded bg-green-700 px-1.5 py-0.5 text-[11px] font-medium text-white" title="Action on the quote">{v.action ?? 'Add'}</span></td>
                   </tr>
+                  {sheet[key] && <tr className="bg-gray-50/70"><td className="sticky left-0 z-10 bg-gray-50/70" /><td colSpan={8} className="pt-1"><SettingsSheet settings={v.settings} ws={ws} title={`${qp.name} · ${v.member ? v.member.replace(' (group)', '') : (v.site ?? '1 location')}`} onClose={() => setSheet((x) => ({ ...x, [key]: false }))} /></td></tr>}
                   {isOpen && rows2 === 'loading' && <tr className="bg-gray-50"><td /><td colSpan={8} className="p-2 text-xs text-gray-500"><Loader2 className="mr-1 inline size-3 animate-spin" />Loading the items in this offer…</td></tr>}
                   {isOpen && rows2 === 'error' && <tr className="bg-gray-50"><td /><td colSpan={8} className="p-2 text-xs text-red-700">The items could not be loaded. Collapse and expand the line to try again.</td></tr>}
                   {isOpen && Array.isArray(rows2) && rows2.map((it) => {
@@ -239,7 +247,7 @@ export default function SummaryTab({ ctx, onEdit, onCount, onSelection, newestFi
                       <tr key={it.lineId} className="bg-gray-50 text-xs [&>td]:border-t [&>td]:border-gray-100">
                         <td className="sticky left-0 z-10 bg-gray-50" /><td className="sticky left-8 z-10 border-r !border-r-gray-200 bg-gray-50 p-1.5 text-gray-500">{it.root ? 'Offer' : 'Included item'}</td>
                         <td className="p-1.5 text-right">{Number(it.quantity ?? 1).toLocaleString()}</td>
-                        <td className="p-1.5"><span style={{ paddingLeft: `${it.depth * 16 + 20}px` }} className={'block ' + (it.root ? 'font-medium' : '')}>{it.depth > 0 && <span className="mr-1 text-gray-400">└</span>}{it.name}</span></td>
+                        <td className="p-1.5"><span style={{ paddingLeft: `${it.depth * 16 + 20}px` }} className={'block ' + (it.root ? 'font-medium' : '')}>{it.depth > 0 && <span className="mr-1 text-gray-400">└</span>}{it.name}<ItemSettings settings={v.settings} item={it.name} ws={ws} /></span></td>
                         <td className="p-1.5 text-right"><PriceHover amount={r} steps={it.recurringTrail} title={`Monthly recurring price · ${it.name}`} /></td>
                         <td className="p-1.5 text-right tabular-nums text-gray-600">{money(r2(r * Number(it.quantity ?? 1) * locs))}</td>
                         <td className="p-1.5 text-right"><PriceHover amount={o} steps={it.oneTimeTrail} title={`One-time price · ${it.name}`} /></td>

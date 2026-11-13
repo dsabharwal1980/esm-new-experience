@@ -398,4 +398,24 @@ private class EsmCartApiTest {
         System.assertEquals(1, ((List<Object>) pasted.get('inGroups')).size());
         System.assertEquals(1, pastedPage.get('total'));
     }
+    @IsTest
+    static void summarySettingsSearchAndFilter() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem root = [SELECT Id, Product2Id FROM QuoteLineItem WHERE QuoteId = :q.Id LIMIT 1];
+        update new Product2(Id = root.Product2Id, vlocity_cmt__JSONAttribute__c = '{"CAT":[{"attributeuniquecode__c":"ACC","attributedisplayname__c":"Access bandwidth","attributedisplaysequence__c":1}]}');
+        update new QuoteLineItem(Id = root.Id, vlocity_cmt__RootItemId__c = 'ref-s', vlocity_cmt__AssetReferenceId__c = 'ref-s', vlocity_cmt__AttributeSelectedValues__c = '{"ACC":"10 Gbps"}');
+        Test.startTest();
+        Map<String, Object> facets = callGet('summaryfacets', new Map<String, String>{ 'quoteId' => q.Id });
+        Map<String, Object> found = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'search' => '10 Gbps' });
+        Map<String, Object> filtered = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'settings' => new List<String>{ 'Access bandwidth=10 Gbps' } }) });
+        Map<String, Object> none = callGet('summarylines', new Map<String, String>{ 'quoteId' => q.Id, 'filters' => JSON.serialize(new Map<String, Object>{ 'settings' => new List<String>{ 'Access bandwidth=1 Gbps' } }) });
+        Test.stopTest();
+        Map<String, Object> s0 = (Map<String, Object>) ((List<Object>) facets.get('settings'))[0];
+        System.assertEquals('Access bandwidth', s0.get('label'));
+        System.assertEquals(1, found.get('total'), found);
+        System.assertEquals(1, filtered.get('total'));
+        System.assertEquals(0, none.get('total'));
+        List<Object> settings = (List<Object>) ((Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) filtered.get('rows'))[0]).get('variants'))[0]).get('settings');
+        System.assertEquals('10 Gbps', ((Map<String, Object>) settings[0]).get('value'));
+    }
 }

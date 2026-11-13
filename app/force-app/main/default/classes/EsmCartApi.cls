@@ -1219,6 +1219,79 @@ global with sharing class EsmCartApi {
         }
         return out;
     }
+    /** Summary search with settings: a term also matches a line whose offer or items have a setting with that name or value. */
+    private static String summarySearch(String quoteId, List<String> ts, Map<String, String> settingText) {
+        if (settingText == null || settingText.isEmpty()) return summarySearch(quoteId, ts);
+        // each term's clause also accepts a line with a matching setting
+        String rebuilt = '';
+        for (String t : ts) {
+            String clause = summarySearch(quoteId, new List<String>{ t });
+            Set<String> refs = new Set<String>();
+            String lt = t.toLowerCase();
+            for (String ref : settingText.keySet()) { if (settingText.get(ref).contains(lt)) refs.add(ref); if (refs.size() >= 2000) break; }
+            if (!refs.isEmpty()) {
+                List<String> q = new List<String>(); for (String r : refs) q.add('\'' + String.escapeSingleQuotes(r) + '\'');
+                clause = clause.removeEnd(')') + ' OR vlocity_cmt__RootItemId__c IN (' + String.join(q, ',') + '))';
+            }
+            rebuilt += clause;
+        }
+        return rebuilt;
+    }
+
+    /**
+     * Settings of the lines on the quote, per root line (the offer and the items inside it), in line order:
+     * [{item, root, label, value}]. Only these root lines when given.
+     */
+    @TestVisible private static Map<String, List<Object>> settingIndex(String quoteId, Set<String> onlyRoots) {
+        Map<String, List<Object>> out = new Map<String, List<Object>>();
+        String q = 'SELECT vlocity_cmt__RootItemId__c, vlocity_cmt__ParentItemId__c, Product2Id, Product2.Name, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem ' +
+                   'WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c != null' + (onlyRoots == null ? '' : ' AND vlocity_cmt__RootItemId__c IN :onlyRoots') +
+                   ' ORDER BY vlocity_cmt__LineNumber__c LIMIT 20000';
+        List<QuoteLineItem> ls = Database.query(q);
+        Set<Id> pids = new Set<Id>();
+        for (QuoteLineItem l : ls) pids.add(l.Product2Id);
+        Map<Id, Map<String, List<Object>>> defs = new Map<Id, Map<String, List<Object>>>();
+        for (Product2 p : [SELECT Id, vlocity_cmt__JSONAttribute__c FROM Product2 WHERE Id IN :pids]) defs.put(p.Id, EsmQuoteSetup.attrDefs(p.vlocity_cmt__JSONAttribute__c));
+        for (QuoteLineItem l : ls) {
+            List<Object> bucket = out.get(l.vlocity_cmt__RootItemId__c);
+            if (bucket == null) { bucket = new List<Object>(); out.put(l.vlocity_cmt__RootItemId__c, bucket); }
+            Map<String, List<Object>> d = defs.containsKey(l.Product2Id) ? defs.get(l.Product2Id) : new Map<String, List<Object>>();
+            for (Object o : EsmQuoteSetup.attributesOf(l.vlocity_cmt__AttributeSelectedValues__c, d)) {
+                Map<String, Object> a = (Map<String, Object>) o;
+                bucket.add(new Map<String, Object>{ 'item' => l.Product2.Name, 'root' => l.vlocity_cmt__ParentItemId__c == null, 'label' => a.get('label'), 'value' => a.get('value') });
+            }
+        }
+        return out;
+    }
+    private static Map<String, String> settingText(Map<String, List<Object>> idx) {
+        Map<String, String> out = new Map<String, String>();
+        for (String ref : idx.keySet()) {
+            List<String> parts = new List<String>();
+            for (Object o : idx.get(ref)) { Map<String, Object> a = (Map<String, Object>) o; parts.add(a.get('label') + ' ' + a.get('value')); }
+            out.put(ref, String.join(parts, ' | ').toLowerCase());
+        }
+        return out;
+    }
+    /** root lines whose settings match every chosen setting name (any of the chosen values for that name); choices are "name=value" */
+    @TestVisible private static Set<String> settingMatches(Map<String, List<Object>> idx, List<String> chosen) {
+        Map<String, Set<String>> byLabel = new Map<String, Set<String>>();
+        for (String c : chosen) {
+            String label = c.substringBefore('='), value = c.substringAfter('=');
+            if (!byLabel.containsKey(label)) byLabel.put(label, new Set<String>());
+            byLabel.get(label).add(value);
+        }
+        Set<String> out = new Set<String>();
+        for (String ref : idx.keySet()) {
+            Set<String> hit = new Set<String>();
+            for (Object o : idx.get(ref)) {
+                Map<String, Object> a = (Map<String, Object>) o;
+                String label = String.valueOf(a.get('label'));
+                if (byLabel.containsKey(label) && byLabel.get(label).contains(String.valueOf(a.get('value')))) hit.add(label);
+            }
+            if (hit.size() == byLabel.size()) out.add(ref);
+        }
+        return out;
+    }
     private static String idList(Set<Id> ids) {
         if (ids.isEmpty()) return '(\'000000000000000\')';
         List<String> q = new List<String>(); for (Id i : ids) q.add('\'' + i + '\'');
@@ -1299,7 +1372,26 @@ global with sharing class EsmCartApi {
         for (AggregateResult ar : (List<AggregateResult>) Database.query(cq))
             children.add(new Map<String, Object>{ 'id' => ar.get('p'), 'name' => ar.get('n'), 'count' => ar.get('c') });
         AggregateResult span = [SELECT MIN(CreatedDate) mn, MAX(CreatedDate) mx, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null];
-        return new Map<String, Object>{ 'rootProducts' => roots, 'childProducts' => children, 'groups' => groups, 'actions' => actions,
+        // settings and their values, counted once per line (limited to the chosen offers when given)
+        Map<String, Map<String, Set<String>>> sv = new Map<String, Map<String, Set<String>>>();
+        Map<String, List<Object>> idx = settingIndex(quoteId, rootProducts.isEmpty() ? null : refs);
+        for (String ref : idx.keySet()) for (Object o : idx.get(ref)) {
+            Map<String, Object> a = (Map<String, Object>) o;
+            String label = String.valueOf(a.get('label')), value = String.valueOf(a.get('value'));
+            if (!sv.containsKey(label)) sv.put(label, new Map<String, Set<String>>());
+            if (!sv.get(label).containsKey(value)) sv.get(label).put(value, new Set<String>());
+            sv.get(label).get(value).add(ref);
+        }
+        List<String> labels = new List<String>(sv.keySet()); labels.sort();
+        List<Object> settings = new List<Object>();
+        for (String label : labels) {
+            List<String> vs = new List<String>(sv.get(label).keySet()); vs.sort();
+            List<Object> vals = new List<Object>();
+            for (String v : vs) { vals.add(new Map<String, Object>{ 'value' => v, 'count' => sv.get(label).get(v).size() }); if (vals.size() >= 40) break; }
+            settings.add(new Map<String, Object>{ 'label' => label, 'values' => vals });
+            if (settings.size() >= 80) break;
+        }
+        return new Map<String, Object>{ 'rootProducts' => roots, 'childProducts' => children, 'groups' => groups, 'actions' => actions, 'settings' => settings,
             'firstAdded' => toIso((Datetime) span.get('mn')), 'lastAdded' => toIso((Datetime) span.get('mx')), 'total' => span.get('c') };
     }
 
@@ -1482,6 +1574,16 @@ global with sharing class EsmCartApi {
                 priceRefs.add((String) ar.get('r'));
             filterSoql += ' AND vlocity_cmt__RootItemId__c IN :priceRefs';
         }
+        // settings: lines whose offer or items have the chosen setting values; the search also looks at setting names and values
+        List<String> chosenSettings = strList(f, 'settings');
+        List<String> wsAll = terms(search);
+        Map<String, List<Object>> fullIdx = chosenSettings.isEmpty() && wsAll.isEmpty() ? null : settingIndex(quoteId, null);
+        Set<String> settingRefs = new Set<String>();
+        if (!chosenSettings.isEmpty()) {
+            settingRefs = settingMatches(fullIdx, chosenSettings);
+            filterSoql += ' AND vlocity_cmt__RootItemId__c IN :settingRefs';
+        }
+        Map<String, String> sText = fullIdx == null ? null : settingText(fullIdx);
         String sortKey = str(f, 'sort');
         String orderBy = sortKey == 'newest' ? ' ORDER BY CreatedDate DESC, vlocity_cmt__LineNumber__c'
                        : sortKey == 'oldest' ? ' ORDER BY CreatedDate ASC, vlocity_cmt__LineNumber__c'
@@ -1491,8 +1593,8 @@ global with sharing class EsmCartApi {
                        : ' ORDER BY vlocity_cmt__LineNumber__c, CreatedDate';
         List<String> ws = terms(search);
         if (!ws.isEmpty()) {
-            String phrase = summarySearch(quoteId, new List<String>{ search.trim() });
-            filterSoql += (ws.size() == 1 || Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql + phrase) > 0) ? phrase : summarySearch(quoteId, ws);
+            String phrase = summarySearch(quoteId, new List<String>{ search.trim() }, sText);
+            filterSoql += (ws.size() == 1 || Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql + phrase) > 0) ? phrase : summarySearch(quoteId, ws, sText);
         }
         Integer total = Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql);
         Map<String, Decimal> sums = lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem' + filterSoql + ' LIMIT 20000'));
@@ -1506,6 +1608,7 @@ global with sharing class EsmCartApi {
         Map<String, Integer> componentCount = new Map<String, Integer>();
         for (AggregateResult ar : [SELECT vlocity_cmt__RootItemId__c r, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c IN :rootRefs AND vlocity_cmt__ParentItemId__c != null GROUP BY vlocity_cmt__RootItemId__c])
             componentCount.put((String) ar.get('r'), (Integer) ar.get('c'));
+        Map<String, List<Object>> pageIdx = rootRefs.isEmpty() ? new Map<String, List<Object>>() : settingIndex(quoteId, rootRefs);
         Map<Id, Map<String, Object>> logs = new Map<Id, Map<String, Object>>(); Set<String> promoIds = new Set<String>();
         for (QuoteLineItem l : ls) {
             Map<String, Object> ld = new Map<String, Object>();
@@ -1531,6 +1634,7 @@ global with sharing class EsmCartApi {
                     'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null,
                     'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => l.vlocity_cmt__QuoteMemberId__c == null ? new List<Object>() : new List<Object>{ l.vlocity_cmt__QuoteMemberId__c },
                     'quantity' => l.Quantity,
+                    'settings' => l.vlocity_cmt__RootItemId__c != null && pageIdx.containsKey(l.vlocity_cmt__RootItemId__c) ? pageIdx.get(l.vlocity_cmt__RootItemId__c) : new List<Object>(),
                     'components' => l.vlocity_cmt__RootItemId__c != null && componentCount.containsKey(l.vlocity_cmt__RootItemId__c) ? componentCount.get(l.vlocity_cmt__RootItemId__c) : 0,
                     'recurringNet' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'oneTimeNet' => l.vlocity_cmt__OneTimeCalculatedPrice__c,
                     'bundleRecurring' => l.vlocity_cmt__EffectiveRecurringTotal__c, 'bundleOneTime' => l.vlocity_cmt__EffectiveOneTimeTotal__c,

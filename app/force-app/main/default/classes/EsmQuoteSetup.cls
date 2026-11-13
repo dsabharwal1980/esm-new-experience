@@ -349,7 +349,7 @@ global with sharing class EsmQuoteSetup {
 
     // ------------------------------------------------------------------ one suborder (Preview Suborder)
     /** Attribute labels and display order from the product's attribute definitions, by attribute code. */
-    @TestVisible static Map<String, List<Object>> attrDefs(String productJson) {
+    public static Map<String, List<Object>> attrDefs(String productJson) {
         Map<String, List<Object>> out = new Map<String, List<Object>>();
         if (String.isBlank(productJson)) return out;
         try {
@@ -365,12 +365,13 @@ global with sharing class EsmQuoteSetup {
         return out;
     }
 
-    @TestVisible static List<Object> attributesOf(String selected, String productJson) {
+    public static List<Object> attributesOf(String selected, String productJson) { return attributesOf(selected, attrDefs(productJson)); }
+    /** the same, with the product's setting definitions already read (reused across many lines of the same product) */
+    public static List<Object> attributesOf(String selected, Map<String, List<Object>> defs) {
         List<Object> out = new List<Object>();
         if (String.isBlank(selected)) return out;
         Map<String, Object> vals;
         try { vals = (Map<String, Object>) JSON.deserializeUntyped(selected); } catch (Exception e) { return out; }
-        Map<String, List<Object>> defs = attrDefs(productJson);
         List<String> keys = new List<String>();
         for (String k : vals.keySet()) {
             if (vals.get(k) == null || String.valueOf(vals.get(k)) == '') continue;

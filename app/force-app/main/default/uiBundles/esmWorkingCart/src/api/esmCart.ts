@@ -24,15 +24,19 @@ export type QuoteAdjustment = {
   productNames?: string[]; createdBy?: string; createdDate?: string;
 };
 export type TrailStep = { source: 'list' | 'quote' | 'cart'; kind: 'list' | 'promotion' | 'discount' | 'adjustment' | 'rule'; label: string; how: string; amount: number; running?: number; promotionId?: string; adjustmentId?: string; discountId?: string };
-export type QuoteLineVariant = { count: number; expected?: number | null; lineNumber?: string; action?: string; createdDate?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null };
+export type QuoteLineVariant = { count: number; expected?: number | null; lineNumber?: string; action?: string; createdDate?: string; quantity?: number; components?: number; groupId?: string; memberIds?: string[]; lineId?: string; member?: string; site?: string; recurringNet: number; oneTimeNet: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[]; note?: string; bundleRecurring?: number | null; bundleOneTime?: number | null;
+  /** the settings of the offer and the items inside it (Summary tab) */
+  settings?: LineSetting[] };
 export type RootItem = { lineId: string; name: string; code?: string; quantity?: number; depth: number; root: boolean; recurringNet?: number; oneTimeNet?: number; recurringTrail: TrailStep[]; oneTimeTrail: TrailStep[] };
 export type QuoteLineProduct = { productId: string; name: string; lines: number; variants: QuoteLineVariant[] };
 export type Context = { quote: QuoteInfo; members: Member[]; scope: Scope; appliedPromotions: { id: string; name: string; status?: string }[]; quoteAdjustments?: QuoteAdjustment[] };
 export type MemberPage = { total: number; page: number; pageSize: number; rows: Member[] };
 /* ---------- Summary and Location tab filters ---------- */
 export type Facet = { id?: string; name: string; count: number };
-export type SummaryFacets = { rootProducts: Facet[]; childProducts: Facet[]; groups: Facet[]; actions: Facet[]; firstAdded?: string; lastAdded?: string; total: number };
-export type SummaryFilters = { addedFrom?: string; addedTo?: string; rootProductIds?: string[]; childProductId?: string; appliedTo?: '' | 'group' | 'location';
+/** one setting of an offer or of an item inside it, as configured on a quote line */
+export type LineSetting = { item: string; root: boolean; label: string; value: string };
+export type SummaryFacets = { rootProducts: Facet[]; childProducts: Facet[]; groups: Facet[]; actions: Facet[]; settings?: { label: string; values: { value: string; count: number }[] }[]; firstAdded?: string; lastAdded?: string; total: number };
+export type SummaryFilters = { addedFrom?: string; addedTo?: string; rootProductIds?: string[]; settings?: string[]; childProductId?: string; appliedTo?: '' | 'group' | 'location';
   groupIds?: string[]; actions?: string[]; minMonthly?: string; maxMonthly?: string; priceChanges?: string[]; sort?: string };
 export type MemberFacets = { groups: Facet[]; cities: Facet[]; connectionTypes: Facet[]; addressStatuses: Facet[]; offers?: Facet[]; notChecked?: number; quoted?: number; notQuoted?: number; firstAdded?: string; lastAdded?: string };
 export type MemberIdResult = { ids: string[]; total: number; unmatched: string[]; inGroups: Facet[]; ungrouped: number; ungroupedIds: string[] };
