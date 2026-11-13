@@ -23,7 +23,8 @@ Rules:
 - type is the kind of site as written, for example Distribution centre, Regional office, Retail store.
 - service, bandwidth, resilience and term on a site are only what is written for that site; leave them empty when the requirement is given per site type.
 - One entry in requirements per site type or per group of sites the document describes, with the wording as written: service (for example "1 Gbps leased line", "full fibre broadband 500 Mbps"), bandwidth, resilience (for example dual, two diverse paths), term (for example 36 months), extras (for example managed router, static IP, complete Wi-Fi, digital voice for 2 lines).
-- source is where it was found, for example "page 2, row 14" or "section 2".
+- site_type on a requirement is the kind of site it is for. When a requirement listed for all sites names a narrower group in its wording (for example "Digital voice for 2 lines at each regional office"), use that group (Regional office); use "All sites" only when it really applies to every site.
+- source is where it was found, with the page from the "--- page N ---" markers: for a site, its page, the section of the site list and the site's own number in that list (its # or row column, for example "page 2, section 4, row 14"); for a requirement, its page and section (for example "page 1, section 2"). Use the section number as the document numbers it.
 
 Document:
 {!$Input:Document_Text}

@@ -1,5 +1,15 @@
 @IsTest
 private class EsmCoworkerDocTest {
+    @IsTest
+    static void narrowedFromTheDocumentLine() {
+        String text = '--- page 1 ---\n2. Requirements\nAll sites\nDigital voice for 2 lines at each regional office\n36 months';
+        List<Map<String, Object>> sites = new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Office 1', 'type' => 'Regional office', 'source' => 'page 1' },
+            new Map<String, Object>{ 'name' => 'Store 1', 'type' => 'Retail store', 'source' => 'page 1' } };
+        List<Object> reqs = new List<Object>{ new Map<String, Object>{ 'site_type' => 'All sites', 'service' => 'Digital voice for 2 lines', 'source' => 'section 2' } };
+        EsmCwDocument.placeFromText(text, sites, reqs);
+        System.assertEquals('Regional office', ((Map<String, Object>) reqs[0]).get('site_type'));
+    }
+
     @TestSetup
     static void setup() {
         Account a = new Account(Name = 'Test Retail');
@@ -227,5 +237,46 @@ private class EsmCoworkerDocTest {
             try { EsmCoworkerApi.createDocument(new Map<String, Object>{ 'quoteId' => q.Id }); } catch (Exception e) { noInput = true; }
             System.assert(noInput);
         }
+    }
+    @IsTest
+    static void exactReferences() {
+        System.assertEquals('requirement page 1, section 2 · sites page 2, section 4, rows 1–12, 31, 32',
+            EsmCwDocument.lineSource('page 1, section 2', new List<Integer>{ 32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 31 }, 'page 2, section 4', new List<String>{ '1', '2' }));
+        System.assertEquals('Site schedule sheet, rows 5–7, 221 · NG-0001, NG-0002 … NG-0217',
+            EsmCwDocument.lineSource(null, new List<Integer>{ 5, 6, 7, 221 }, 'Site schedule sheet', new List<String>{ 'NG-0001', 'NG-0002', 'NG-0003', 'NG-0217' }));
+        System.assertEquals('page 2, section 4', EsmCwDocument.placeOf('page 2, section 4, row 14'));
+        System.assertEquals('Site schedule sheet', EsmCwDocument.placeOf('Site schedule sheet, row 5'));
+        List<Object> sites = new List<Object>{
+            new Map<String, Object>{ 'ref' => 'NG-0001', 'name' => 'DC 0004', 'postcode' => 'LS1 5EB', 'type' => 'Distribution centre', 'service' => '1G leased line', 'source' => 'Site schedule sheet, row 5' },
+            new Map<String, Object>{ 'ref' => '13', 'name' => 'Office 0004 Leeds', 'postcode' => 'LS1 5EB', 'type' => 'Regional office', 'source' => 'page 2, section 4, row 13' } };
+        List<Object> reqs = new List<Object>{
+            new Map<String, Object>{ 'site_type' => 'Regional offices', 'service' => 'Full fibre broadband', 'source' => 'page 1, section 2' },
+            new Map<String, Object>{ 'site_type' => 'All sites', 'service' => 'Digital voice', 'extras' => '2 lines', 'source' => 'page 1, section 2' } };
+        List<EsmCwDocument.Row> rows = EsmCwDocument.normalise(sites, reqs);
+        System.assertEquals(5, EsmCwDocument.docNumber(rows[0]));
+        System.assertEquals(13, EsmCwDocument.docNumber(rows[1]));
+        System.assertEquals('1G leased line', rows[0].service);
+        System.assertEquals(1, rows[0].also.size(), 'the all-sites requirement also applies');
+        System.assertEquals('Full fibre broadband', rows[1].service);
+        System.assertEquals('page 1, section 2', rows[1].req);
+        System.assertEquals('Digital voice', rows[1].also[0].get('service'));
+    }
+    @IsTest
+    static void longRowListsStayShort() {
+        List<Integer> ns = new List<Integer>();
+        for (Integer n = 1; n <= 60; n += 2) ns.add(n);
+        String s = EsmCwDocument.lineSource(null, ns, 'Site schedule sheet', null);
+        System.assertEquals('Site schedule sheet, rows 1, 3, 5, 7, 9, 11, … and 24 more', s);
+    }
+    @IsTest
+    static void placesComeFromTheDocumentText() {
+        String text = '--- page 1 ---\n1. Background\nWe refresh sites.\n2. Requirements\nRegional offices: full fibre\nAll sites: Digital voice for 2 lines at each regional office\n' +
+                      '--- page 2 ---\n4. Site schedule\n# Site\n13 Office 0004 Leeds 113 Market Street\n5. Contact\nrfp@example';
+        List<Map<String, Object>> sites = new List<Map<String, Object>>{ new Map<String, Object>{ 'ref' => '13', 'name' => 'Office 0004 Leeds', 'type' => 'Regional office', 'source' => 'page 2, row 13' } };
+        List<Object> reqs = new List<Object>{ new Map<String, Object>{ 'site_type' => 'All sites', 'service' => 'Digital voice for 2 lines at each regional office', 'source' => 'section 2' } };
+        EsmCwDocument.placeFromText(text, sites, reqs);
+        System.assertEquals('page 2, section 4, row 13', sites[0].get('source'));
+        System.assertEquals('page 1, section 2', ((Map<String, Object>) reqs[0]).get('source'));
+        System.assertEquals('Regional office', ((Map<String, Object>) reqs[0]).get('site_type'));
     }
 }

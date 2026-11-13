@@ -23,7 +23,68 @@ public with sharing class EsmCwDocument {
         List<Object> reqs = j.get('requirements') instanceof List<Object> ? (List<Object>) j.get('requirements') : new List<Object>();
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
         for (Object o : sites) rows.add((Map<String, Object>) o);
+        placeFromText(text, rows, reqs);
         return new Map<String, Object>{ 'rows' => rows, 'requirements' => reqs };
+    }
+
+    /**
+     * Makes every reference exact from the document text itself (pages come from the "--- page N ---" markers, sections from
+     * numbered headings such as "4. Site schedule"): a requirement gets the page of its section, a site gets the section of the
+     * list it is in. A requirement listed for all sites whose wording names a kind of site ("at each regional office") is
+     * narrowed to that kind.
+     */
+    @TestVisible static void placeFromText(String text, List<Map<String, Object>> sites, List<Object> reqs) {
+        Map<Integer, String> pages = new Map<Integer, String>();
+        Matcher pm = Pattern.compile('--- page (\\d+) ---').matcher(text == null ? '' : text);
+        Integer lastPage = null, lastEnd = 0;
+        while (pm.find()) { if (lastPage != null) pages.put(lastPage, text.substring(lastEnd, pm.start())); lastPage = Integer.valueOf(pm.group(1)); lastEnd = pm.end(); }
+        if (lastPage != null) pages.put(lastPage, text.substring(lastEnd));
+        if (pages.isEmpty() && String.isNotBlank(text)) pages.put(1, text);
+        Pattern heading = Pattern.compile('(?m)^\\s*(\\d{1,2})\\.\\s+[A-Z][^\\n]{2,80}$');
+        Map<String, Integer> sectionPage = new Map<String, Integer>();
+        for (Integer pg : pages.keySet()) { Matcher h = heading.matcher(pages.get(pg)); while (h.find()) if (!sectionPage.containsKey(h.group(1))) sectionPage.put(h.group(1), pg); }
+        Pattern secRx = Pattern.compile('(?i)section\\s*(\\d+)'), pageRx = Pattern.compile('(?i)page\\s*(\\d+)'), rowRx = Pattern.compile('(?i)row\\s*(\\d+)');
+        // requirements: page of their section
+        Set<String> kinds = new Set<String>();
+        for (Map<String, Object> st : sites) if (String.isNotBlank(s(st, 'type'))) kinds.add(s(st, 'type'));
+        for (Object o : reqs == null ? new List<Object>() : reqs) {
+            Map<String, Object> q = (Map<String, Object>) o;
+            String src = s(q, 'source');
+            Matcher sm = secRx.matcher(src);
+            if (sm.find() && !pageRx.matcher(src).find() && sectionPage.containsKey(sm.group(1))) q.put('source', 'page ' + sectionPage.get(sm.group(1)) + ', section ' + sm.group(1));
+            String t = s(q, 'site_type').toLowerCase();
+            if (t == '' || t.startsWith('all') || t == 'every site') {
+                String words = (s(q, 'service') + ' ' + s(q, 'extras')).toLowerCase();
+                // the document's own line for this requirement, in case the wording came back shortened
+                String svc = s(q, 'service').trim();
+                if (svc.length() >= 6 && text != null) {
+                    Integer at = text.toLowerCase().indexOf(svc.toLowerCase().left(40));
+                    if (at >= 0) { Integer e = text.indexOf('\n', at); words += ' ' + text.substring(at, e < 0 ? text.length() : e).toLowerCase(); }
+                }
+                for (String k : kinds) if (words.contains(k.toLowerCase().removeEnd('s'))) { q.put('site_type', k); break; }
+            }
+        }
+        // sites: page and the section of the list they are in, keeping the row number
+        for (Map<String, Object> st : sites) {
+            String src = s(st, 'source'), name = s(st, 'name');
+            Integer pg = null;
+            Matcher pgm = pageRx.matcher(src);
+            if (pgm.find()) pg = Integer.valueOf(pgm.group(1));
+            else for (Integer k : pages.keySet()) if (String.isNotBlank(name) && pages.get(k).contains(name)) { pg = k; break; }
+            if (pg == null || !pages.containsKey(pg)) continue;
+            String sec = null;
+            Matcher sm = secRx.matcher(src);
+            if (sm.find()) sec = sm.group(1);
+            else {
+                String body = pages.get(pg);
+                Integer at = String.isBlank(name) ? -1 : body.indexOf(name);
+                Matcher h = heading.matcher(body);
+                while (h.find() && (at < 0 || h.start() < at)) sec = h.group(1);
+            }
+            Matcher rm = rowRx.matcher(src);
+            String row = rm.find() ? rm.group(1) : (String.isNotBlank(s(st, 'ref')) && s(st, 'ref').isNumeric() ? s(st, 'ref') : null);
+            st.put('source', 'page ' + pg + (sec == null ? '' : ', section ' + sec) + (row == null ? '' : ', row ' + row));
+        }
     }
 
     @TestVisible static String cannedGeneration;
@@ -42,6 +103,10 @@ public with sharing class EsmCwDocument {
     // ---------------------------------------------------------------- the plan
     public class Row {
         public String ref, name, street, town, postcode, type, service, bandwidth, resilience, term, extras, source;
+        /** where the requirement that gives this row its service was found (for example "page 1, section 2"); the row's own place is in source */
+        public String req;
+        /** further requirements for the same site, for example digital voice on top of broadband */
+        public List<Map<String, String>> also = new List<Map<String, String>>();
         public Integer n;
     }
 
@@ -62,20 +127,71 @@ public with sharing class EsmCwDocument {
             r.name = r.name.replaceAll('\\s*\\([^)]*\\)\\s*$', '').trim();
             rows.add(r);
         }
-        // requirements given per site type (RFPs) fill rows that have no service of their own
+        // requirements given per site type (RFPs) fill rows that have no service of their own; every further requirement
+        // for the same kind of site (or for all sites) is kept too, so nothing the document asks for is dropped
         if (requirements != null && !requirements.isEmpty()) {
             for (Row r : rows) {
-                if (String.isNotBlank(r.service)) continue;
                 for (Object o : requirements) {
                     Map<String, Object> q = (Map<String, Object>) o;
-                    if (!sameType(s(q, 'site_type'), r.type)) continue;
-                    r.service = s(q, 'service'); r.bandwidth = s(q, 'bandwidth'); r.resilience = s(q, 'resilience'); r.term = s(q, 'term'); r.extras = s(q, 'extras');
-                    r.source = r.source + ' · ' + s(q, 'source');
-                    break;
+                    if (!appliesTo(s(q, 'site_type'), r.type) || String.isBlank(s(q, 'service'))) continue;
+                    if (String.isBlank(r.service)) {
+                        r.service = s(q, 'service'); r.bandwidth = s(q, 'bandwidth'); r.resilience = s(q, 'resilience'); r.term = s(q, 'term'); r.extras = s(q, 'extras');
+                        r.req = s(q, 'source');
+                    } else if (!s(q, 'service').equalsIgnoreCase(r.service)) {
+                        r.also.add(new Map<String, String>{ 'service' => s(q, 'service'), 'bandwidth' => s(q, 'bandwidth'), 'resilience' => s(q, 'resilience'), 'term' => s(q, 'term'), 'extras' => s(q, 'extras'), 'req' => s(q, 'source') });
+                    }
                 }
             }
         }
         return rows;
+    }
+
+    /** a requirement for a site type, or for every site ("All sites") */
+    static Boolean appliesTo(String reqType, String rowType) {
+        String t = reqType == null ? '' : reqType.trim().toLowerCase();
+        return t == 'all' || t == 'all sites' || t == 'every site' || sameType(reqType, rowType);
+    }
+    /** where a plan line comes from: the requirement's place, the place of its sites (page and section, or sheet), their row numbers
+     *  in the document and their site references, for example
+     *  "requirement page 1, section 2 · sites page 2, section 4, rows 1–12, 31, 32" or "Site schedule sheet, rows 5–16, 221 · NG-0001 … NG-0217" */
+    @TestVisible static String lineSource(String req, List<Integer> nums, String place, List<String> refs) {
+        List<Integer> ns = new List<Integer>(new Set<Integer>(nums)); ns.sort();
+        List<String> parts = new List<String>();
+        Integer i = 0;
+        while (i < ns.size()) {
+            Integer j = i;
+            while (j + 1 < ns.size() && ns[j + 1] == ns[j] + 1) j++;
+            parts.add(j - i >= 2 ? ns[i] + '–' + ns[j] : (j == i ? String.valueOf(ns[i]) : ns[i] + ', ' + ns[j]));
+            i = j + 1;
+        }
+        // long lists stay readable: the first ranges, then how many more rows (Review plan lists every site)
+        Integer shownParts = parts.size() > 8 ? 6 : parts.size();
+        List<String> head = new List<String>();
+        for (Integer k = 0; k < shownParts; k++) head.add(parts[k]);
+        if (parts.size() > shownParts) {
+            Integer covered = 0;
+            for (String pt : head) covered += pt.contains('–') ? Integer.valueOf(pt.substringAfter('–')) - Integer.valueOf(pt.substringBefore('–')) + 1 : pt.split(', ').size();
+            head.add('… and ' + (ns.size() - covered) + ' more');
+        }
+        String rowsText = ns.isEmpty() ? '' : (ns.size() == 1 ? 'row ' : 'rows ') + String.join(head, ', ');
+        String sites = (String.isBlank(place) ? '' : place + (rowsText == '' ? '' : ', ')) + rowsText;
+        List<String> rs = new List<String>();
+        for (String r : refs == null ? new List<String>() : refs) if (String.isNotBlank(r) && !r.isNumeric() && !rs.contains(r)) rs.add(r);
+        if (!rs.isEmpty()) sites += ' · ' + (rs.size() <= 3 ? String.join(rs, ', ') : rs[0] + ', ' + rs[1] + ' … ' + rs[rs.size() - 1]);
+        if (String.isBlank(req)) return sites;
+        return 'requirement ' + req + (sites == '' ? '' : ' · sites ' + sites);
+    }
+    /** the part of a row's place before its row number: "page 2, section 4" or "Site schedule sheet" */
+    @TestVisible static String placeOf(String source) {
+        String t = source == null ? '' : source;
+        Matcher m = Pattern.compile('(?i)[,\\s]*\\brow\\s*\\d+.*$').matcher(t);
+        return m.find() ? t.substring(0, m.start()).trim() : '';
+    }
+    /** the document's own number for a row: the spreadsheet row or the "row N" the reader noted, else a numeric # column, else its position */
+    @TestVisible static Integer docNumber(Row r) {
+        Matcher m = Pattern.compile('(?i)row\\s*(\\d+)').matcher(r.source == null ? '' : r.source);
+        if (m.find()) return Integer.valueOf(m.group(1));
+        return String.isNotBlank(r.ref) && r.ref.isNumeric() ? Integer.valueOf(r.ref) : r.n;
     }
 
     static Boolean sameType(String a, String b) {
@@ -143,17 +259,29 @@ public with sharing class EsmCwDocument {
         Map<Integer, Map<String, Object>> newByRow = new Map<Integer, Map<String, Object>>();
         for (Map<String, Object> ns : newSites) newByRow.put((Integer) ns.get('n'), ns);
         Integer noService = 0;
+        Map<String, List<Integer>> lineNums = new Map<String, List<Integer>>();
+        Map<String, String> linePage = new Map<String, String>(), lineReq = new Map<String, String>();
+        Map<String, List<String>> lineRefs = new Map<String, List<String>>();
         for (Row r : rows) {
             if (excluded.contains(r.n) || (!matched.containsKey(r.n) && !newByRow.containsKey(r.n))) continue;
             if (String.isBlank(r.service)) { noService++; continue; }
-            String key = (r.service + '|' + r.bandwidth + '|' + r.resilience + '|' + r.term + '|' + r.extras).toLowerCase();
-            Map<String, Object> line = lines.get(key);
-            if (line == null) {
-                line = new Map<String, Object>{ 'key' => 'l' + (lines.size() + 1), 'wording' => r.service, 'bandwidth' => r.bandwidth, 'resilience' => r.resilience, 'term' => r.term, 'extras' => r.extras,
-                    'source' => r.source, 'memberIds' => new List<Object>(), 'newRows' => new List<Object>() };
-                lines.put(key, line);
+            List<Map<String, String>> wants = new List<Map<String, String>>{ new Map<String, String>{ 'service' => r.service, 'bandwidth' => r.bandwidth, 'resilience' => r.resilience, 'term' => r.term, 'extras' => r.extras, 'req' => r.req } };
+            wants.addAll(r.also);
+            for (Map<String, String> w : wants) {
+                String key = (w.get('service') + '|' + w.get('bandwidth') + '|' + w.get('resilience') + '|' + w.get('term') + '|' + w.get('extras')).toLowerCase();
+                Map<String, Object> line = lines.get(key);
+                if (line == null) {
+                    line = new Map<String, Object>{ 'key' => 'l' + (lines.size() + 1), 'wording' => w.get('service'), 'bandwidth' => w.get('bandwidth'), 'resilience' => w.get('resilience'), 'term' => w.get('term'), 'extras' => w.get('extras'),
+                        'source' => r.source, 'memberIds' => new List<Object>(), 'newRows' => new List<Object>() };
+                    lines.put(key, line); lineNums.put(key, new List<Integer>()); lineReq.put(key, w.get('req')); linePage.put(key, placeOf(r.source)); lineRefs.put(key, new List<String>());
+                }
+                lineNums.get(key).add(docNumber(r)); lineRefs.get(key).add(String.isNotBlank(r.ref) && r.name.containsIgnoreCase(r.ref) ? null : r.ref);
+                if (matched.containsKey(r.n)) ((List<Object>) line.get('memberIds')).add(matched.get(r.n)); else ((List<Object>) line.get('newRows')).add(r.n);
             }
-            if (matched.containsKey(r.n)) ((List<Object>) line.get('memberIds')).add(matched.get(r.n)); else ((List<Object>) line.get('newRows')).add(r.n);
+        }
+        for (String key : lines.keySet()) {
+            String src = lineSource(lineReq.get(key), lineNums.get(key), linePage.get(key), lineRefs.get(key));
+            if (String.isNotBlank(src)) lines.get(key).put('source', src);
         }
         List<Object> questions = new List<Object>();
         List<Object> planLines = new List<Object>();
@@ -184,7 +312,7 @@ public with sharing class EsmCwDocument {
     }
 
     static Map<String, Object> issue(Row r, String why) {
-        return new Map<String, Object>{ 'n' => r.n, 'ref' => r.ref, 'name' => String.isBlank(r.name) ? '(no name)' : r.name, 'postcode' => r.postcode, 'why' => why, 'source' => r.source };
+        return new Map<String, Object>{ 'n' => r.n, 'ref' => r.ref, 'name' => String.isBlank(r.name) ? '(no name)' : r.name, 'postcode' => r.postcode, 'why' => why, 'source' => r.source + (String.isNotBlank(r.ref) && !r.ref.isNumeric() && !r.source.contains(r.ref) && !r.name.containsIgnoreCase(r.ref) ? ' · ' + r.ref : '') };
     }
 
     @TestVisible static String addressProblem(Row r) {

@@ -50,7 +50,7 @@ async function readSheet(file: File): Promise<ReadResult> {
         const get = (k: keyof SiteRow) => (map[k] === undefined ? '' : String(cells[map[k]!] ?? '').trim());
         // the spreadsheet's own row number (blank rows are skipped when reading, so the position alone would be off)
         const sheetRow = firstRow + r + 1;
-        const row: SiteRow = { name: get('name'), source: `row ${sheetRow}` };
+        const row: SiteRow = { name: get('name'), source: `${wb.SheetNames.length > 1 || sheetName !== 'Sheet1' ? `${sheetName} sheet, ` : ''}row ${sheetRow}` };
         (Object.keys(map) as (keyof SiteRow)[]).forEach((k) => { if (k !== 'name') (row as any)[k] = get(k); });
         if (row.name || row.postcode || row.street) rows.push(row);
       }
