@@ -13,7 +13,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * and keeps cards up to date while ESM applies, undoes or re-checks them in the background.
  */
 export function useCoworker(quoteId: string | null, getContext: () => CoworkerContext | null, onQuoteChanged: () => void) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  /* the conversation and the quote it belongs to: it is saved only under that quote, so switching quotes (or the start page) never copies it elsewhere */
+  const [conv, setConv] = useState<{ q: string | null; turns: Turn[] }>({ q: quoteId, turns: [] });
+  const turns = conv.q === quoteId ? conv.turns : [];
+  const setTurns = useCallback((next: Turn[] | ((ts: Turn[]) => Turn[])) => setConv((c) => ({ q: c.q, turns: typeof next === 'function' ? next(c.turns) : next })), []);
+  /* each New conversation starts a new generation; checks still running for an earlier one stop and never write back */
+  const gen = useRef(0);
   const [busy, setBusy] = useState(false);
   const [insights, setInsights] = useState<Insight[]>([]);
   const session = useRef<{ agentSessionId?: string | null; lastRequestId?: string | null }>({});
@@ -27,13 +32,18 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
       let saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
       /* the start page always starts fresh: an earlier conversation is kept only while one of its requests is still running */
       if (!quoteId && saved && !(saved.turns ?? []).some((t: Turn) => t.view && (t.view.status === 'Working' || !!t.view.statusText))) { sessionStorage.removeItem(key(null)); saved = null; }
-      setTurns(saved?.turns ?? []); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
-    } catch { setTurns([]); session.current = {}; }
+      gen.current++;
+      setConv({ q: quoteId, turns: saved?.turns ?? [] }); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
+    } catch { setConv({ q: quoteId, turns: [] }); session.current = {}; }
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([])); else setInsights([]);
   }, [quoteId]);
   useEffect(() => {
-    try { sessionStorage.setItem(key(quoteId), JSON.stringify({ turns: turns.slice(-20), session: session.current })); } catch { /* storage full: keep in memory */ }
-  }, [turns, quoteId]);
+    if (conv.q !== quoteId) return;
+    try {
+      if (conv.turns.length) sessionStorage.setItem(key(conv.q), JSON.stringify({ turns: conv.turns.slice(-20), session: session.current }));
+      else sessionStorage.removeItem(key(conv.q));
+    } catch { /* storage full: keep in memory */ }
+  }, [conv, quoteId]);
 
   /* after a refresh the restored cards fetch their latest state (and keep following work ESM is still doing) */
   useEffect(() => {
@@ -42,7 +52,7 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     turns.filter((t) => t.view?.requestId).slice(-10).forEach((t) => { void follow(t.id, t.view!.requestId); });
   }, [quoteId, turns]);
 
-  const patchTurn = (id: string, patch: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  const patchTurn = (id: string, patch: Partial<Turn>, g = gen.current) => { if (g !== gen.current) return; setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t))); };
 
   const refreshInsights = useCallback(() => {
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => null);
@@ -51,10 +61,12 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   /** Polls one request until the reply is in and no card is still being worked on by ESM. */
   const follow = useCallback(async (turnId: string, requestId: string, notifyOnSettle = false) => {
     let changedQuote = false; let lastStates = '';
-    for (let i = 0; i < 400 && alive.current; i++) {
+    const g = gen.current;
+    for (let i = 0; i < 400 && alive.current && g === gen.current; i++) {
       let v: CoworkerView;
-      try { v = await coworker.get(requestId); } catch (e: any) { patchTurn(turnId, { error: String(e.message ?? e) }); return; }
-      patchTurn(turnId, { view: v });
+      try { v = await coworker.get(requestId); } catch (e: any) { patchTurn(turnId, { error: String(e.message ?? e) }, g); return; }
+      if (g !== gen.current) return;
+      patchTurn(turnId, { view: v }, g);
       const states = v.proposals.map((p) => p.state).join(',');
       if (states !== lastStates && /Applied|Undone/.test(states) && lastStates !== '') changedQuote = true;
       lastStates = states;
@@ -70,15 +82,17 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     const ctx = base && extra ? { ...base, ...extra } : base;
     if (!ctx || !text.trim()) return;
     const id = `t${Date.now()}`;
+    const g0 = gen.current;
     setTurns((ts) => [...ts, { id, text: text.trim() }]);
     setBusy(true);
     try {
       const r = await coworker.ask(ctx, text.trim(), session.current.agentSessionId, session.current.lastRequestId);
+      if (g0 !== gen.current) return;
       session.current.lastRequestId = r.requestId;
       patchTurn(id, { view: { requestId: r.requestId, name: '', status: 'Working', statusText: r.statusText ?? 'Reading your request…', proposals: [] } });
       await follow(id, r.requestId);
       const v = await coworker.get(r.requestId).catch(() => null);
-      if (v?.agentSessionId) session.current.agentSessionId = v.agentSessionId;
+      if (v?.agentSessionId && g0 === gen.current) session.current.agentSessionId = v.agentSessionId;
     } catch (e: any) {
       patchTurn(id, { error: String(e.message ?? e) });
     } finally { setBusy(false); }
@@ -143,7 +157,11 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     if (t && p && (p.state === 'Open' || p.state === 'Stale')) await act(t, p, 'recheck');
   }, [turns, act]);
 
-  const clear = useCallback(() => { setTurns([]); session.current = {}; try { sessionStorage.removeItem(key(quoteId)); } catch { /* ignore */ } }, [quoteId]);
+  const clear = useCallback(() => {
+    gen.current++; session.current = {}; restored.current = false; setBusy(false);
+    setConv({ q: quoteId, turns: [] });
+    try { sessionStorage.removeItem(key(quoteId)); } catch { /* ignore */ }
+  }, [quoteId]);
   /* a check answered by the screens: shown in the conversation without calling the coworker */
   const note = useCallback((text: string, answer: string, followUp?: string | null) => { setTurns((ts) => [...ts, { id: 'n' + Date.now(), text, note: answer, followUp }]); }, []);
 
