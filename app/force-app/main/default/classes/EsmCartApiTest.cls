@@ -332,6 +332,17 @@ private class EsmCartApiTest {
     }
 
     @IsTest
+    static void catalogFollowsEsmOffers() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Map<String, Object> all = EsmCartApi.getCatalog(q.Id, null);
+        System.assertEquals('Price list (ESM offers unavailable)', all.get('source'), 'tests cannot call ESM; the price list is used and labelled');
+        EsmCartApi.offersOverride = new Set<Id>();
+        Map<String, Object> none = EsmCartApi.getCatalog(q.Id, null);
+        System.assertEquals('ESM offers', none.get('source'));
+        System.assertEquals(0, ((List<Object>) none.get('products')).size(), 'a product ESM does not offer is not shown');
+    }
+
+    @IsTest
     static void unknownPostRoute() {
         Test.startTest();
         System.assert(callPost('nope', new Map<String, Object>()).containsKey('error'));

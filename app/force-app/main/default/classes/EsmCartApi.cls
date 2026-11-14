@@ -342,82 +342,24 @@ global with sharing class EsmCartApi {
 
     // ================= product eligibility per quote member (ESM context rules / ProductEligibilityMatrix) =================
     /** Context names used in ESM eligibility expressions (b2bEligibilityContextValue) mapped to Quote Member fields. */
-    @TestVisible private static final Map<String, String> CONTEXT_FIELDS = new Map<String, String>{
-        'city' => 'vlocity_cmt__City__c', 'state' => 'vlocity_cmt__State__c', 'country' => 'vlocity_cmt__Country__c',
-        'postalcode' => 'vlocity_cmt__PostalCode__c', 'broadbandconnectiontype' => 'vlocity_cmt__BroadbandConnectionType__c',
-        'connectiontype' => 'vlocity_cmt__BroadbandConnectionType__c', 'addressstatus' => 'vlocity_cmt__AddressStatus__c' };
-
-    /** One eligibility condition from the matrix: the member must have one of the values in a field. */
-    @TestVisible private class Cond { public String productCode; public String token; public String field; public List<String> values; public String message; }
-
-    /** Reads the enabled version of ESM's product eligibility matrix (CPQ setting B2BCmexEligibilityMatrixName) into conditions. */
-    @TestVisible private static List<Cond> eligibilityConditions() {
-        String matrixName = 'ProductEligibilityMatrix';
-        for (vlocity_cmt__CpqConfigurationSetup__c c : [SELECT vlocity_cmt__SetupValue__c FROM vlocity_cmt__CpqConfigurationSetup__c WHERE Name = 'B2BCmexEligibilityMatrixName' LIMIT 1])
-            if (String.isNotBlank(c.vlocity_cmt__SetupValue__c)) matrixName = c.vlocity_cmt__SetupValue__c;
-        List<Cond> out = new List<Cond>();
-        List<vlocity_cmt__CalculationMatrixVersion__c> versions = [SELECT Id FROM vlocity_cmt__CalculationMatrixVersion__c
-            WHERE vlocity_cmt__CalculationMatrixId__r.Name = :matrixName AND vlocity_cmt__IsEnabled__c = true ORDER BY vlocity_cmt__VersionNumber__c DESC LIMIT 1];
-        if (versions.isEmpty()) return out;
-        Pattern fn = Pattern.compile('(?i)containsAny\'?\\s*,\\s*([A-Za-z_]+)\\s*,\\s*\'([^\']*)\'');
-        for (vlocity_cmt__CalculationMatrixRow__c r : [SELECT vlocity_cmt__InputData__c, vlocity_cmt__OutputData__c FROM vlocity_cmt__CalculationMatrixRow__c
-                                                       WHERE vlocity_cmt__CalculationMatrixVersionId__c = :versions[0].Id AND Name != 'Header']) {
-            if (r.vlocity_cmt__OutputData__c == null || r.vlocity_cmt__InputData__c == null) continue;
-            Map<String, Object> inp = (Map<String, Object>) JSON.deserializeUntyped(r.vlocity_cmt__InputData__c);
-            Map<String, Object> outp = (Map<String, Object>) JSON.deserializeUntyped(r.vlocity_cmt__OutputData__c);
-            String expr = (String) outp.get('Expression');
-            if (expr == null) continue;
-            Matcher m = fn.matcher(expr);
-            if (!m.find()) continue;
-            Cond c = new Cond();
-            c.productCode = (String) inp.get('ProductCode');
-            c.token = m.group(1);
-            c.field = CONTEXT_FIELDS.get(c.token.toLowerCase());
-            c.values = new List<String>();
-            for (String v : m.group(2).split(',')) if (String.isNotBlank(v)) c.values.add(v.trim());
-            c.message = (String) outp.get('ErrorMessage');
-            if (c.field != null && c.productCode != null) out.add(c);
-        }
-        return out;
-    }
-
     /**
-     * For the selected locations (and an optional configuration target), how many locations each product is NOT eligible for and why,
-     * using ESM's eligibility rules. Counts come from grouped queries, so this works for thousands of locations.
+     * For the selected locations (and an optional configuration target), how many locations each product is NOT eligible for and why.
+     * Delegates to the Bulk Eligibility API (EsmEligibility, ESM-DEVIATION R-02): ESM's eligibility matrix, each distinct location context evaluated once.
      */
     public static Map<String, Object> getEligibility(String quoteId, String groupCsv, String memberCsv, String targetGroupCsv, String connectionType, String city) {
-        List<Id> groupIds = idList(groupCsv); List<Id> memberIds = idList(memberCsv); List<Id> targetGroupIds = idList(targetGroupCsv);
-        String w = scopeWhere(groupIds, memberIds);
-        if (!targetGroupIds.isEmpty()) w += ' AND vlocity_cmt__QuoteGroupId__c IN :targetGroupIds';
-        if (String.isNotBlank(connectionType)) w += ' AND vlocity_cmt__BroadbandConnectionType__c = :connectionType';
-        if (String.isNotBlank(city)) w += ' AND vlocity_cmt__City__c = :city';
-        Integer total = Database.countQuery('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE ' + w);
-        List<Cond> conds = eligibilityConditions();
-        Map<String, Map<String, Integer>> byField = new Map<String, Map<String, Integer>>();
-        for (Cond c : conds) {
-            if (byField.containsKey(c.field)) continue;
-            Map<String, Integer> counts = new Map<String, Integer>();
-            for (AggregateResult ar : Database.query('SELECT ' + c.field + ' v, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' GROUP BY ' + c.field))
-                counts.put(ar.get('v') == null ? '' : String.valueOf(ar.get('v')), (Integer) ar.get('n'));
-            byField.put(c.field, counts);
-        }
-        Map<String, Object> products = new Map<String, Object>();
-        for (Cond c : conds) {
-            Map<String, Integer> counts = byField.get(c.field);
-            Set<String> ok = new Set<String>();
-            for (String v : c.values) ok.add(v.toLowerCase());
-            Integer blocked = 0; Map<String, Integer> blockedBy = new Map<String, Integer>();
-            for (String v : counts.keySet()) if (!ok.contains(v.toLowerCase())) { blocked += counts.get(v); blockedBy.put(v == '' ? 'Not set' : v, counts.get(v)); }
-            Map<String, Object> entry = products.containsKey(c.productCode) ? (Map<String, Object>) products.get(c.productCode)
-                : new Map<String, Object>{ 'ineligible' => 0, 'reasons' => new List<Object>() };
-            if (blocked > 0) {
-                entry.put('ineligible', Math.max((Integer) entry.get('ineligible'), blocked));
-                ((List<Object>) entry.get('reasons')).add(new Map<String, Object>{ 'message' => c.message, 'count' => blocked, 'field' => c.field,
-                    'required' => c.values, 'found' => blockedBy });
-            }
-            products.put(c.productCode, entry);
-        }
-        return new Map<String, Object>{ 'total' => total, 'products' => products, 'rules' => conds.size() };
+        return EsmEligibility.evaluate(quoteId, idList(groupCsv), idList(memberCsv), idList(targetGroupCsv), connectionType, city, null, false);
+    }
+
+    /** Bulk Eligibility API (POST): body quoteId, groupIds, memberIds, targetGroupIds, connectionType, city, productCodes, withMembers. */
+    public static Map<String, Object> bulkEligibility(Map<String, Object> b) {
+        Set<String> codes = new Set<String>(strs(b.get('productCodes')));
+        return EsmEligibility.evaluate(String.valueOf(b.get('quoteId')), toIds(b.get('groupIds')), toIds(b.get('memberIds')), toIds(b.get('targetGroupIds')),
+            (String) b.get('connectionType'), (String) b.get('city'), codes.isEmpty() ? null : codes, b.get('withMembers') == true);
+    }
+    private static List<Id> toIds(Object o) {
+        List<Id> out = new List<Id>();
+        for (String s : strs(o)) if (String.isNotBlank(s)) out.add((Id) s);
+        return out;
     }
 
     // ---------- POST ----------
@@ -437,6 +379,7 @@ global with sharing class EsmCartApi {
             else if (a == 'syncdiscounts') out = syncDiscounts(b);
             else if (a == 'reprice') out = repriceStep(b);
             else if (a == 'decidediscount') out = decideDiscount(b);
+            else if (a == 'bulkeligibility') out = bulkEligibility(b);
             else if (a == 'resubmitdiscount') out = resubmitDiscount(b);
             else if (a == 'applydiscount') out = applyApprovedDiscount(b);
             else if (a == 'memberlist') out = getMemberList(String.valueOf(b.get('quoteId')), b.get('page') == null ? null : String.valueOf(b.get('page')), b.get('pageSize') == null ? null : String.valueOf(b.get('pageSize')), (String) b.get('search'), b.get('filters') == null ? null : JSON.serialize(b.get('filters')));
@@ -1815,6 +1758,48 @@ global with sharing class EsmCartApi {
     }
 
     // ================= catalog: products WITH prices (today they are invisible) =================
+    @TestVisible static Boolean useEsmOffers = !Test.isRunningTest();
+    @TestVisible static Set<Id> offersOverride;
+
+    /**
+     * The products ESM offers for this quote: vlocity_cmt CpqCartGetOffersInvocable (getCartsProducts with ESM's visibility and context
+     * rules), every page. Cached for 15 minutes per quote and price list. Returns null when ESM cannot answer.
+     */
+    public static Set<Id> esmOfferedProducts(Id quoteId, Id priceListId) {
+        if (offersOverride != null) return offersOverride;
+        if (!useEsmOffers) return null;
+        String key = 'offers' + String.valueOf(quoteId) + String.valueOf(priceListId);
+        Object hit = EsmCache.get(key);
+        if (hit != null) return (Set<Id>) hit;
+        Set<Id> out = new Set<Id>(); String last = null;
+        try {
+            for (Integer pageNo = 0; pageNo < 8; pageNo++) {
+                Invocable.Action a = Invocable.Action.createCustomAction('apex', 'vlocity_cmt__CpqCartGetOffersInvocable');
+                a.setInvocationParameter('cartId', String.valueOf(quoteId)); a.setInvocationParameter('pagesize', 50);
+                if (last != null) a.setInvocationParameter('lastRecordId', last);
+                Invocable.Action.Result r = a.invoke()[0];
+                Map<String, Object> o = r.getOutputParameters();
+                if (!r.isSuccess() || o == null || String.isNotBlank(String.valueOf(o.get('error') == null ? '' : o.get('error')))) return out.isEmpty() ? null : out;
+                List<Object> offers = o.get('offers') instanceof List<Object> ? (List<Object>) o.get('offers') : new List<Object>();
+                for (Object s : offers) {
+                    Map<String, Object> m = (Map<String, Object>) JSON.deserializeUntyped(String.valueOf(s));
+                    Map<String, Object> p2 = (Map<String, Object>) m.get('Product2');
+                    if (p2 != null && p2.get('Id') != null) out.add((Id) String.valueOf(p2.get('Id')));
+                    Map<String, Object> idm = (Map<String, Object>) m.get('Id');
+                    last = idm == null ? last : String.valueOf(idm.get('value'));
+                }
+                if (offers.size() < 50) break;
+            }
+        } catch (Exception e) { return out.isEmpty() ? null : out; }
+        EsmCache.put(key, out, 900);
+        return out;
+    }
+
+    /**
+     * Add products catalog. ESM-DEVIATION R-01 (redesigned): WHICH products appear is decided by ESM's standard offers route
+     * (esmOfferedProducts); this method only adds what the screen needs on top: monthly and one-time list prices from the quote's
+     * price list, catalog names and filterable attributes. If ESM cannot answer, the price-list products are shown and source says so.
+     */
     global static Map<String, Object> getCatalog(String quoteId, String search) {
         Quote q = [SELECT Id, vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId LIMIT 1];
         String searchTerm = String.isBlank(search) ? null : '%' + search + '%';
@@ -1825,6 +1810,13 @@ global with sharing class EsmCartApi {
         for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__PriceListEntry__c
                 WHERE vlocity_cmt__PriceListId__c = :plIdQ AND vlocity_cmt__PromotionId__c = null AND vlocity_cmt__ProductId__c != null AND vlocity_cmt__IsActive__c = true LIMIT 2000])
             pids.add(e.vlocity_cmt__ProductId__c);
+        Set<Id> offered = esmOfferedProducts(q.Id, plIdQ);
+        Integer onPriceList = 0, hiddenByEsm = 0;
+        for (Product2 x : [SELECT Id FROM Product2 WHERE IsActive = true AND vlocity_cmt__IsOrderable__c = true AND Id IN :pids LIMIT 2000]) {
+            onPriceList++;
+            if (offered != null && !offered.contains(x.Id)) hiddenByEsm++;
+        }
+        if (offered != null) { Set<Id> keep = new Set<Id>(); for (Id x : pids) if (offered.contains(x)) keep.add(x); pids = keep; }
         String soql = 'SELECT Id, Name, ProductCode, Family, Description, vlocity_cmt__IsOrderable__c, vlocity_cmt__JSONAttribute__c, vlocity_cmt__SpecificationType__c ' +
                       'FROM Product2 WHERE IsActive = true AND vlocity_cmt__IsOrderable__c = true AND Id IN :pids';
         if (searchTerm != null) soql += ' AND Name LIKE :searchTerm';
@@ -1894,7 +1886,8 @@ global with sharing class EsmCartApi {
                 'oneTime' => pr == null ? null : pr.get('oneTime')
             });
         }
-        return new Map<String, Object>{ 'products' => items };
+        return new Map<String, Object>{ 'products' => items, 'source' => offered != null ? 'ESM offers' : 'Price list (ESM offers unavailable)',
+            'onPriceList' => onPriceList, 'hiddenByEsm' => hiddenByEsm };
     }
 
     /**

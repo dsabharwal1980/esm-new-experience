@@ -9,3 +9,6 @@ VlocityBuildLog.yaml
 VlocityBuildErrors.log
 *.log
 .DS_Store
+*.tsbuildinfo
+uiBundles/*/build/
+**/uiBundles/*/build/
