@@ -65,7 +65,14 @@ export type LineTree = { rootLineId: string; rootProductId: string; items: TreeI
   reliesOn: ReliesOn[]; links: LinkRef[]; labels: Record<string, string> };
 /** Why some locations can't take a product, from ESM's eligibility rules (context rules / ProductEligibilityMatrix). */
 export type EligibilityReason = { message?: string; count: number; field: string; required: string[]; found: Record<string, number> };
-export type Eligibility = { total: number; rules: number; products: Record<string, { ineligible: number; reasons: EligibilityReason[] }> };
+export type Eligibility = { total: number; rules: number; products: Record<string, { ineligible: number; reasons: EligibilityReason[]; memberIds?: string[] }>;
+  /** Bulk Eligibility API: matrix and version used, distinct location contexts evaluated, rules it could not evaluate */
+  matrix?: string; version?: number; contexts?: number; evaluatedBy?: string; unsupported?: { productCode?: string; expression?: string; why: string }[]; cached?: boolean; ms?: number };
+/** Catalog: which products appear comes from ESM's standard offers (source); list prices from the quote's price list. */
+export type Catalog = { products: Product[]; source?: string; onPriceList?: number; hiddenByEsm?: number };
+const CATALOG_TTL = 15 * 60 * 1000;
+/** where the last catalog came from (shown in Add products) */
+export const catalogMeta: { source?: string; hiddenByEsm?: number } = {};
 /** A promotion applied in a cart, with the details ESM shows under View Details. */
 export type AppliedPromotion = { id: string; promotionId: string; name: string; lineId?: string; code?: string; description?: string; startDate?: string; endDate?: string; duration?: number; durationUnit?: string; cannotBeCombined?: boolean };
 /* ---------- cart templates: pre-configured products with options, promotions and price adjustments ---------- */
@@ -196,7 +203,18 @@ export const api = {
   eligibility: (quoteId: string, scope: ScopeParams, t: { targetGroupIds?: string[]; connectionType?: string; city?: string }) => get<Eligibility>(
     `${BASE}/eligibility?quoteId=${quoteId}${scopeQs(scope)}${t.targetGroupIds?.length ? `&targetGroupIds=${t.targetGroupIds.join(',')}` : ''}` +
     `${t.connectionType ? `&connectionType=${encodeURIComponent(t.connectionType)}` : ''}${t.city ? `&city=${encodeURIComponent(t.city)}` : ''}`),
-  catalog: (quoteId: string) => get<{ products: Product[] }>(`${BASE}/catalog?quoteId=${encodeURIComponent(quoteId)}`),
+  /** cached in the browser for 15 minutes per quote, so reopening a quote does not wait for ESM's offers again */
+  catalog: async (quoteId: string, fresh = false): Promise<Catalog> => {
+    const key = `esm.catalog.${quoteId}`;
+    try { const c = JSON.parse(sessionStorage.getItem(key) ?? 'null'); if (!fresh && c && Date.now() - c.at < CATALOG_TTL) { catalogMeta.source = c.data.source; catalogMeta.hiddenByEsm = c.data.hiddenByEsm; return c.data; } } catch { /* no storage */ }
+    const data = await get<Catalog>(`${BASE}/catalog?quoteId=${encodeURIComponent(quoteId)}`);
+    try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch { /* quota */ }
+    catalogMeta.source = data.source; catalogMeta.hiddenByEsm = data.hiddenByEsm;
+    return data;
+  },
+  /** Bulk Eligibility API with the ineligible location ids per product (the gate before applying a working cart) */
+  bulkEligibility: (quoteId: string, t: { groupIds?: string[]; memberIds?: string[] }, productCodes: string[]) =>
+    post<Eligibility>(`${BASE}/bulkeligibility`, { quoteId, groupIds: t.groupIds ?? [], memberIds: t.memberIds ?? [], productCodes, withMembers: true }),
   /** Lines of a quote or working cart with the actual price waterfall from the pricing log. */
   /** Summary tab: one row per root line (a location or a quote group), paged, as in ESM. */
   summaryLines: (quoteId: string, page = 1, pageSize = 10, search = '', filters?: SummaryFilters) => get<{ total: number; page: number; pageSize: number; rows: QuoteLineProduct[]; recurringTotal?: number; oneTimeTotal?: number; recurringExpected?: number; oneTimeExpected?: number }>(`${BASE}/summarylines?quoteId=${encodeURIComponent(quoteId)}&page=${page}&pageSize=${pageSize}${search ? `&search=${encodeURIComponent(search)}` : ''}${filtersQs(filters)}`),

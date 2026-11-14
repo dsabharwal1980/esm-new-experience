@@ -261,7 +261,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
       // only a cart narrowed to some locations (eligible sites, city, access, locations taken out) is applied location by location.
       const notNarrowed = !c.target.connectionType && !c.target.city && !excluded.size;
       const selGroups = scope.groupIds ?? [], selMembers = scope.memberIds ?? [];
-      const wholeGroups = notNarrowed && (c.target.groupIds.length > 0 || selGroups.length > 0);
+      let wholeGroups = notNarrowed && (c.target.groupIds.length > 0 || selGroups.length > 0);
       let groupIds: string[] = [], memberIds: string[] = [];
       if (wholeGroups && c.target.groupIds.length > 0) groupIds = c.target.groupIds;
       else if (wholeGroups) { groupIds = selGroups; memberIds = selMembers; }
@@ -269,15 +269,34 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         setJobs((j) => ({ ...j, [c.id]: { status: 'Finding target locations' } }));
         memberIds = (await api.memberIds(ctx.quote.id, scope, c.target)).ids.filter((id) => !excluded.has(id));
       }
+      /* eligibility gate (ESM-DEVIATION R-02): ESM's standard apply does not check the eligibility matrix, so the Bulk Eligibility API
+         finds the locations ESM's matrix rejects for the products in this cart and they are left out (location by location) */
+      let leftOut = 0; const why: string[] = [];
+      const codes = [...new Set(linesOf(c.id).map((l) => products.find((p) => p.id === l.productId)?.code).filter(Boolean) as string[])];
+      if (codes.length) {
+        setJobs((j) => ({ ...j, [c.id]: { status: 'Checking eligibility' } }));
+        const el = await api.bulkEligibility(ctx.quote.id, { groupIds, memberIds }, codes);
+        const bad = new Set<string>();
+        for (const [code, e] of Object.entries(el.products)) if (e.ineligible > 0) {
+          (e.memberIds ?? []).forEach((id) => bad.add(id));
+          why.push(`${products.find((p) => p.code === code)?.name ?? code}: ${e.reasons.map((r) => r.message).filter(Boolean).join('; ') || 'not eligible'}`);
+        }
+        if (bad.size) {
+          if (groupIds.length) { memberIds = (await api.memberIds(ctx.quote.id, { groupIds, memberIds }, {})).ids.filter((id) => !excluded.has(id)); groupIds = []; wholeGroups = false; }
+          const before = memberIds.length; memberIds = memberIds.filter((id) => !bad.has(id)); leftOut = before - memberIds.length;
+          if (!memberIds.length) { setJobs((j) => ({ ...j, [c.id]: { status: 'Not applied', detail: `None of the locations can take this cart (${why.join(' · ')}). Nothing was changed.`, error: true } })); return false; }
+        }
+      }
+      const outNote = leftOut ? ` · ${leftOut.toLocaleString()} location${leftOut === 1 ? '' : 's'} left out, not eligible by ESM's rules (${why.join(' · ')})` : '';
       const n = wholeGroups ? (c.count ?? 0) : memberIds.length;
       if (memberIds.length > 200) {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: `${n.toLocaleString()} locations` } }));
         const r = await api.applyToQuoteBatch(ctx.quote.id, cart.cartId, groupIds, memberIds);
-        setJobs((j) => ({ ...j, [c.id]: { status: 'Background job started', detail: `${n.toLocaleString()} locations · job ${r.AddToMemberJobId ?? ''}` } }));
+        setJobs((j) => ({ ...j, [c.id]: { status: 'Background job started', detail: `${n.toLocaleString()} locations · job ${r.AddToMemberJobId ?? ''}${outNote}` } }));
       } else {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying', detail: `${n.toLocaleString()} locations` } }));
         await api.applyToQuote(ctx.quote.id, cart.cartId, groupIds, memberIds);
-        setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? `to ${groupIds.length === 1 ? 'the group' : `${groupIds.length} groups`}${memberIds.length ? ` and ${memberIds.length.toLocaleString()} locations` : ''}` : `to ${n.toLocaleString()} locations`}` } }));
+        setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? `to ${groupIds.length === 1 ? 'the group' : `${groupIds.length} groups`}${memberIds.length ? ` and ${memberIds.length.toLocaleString()} locations` : ''}` : `to ${n.toLocaleString()} locations`}${outNote}` } }));
       }
       return true;
     } catch (e: any) { setJobs((j) => ({ ...j, [c.id]: { status: 'Failed', detail: String(e.message ?? e), error: true } })); return false; }

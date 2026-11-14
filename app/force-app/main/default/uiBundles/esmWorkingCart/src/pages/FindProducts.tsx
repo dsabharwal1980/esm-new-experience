@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Check, Filter, Search, X, ArrowRight, Plus, Layers, Loader2 } from 'lucide-react';
-import { api, type CartTemplate, type Context, type Eligibility, type EligibilityReason, type Product, type ScopeParams } from '@/api/esmCart';
+import { api, catalogMeta, type CartTemplate, type Context, type Eligibility, type EligibilityReason, type Product, type ScopeParams } from '@/api/esmCart';
 import { ReviewDrawer, LocationsPicker, type LocationFilter } from './ScopePanel';
 import { useConfirm } from './ConfirmDialog';
 import CartTemplates from './CartTemplates';
@@ -240,7 +240,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
             <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Catalogs</p><span className="text-xs text-gray-500">{families.length - 1}</span></div>
             {families.length > 9 && <input className="mb-1 rounded border border-gray-300 px-2 py-1 text-xs" placeholder="Find a catalog" value={catSearch} onChange={(e) => setCatSearch(e.target.value)} />}
             <button onClick={() => openCatalog('All')} className={'flex items-center gap-2 rounded px-1.5 py-1 text-left ' + (family === 'All' && !promo ? 'bg-blue-50 font-semibold text-brand' : 'hover:bg-gray-50')}>
-              <IconTile icon={LayoutGrid} size="sm" /><span className="flex-1">All catalogs</span><span className="text-xs tabular-nums text-gray-500">{products.length}</span>
+              <IconTile icon={LayoutGrid} size="sm" /><span className="flex-1" title={catalogMeta.source === 'ESM offers' ? `Products ESM offers for this quote${catalogMeta.hiddenByEsm ? ` (${catalogMeta.hiddenByEsm} on the price list are not offered by ESM)` : ''}. List prices from the price list; ESM prices each product when it is added.` : 'ESM offers could not be read: products on the price list are shown. ESM still checks each product when it is added.'}>All catalogs{catalogMeta.source && catalogMeta.source !== 'ESM offers' ? ' (price list)' : ''}</span><span className="text-xs tabular-nums text-gray-500">{products.length}</span>
             </button>
             {(() => { const list = families.filter((f) => f !== 'All' && (!catSearch || f.toLowerCase().includes(catSearch.toLowerCase()) || subsOf(f).some((x) => x.toLowerCase().includes(catSearch.toLowerCase()))));
               const cut = catSearch || showAllCats ? list : list.slice(0, 8);
@@ -376,7 +376,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
           {([['eligible', `Eligible (${eligibleCount})`], ['ineligible', `Not eligible (${ineligibleCount})`], ['all', `All (${results.length})`]] as const).map(([k, l]) => (
             <button key={k} onClick={() => { setEligView(k); setShown(24); }} className={'-mb-px border-b-2 px-3 py-1.5 ' + (eligView === k ? 'border-brand font-semibold text-brand' : 'border-transparent text-gray-600 hover:text-gray-900')}>{l}</button>
           ))}
-          <span className="ml-auto pb-1 text-xs text-gray-500">{!elig ? 'Checking eligibility…' : `Eligibility from the catalog's eligibility rules · ${fmt(elig.total)} locations in this working cart`}</span>
+          <span className="ml-auto pb-1 text-xs text-gray-500">{!elig ? 'Checking eligibility…' : `Checked by ${elig.evaluatedBy ?? "ESM's eligibility rules"} · ${fmt(elig.total)} locations in this working cart${elig.unsupported?.length ? ` · ${elig.unsupported.length} rule(s) could not be checked` : ''}`}</span>
         </div>
         <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {page.map((p) => {
@@ -391,8 +391,8 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
                 </div>
                 {(attrs.length > 0 || extras.length > 0) && <div className="flex flex-wrap gap-1">{attrs.map(([k, v]) => <span key={k} title={k} className="rounded bg-gray-100 px-1.5 py-0.5 text-xs">{asList(v).join(', ')}</span>)}{extras.length > 0 && <span title={extras.join(', ')} className="rounded bg-gray-100 px-1.5 py-0.5 text-xs">{extras.join(', ')}</span>}</div>}
                 <div className="grid grid-cols-2 gap-2 rounded bg-gray-50 p-2">
-                  <div><p className="text-xs text-gray-500">Monthly</p><p className="text-lg font-semibold tabular-nums">{money(p.recurring)}</p></div>
-                  <div><p className="text-xs text-gray-500">One-time</p><p className="text-lg font-semibold tabular-nums">{money(p.oneTime)}</p></div>
+                  <div title="List price from the quote's price list. ESM prices it when it is added."><p className="text-xs text-gray-500">Monthly list price</p><p className="text-lg font-semibold tabular-nums">{money(p.recurring)}</p></div>
+                  <div title="List price from the quote's price list. ESM prices it when it is added."><p className="text-xs text-gray-500">One-time list price</p><p className="text-lg font-semibold tabular-nums">{money(p.oneTime)}</p></div>
                 </div>
                 {(() => {
                   const e = elig?.products[p.code]; const blocked = e?.ineligible ?? 0;
