@@ -2,39 +2,41 @@
 
 Every place the code deviates from standard ESM / CME APIs, integration procedures and actions. Generated with the Word document “ESM_Custom_Deviation_Register.docx”. Mark deviating code with `ESM-DEVIATION <ID>`.
 
-| ID | Deviation | Category | Reason | Decision | Priority | Where |
+| ID | Deviation | Category | Reason | Decision | Status after the 14 Nov build | Where |
 |---|---|---|---|---|---|---|
-| D-01 | Custom quote discounts – created directly and held until approved | DW + EX | F, B | Extension | High | EsmCartApi.createDiscount, activateApproved, submitForApproval, decideDiscount; approval process ESM_Custom_Discount_Approval, queue ESM_Discount_Approvals, workflow field updates on ApprovalStatus |
-| D-02 | Discounts inside the working cart | EX | U | Extension | Medium | Discounts panel in the working cart (UI); EsmCartApi.addDiscount (redirect of custom discounts to the Enterprise Quote), syncDiscounts on Apply |
-| D-03 | Create Enterprise Quote | DW | B | Replace | Medium | EsmQuoteSetup.createQuote |
-| D-04 | Quote groups and member counts | DW | B | Replace | High | EsmQuoteSetup.addMembers |
-| D-05 | Tidy-up after locations are created (screens) | DW | W | Replace | Medium | EsmQuoteSetup.addMembers (after B2BCmexCreateQuoteMembersInvocable) |
-| D-06 | Same location tidy-up in the coworker document plan | DW | W | Replace | Medium | EsmCoworkerPlanJob (create-locations step) |
-| D-07 | Coworker Undo removes the locations a plan created | DW | B | Replace | Medium | EsmCoworkerPlanJob.undoWait |
-| D-08 | Coworker clears promotion items directly before removing lines | DW + W | W | Replace | High | EsmCwEsm.clearPromotions (called by deleteLines before ESM_BulkDeleteQuoteLineItems) |
-| D-09 | Clean-up after Edit in working cart | DW | B | Replace | Low | EsmCartApi.finishEdit (after CloneModifyTo_SalesQLIs) |
-| R-01 | Catalog in Add products | CR | P, U | Redesign | High | EsmCartApi.getCatalog; coworker EsmCw_FindProducts, EsmCw_CheckEligibility, EsmCwDocument |
-| R-02 | Eligibility per location (custom evaluator) | CL | P, F | Redesign | High | EsmCartApi.getEligibility, eligibilityConditions; coworker EsmCw_CheckEligibility, EsmCw_PrepareCart, EsmCoworkerPlanJob |
-| R-03 | Filters in Add products | CL | U | Keep | Low | UI (Add products): facets built from each product’s attribute values |
-| R-04 | Discount preview (“would take off”) | CL + EX | F, U | Extension | Medium | EsmCartApi.previewDiscount; coworker EsmCw_DraftDiscount, EsmCw_QuoteDiscounts, EsmCoworkerApplyJob |
-| R-05 | Summary lines, facets and totals | CR | P, F | Keep | Low | EsmCartApi.getSummaryLines, getSummaryFacets, getRootItems; coworker EsmCw_ExplainPrice, EsmCw_QuoteCheck |
-| R-06 | Settings search and display on the Summary tab | CR + EX | U | Keep | Low | EsmCartApi.settingIndex, settingText, settingMatches, summarySearch; UI LineSettings |
-| R-07 | Location list, filters and select all | CR | U, P | Keep | Low | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
-| R-08 | Bundle tree | CR | U, P | Replace | Low | EsmCartApi.getLineTree; coworker EsmCw_PrepareCart |
-| R-09 | Applied promotions | CR | B | Replace | Low | EsmCartApi.getAppliedPromotions |
-| R-10 | Repricing large quotes from the screen | CL | P | Replace | Medium | EsmCartApi.repriceStep; UI loop; coworker EsmCwEsm |
-| R-11 | Rules run in up to three passes; settings staged until Save | CL | F, P | Keep | Low | UI CartTree; esmCart.ts applyBundleRules, setAttributes |
-| R-12 | Cart templates list | CR | F | Keep | Low | EsmCartApi.getTemplates; coworker EsmCwTemplates |
-| R-13 | Orders, suborders and order preview | CR | U | Keep | Low | EsmQuoteSetup.orders, suborder, orderPreview; coworker EsmCw_OrderReadiness |
-| R-14 | Customer view | CR | F | Keep | Low | EsmQuoteSetup.account; coworker EsmCw_Customer |
-| R-15 | Address and access check | CL (dependency) | F | Keep | Medium | EsmQuoteSetup.addMembers; coworker checks and plans |
-| R-16 | BT-specific code | CL | B | Remove | Low | UI warning (Internet, Broadband, BT Net families); unused “needs fibre” rule |
-| R-17 | Unused price estimates and old bundle editor | CL | B | Remove | Low | UI estimateTrail; old bundle editor |
-| N-01 | React UI bundles | NC | U | Keep | — | esmWorkingCart, esmWorkingCartCoworker (Salesforce Multi-Framework) |
-| N-02 | Apex REST services | NC | F, P | Keep | — | EsmCartApi (/esmcart), EsmQuoteSetup (/esmquote/v1), EsmCoworkerApi (/esmcoworker/v1) |
-| N-03 | Coworker agent and actions | NC | F | Keep | — | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
-| N-04 | Coworker runtime | NC | F | Keep | — | ESM_Coworker_Request__c; turn, document, apply and plan jobs; nightly clean-up; ESM_Coworker_Check__mdt |
-| N-05 | Document reading | NC | F | Keep | — | Prompt template ESM_Parse_Site_Document; EsmCwDocument; browser Excel/CSV/PDF reading |
+| D-01 | Custom quote discounts – created directly and held until approved | DW + EX | F, B | Extension | Kept as a documented extension, marked in the code. Creation through postCartsDiscounts still open: needs the custom-discount payload of ESM's screen. | EsmCartApi.createDiscount, activateApproved, submitForApproval, decideDiscount; approval process ESM_Custom_Discount_Approval, queue ESM_Discount_Approvals, workflow field updates on ApprovalStatus |
+| D-02 | Discounts inside the working cart | EX | U | Extension | Kept (required functionality); all writes through ESM handler methods. | Discounts panel in the working cart (UI); EsmCartApi.addDiscount (redirect of custom discounts to the Enterprise Quote), syncDiscounts on Apply |
+| D-03 | Create Enterprise Quote | DW | B | Replace | Done: B2BCmexCreateQuoteInvocable; error output and the quote's existence checked. Live test: 23 s (about 2 s before). | EsmQuoteSetup.createQuote |
+| D-04 | Quote groups and member counts | DW | B | Replace | Done: create_NewGroupAssignMembers and AddMem_ToQG; member counts kept by ESM. Live tested. | EsmQuoteSetup.addMembers |
+| D-05 | Tidy-up after locations are created (screens) | DW | W | Replace | Reduced: ESM de-duplicates on street and postcode; no member is deleted; only the name the user gave is written back. | EsmQuoteSetup.addMembers (after B2BCmexCreateQuoteMembersInvocable) |
+| D-06 | Same location tidy-up in the coworker document plan | DW | W | Replace | Reduced: as D-05 in document plans; country from the document or the quote. | EsmCoworkerPlanJob (create-locations step) |
+| D-07 | Coworker Undo removes the locations a plan created | DW | B | Replace | Done: b2bExpress_DeleteMembers. Live tested. | EsmCoworkerPlanJob.undoWait |
+| D-08 | Coworker clears promotion items directly before removing lines | DW + W | W | Replace | Reduced: ESM_DeleteAppliedPromotions when a promotion covers only the coworker's lines; shared promotions still direct (ESM's lineItemIds not honoured, tested twice). | EsmCwEsm.clearPromotions (called by deleteLines before ESM_BulkDeleteQuoteLineItems) |
+| D-09 | Clean-up after Edit in working cart | DW | B | Replace | Done: ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart. Live tested. | EsmCartApi.finishEdit (after CloneModifyTo_SalesQLIs) |
+| R-01 | Catalog in Add products | CR | P, U | Redesign | Done: products from CpqCartGetOffersInvocable (60 offered, 1 price-list product hidden by ESM); list prices added; cached 15 min in the browser. | EsmCartApi.getCatalog; coworker EsmCw_FindProducts, EsmCw_CheckEligibility, EsmCwDocument |
+| R-02 | Eligibility per location (custom evaluator) | CL | P, F | Redesign | Done: Bulk Eligibility API; 1,240 locations = 20 contexts, 0.1–0.3 s server time; contract test against the org matrix. | EsmCartApi.getEligibility, eligibilityConditions; coworker EsmCw_CheckEligibility, EsmCw_PrepareCart, EsmCoworkerPlanJob |
+| R-03 | Filters in Add products | CL | U | Keep | Kept. | UI (Add products): facets built from each product’s attribute values |
+| R-04 | Discount preview (“would take off”) | CL + EX | F, U | Extension | Kept. | EsmCartApi.previewDiscount; coworker EsmCw_DraftDiscount, EsmCw_QuoteDiscounts, EsmCoworkerApplyJob |
+| R-05 | Summary lines, facets and totals | CR | P, F | Keep | Kept. | EsmCartApi.getSummaryLines, getSummaryFacets, getRootItems; coworker EsmCw_ExplainPrice, EsmCw_QuoteCheck |
+| R-06 | Settings search and display on the Summary tab | CR + EX | U | Keep | Kept. | EsmCartApi.settingIndex, settingText, settingMatches, summarySearch; UI LineSettings |
+| R-07 | Location list, filters and select all | CR | U, P | Keep | Kept. | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
+| R-08 | Bundle tree | CR | U, P | Replace | Open. | EsmCartApi.getLineTree; coworker EsmCw_PrepareCart |
+| R-09 | Applied promotions | CR | B | Replace | Open. | EsmCartApi.getAppliedPromotions |
+| R-10 | Repricing large quotes from the screen | CL | P | Replace | Open (ESM background bulk pricing). | EsmCartApi.repriceStep; UI loop; coworker EsmCwEsm |
+| R-11 | Rules run in up to three passes; settings staged until Save | CL | F, P | Keep | Kept. | UI CartTree; esmCart.ts applyBundleRules, setAttributes |
+| R-12 | Cart templates list | CR | F | Keep | Kept. | EsmCartApi.getTemplates; coworker EsmCwTemplates |
+| R-13 | Orders, suborders and order preview | CR | U | Keep | Kept. | EsmQuoteSetup.orders, suborder, orderPreview; coworker EsmCw_OrderReadiness |
+| R-14 | Customer view | CR | F | Keep | Kept. | EsmQuoteSetup.account; coworker EsmCw_Customer |
+| R-15 | Address and access check | CL (dependency) | F | Keep | Kept. | EsmQuoteSetup.addMembers; coworker checks and plans |
+| R-16 | BT-specific code | CL | B | Remove | Open. | UI warning (Internet, Broadband, BT Net families); unused “needs fibre” rule |
+| R-17 | Unused price estimates and old bundle editor | CL | B | Remove | Open. | UI estimateTrail; old bundle editor |
+| R-18 | Eligibility gate before applying a working cart | EX | F | Extension | Done (new): both apps. | Both apps: WorkingCart applyConfig; EsmEligibility (bulkeligibility) |
+| R-19 | Generic wording matcher for documents | CL | F | Keep | Done (new): generic test pack and regression set pass. | Coworker EsmCwMatch, EsmCwDocument; ESM_Coworker_Wording__mdt |
+| N-01 | React UI bundles | NC | U | Keep | Kept. | esmWorkingCart, esmWorkingCartCoworker (Salesforce Multi-Framework) |
+| N-02 | Apex REST services | NC | F, P | Keep | Kept. | EsmCartApi (/esmcart), EsmQuoteSetup (/esmquote/v1), EsmCoworkerApi (/esmcoworker/v1) |
+| N-03 | Coworker agent and actions | NC | F | Keep | Kept. | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
+| N-04 | Coworker runtime | NC | F | Keep | Kept. | ESM_Coworker_Request__c; turn, document, apply and plan jobs; nightly clean-up; ESM_Coworker_Check__mdt |
+| N-05 | Document reading | NC | F | Keep | Made generic: any catalog, country and columns; wording as configuration. | Prompt template ESM_Parse_Site_Document; EsmCwDocument; browser Excel/CSV/PDF reading |
 
 ## Reasoning
 
@@ -297,6 +299,26 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 - **Risk:** Confusion during review.
 - **Decision:** Remove – Delete.
 - **Proof:** —
+
+### R-18 Eligibility gate before applying a working cart
+
+- **Standard ESM:** AddQMQGToWC_CopyToEQ (does not check the eligibility matrix).
+- **Built:** Before the standard apply, the Bulk Eligibility API returns the locations ESM's matrix rejects for the cart's products; they are left out (group apply becomes location apply when a group holds them) and the result says how many and why.
+- **Reasoning:** Tested in esm264 on a throwaway quote: ESM's standard apply put a fibre-only product (BT_BB_500_ENHANCED) on a copper location. Without a gate the eligibility check in Add products would only be advisory.
+- **Evidence:** Enforcement test 14 Nov: both locations received the product.
+- **Risk:** Group lines become location lines when a group holds ineligible locations.
+- **Decision:** Extension – Keep; raise matrix enforcement at apply with ESM Product.
+- **Proof:** Applying a fibre-only offer to a group with copper sites leaves those sites out, with the reason shown.
+
+### R-19 Generic wording matcher for documents
+
+- **Standard ESM:** No ESM API reads customer documents or maps free wording to offers.
+- **Built:** Matches a customer's wording to the quote's own catalog (offer words, family, catalog, speeds as numbers) and to each offer's allowed setting values; customer phrases are configuration records; postcodes checked per country; an offer is picked only when it covers all the wording.
+- **Reasoning:** Replaces the first version's BT-specific word list and UK-only postcode check, so documents from any customer, catalog and country work.
+- **Evidence:** Northgate regression set matches the demo guide; generic files (US branches, EU semicolon CSV, list without names, hotel RFP) planned correctly; 37/37 coworker tests.
+- **Risk:** Low; it only proposes, the user confirms every choice and ESM prices.
+- **Decision:** Keep – Keep; customers add their phrases as configuration.
+- **Proof:** Contract test and generic test pack in data/test-documents.
 
 ### N-01 React UI bundles
 
