@@ -105,17 +105,44 @@ global with sharing class EsmQuoteSetup {
         }
         Id pricebook = pl.vlocity_cmt__Pricebook2Id__c != null ? pl.vlocity_cmt__Pricebook2Id__c : (Test.isRunningTest() ? Test.getStandardPricebookId() : [SELECT Id FROM Pricebook2 WHERE IsStandard = true LIMIT 1].Id);
         Boolean newOpp = false;
+        Map<String, Object> no = b.get('newOpportunity') instanceof Map<String, Object> ? (Map<String, Object>) b.get('newOpportunity') : null;
         if (String.isBlank(oppId)) {
-            Map<String, Object> no = b.get('newOpportunity') instanceof Map<String, Object> ? (Map<String, Object>) b.get('newOpportunity') : null;
             if (no == null || String.isBlank(str(no, 'name'))) throw new SetupException('Choose an opportunity, or give the new one a name.');
-            Date close = String.isBlank(str(no, 'closeDate')) ? Date.today().addDays(90) : Date.valueOf(str(no, 'closeDate'));
-            Opportunity o = new Opportunity(Name = str(no, 'name'), AccountId = accountId, CloseDate = close, StageName = String.isBlank(str(no, 'stage')) ? 'Prospecting' : str(no, 'stage'), Pricebook2Id = pricebook);
-            insert o;
-            oppId = o.Id; newOpp = true;
         } else {
             Opportunity o = [SELECT Id, AccountId, IsClosed FROM Opportunity WHERE Id = :oppId];
             if (o.AccountId != accountId) throw new SetupException('That opportunity belongs to another account.');
             if (o.IsClosed) throw new SetupException('That opportunity is closed.');
+        }
+        if (useEsm) {
+            // ESM's create-quote action (ESM-DEVIATION D-03 resolved): it creates the opportunity when none is given and the Enterprise Quote
+            Invocable.Action a = Invocable.Action.createCustomAction('apex', 'vlocity_cmt__B2BCmexCreateQuoteInvocable');
+            a.setInvocationParameter('accountId', accountId);
+            a.setInvocationParameter('quoteName', name);
+            a.setInvocationParameter('priceList', String.valueOf(pl.Id));
+            if (String.isNotBlank(oppId)) a.setInvocationParameter('opportunityId', oppId);
+            else {
+                newOpp = true;
+                a.setInvocationParameter('opportunityName', str(no, 'name'));
+                a.setInvocationParameter('opportunityCloseDate', String.isBlank(str(no, 'closeDate')) ? Date.today().addDays(90) : Date.valueOf(str(no, 'closeDate')));
+                a.setInvocationParameter('opportunityStage', String.isBlank(str(no, 'stage')) ? 'Prospecting' : str(no, 'stage'));
+            }
+            Invocable.Action.Result r = a.invoke()[0];
+            Map<String, Object> out = r.getOutputParameters() == null ? new Map<String, Object>() : r.getOutputParameters();
+            List<String> errs = new List<String>();
+            if (!r.isSuccess()) for (Invocable.Action.Error e : r.getErrors()) errs.add(e.getMessage());
+            if (out.get('error') != null && String.isNotBlank(String.valueOf(out.get('error')))) errs.add(String.valueOf(out.get('error')));
+            String qid = out.get('quoteId') == null ? null : String.valueOf(out.get('quoteId'));
+            // these actions can report success after a silent rollback: the quote must really exist
+            if (errs.isEmpty() && (String.isBlank(qid) || [SELECT COUNT() FROM Quote WHERE Id = :qid] == 0)) errs.add('ESM did not create the quote.');
+            if (!errs.isEmpty()) throw new SetupException(String.join(errs, '; '));
+            return new Map<String, Object>{ 'quoteId' => qid, 'opportunityId' => out.get('opportunityId') != null ? out.get('opportunityId') : oppId, 'newOpportunity' => newOpp };
+        }
+        // unit tests only: the packaged action cannot run in tests
+        if (String.isBlank(oppId)) {
+            Date close = String.isBlank(str(no, 'closeDate')) ? Date.today().addDays(90) : Date.valueOf(str(no, 'closeDate'));
+            Opportunity o = new Opportunity(Name = str(no, 'name'), AccountId = accountId, CloseDate = close, StageName = String.isBlank(str(no, 'stage')) ? 'Prospecting' : str(no, 'stage'), Pricebook2Id = pricebook);
+            insert o;
+            oppId = o.Id; newOpp = true;
         }
         Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
         Quote q = new Quote(Name = name, OpportunityId = oppId, Pricebook2Id = pricebook, vlocity_cmt__PriceListId__c = pl.Id, Status = 'Draft');

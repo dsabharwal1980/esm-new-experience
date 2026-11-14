@@ -1644,14 +1644,20 @@ global with sharing class EsmCartApi {
                             AND vlocity_cmt__QuoteGroupId__c = :o.vlocity_cmt__QuoteGroupId__c AND vlocity_cmt__QuoteMemberId__c = :o.vlocity_cmt__QuoteMemberId__c AND Id != :o.Id];
             if (same > 0) toDelete.add(o.Id);
         }
-        Integer removed = 0;
-        if (!toDelete.isEmpty()) {
-            List<QuoteLineItem> del = [SELECT Id FROM QuoteLineItem WHERE Id IN :toDelete OR vlocity_cmt__RootItemId__c IN :toDelete];
-            removed = del.size(); delete del;
-        }
+        // ESM-DEVIATION D-09 resolved: replaced lines go through ESM's bulk delete (background) and the working cart through ESM_DeleteCart
+        Integer removed = toDelete.size();
         Boolean cartRemoved = false;
-        if (wcId != null) {
-            List<Quote> wc = [SELECT Id FROM Quote WHERE Id = :wcId AND RecordType.DeveloperName = 'WorkingCart'];
+        List<Quote> wc = wcId == null ? new List<Quote>() : [SELECT Id FROM Quote WHERE Id = :wcId AND RecordType.DeveloperName = 'WorkingCart'];
+        if (!Test.isRunningTest()) {
+            if (!toDelete.isEmpty()) {
+                List<Object> ids = new List<Object>();
+                for (Id i : toDelete) ids.add(String.valueOf(i));
+                vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_BulkDeleteQuoteLineItems', new Map<String, Object>{ 'quoteId' => quoteId, 'RootItemIds' => ids }, new Map<String, Object>());
+            }
+            if (!wc.isEmpty()) { vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_DeleteCart', new Map<String, Object>{ 'cartType' => 'Quote', 'WorkingCartId' => wc[0].Id }, new Map<String, Object>()); cartRemoved = true; }
+        } else {
+            // unit tests only: the procedures cannot run in tests
+            if (!toDelete.isEmpty()) delete [SELECT Id FROM QuoteLineItem WHERE Id IN :toDelete OR vlocity_cmt__RootItemId__c IN :toDelete];
             if (!wc.isEmpty()) { delete wc; cartRemoved = true; }
         }
         return new Map<String, Object>{ 'removedLines' => removed, 'workingCartRemoved' => cartRemoved };
