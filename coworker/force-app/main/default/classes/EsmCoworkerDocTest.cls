@@ -53,6 +53,16 @@ private class EsmCoworkerDocTest {
                 PricebookEntry pbe = [SELECT Id FROM PricebookEntry WHERE Product2Id = :p.Id LIMIT 1];
                 insert new QuoteLineItem(QuoteId = String.valueOf(input.get('SalesQuoteId')), Product2Id = p.Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0);
             }
+            if (key == 'b2bExpress_DeleteMembers') {
+                List<Id> ids = new List<Id>();
+                for (Object o : (List<Object>) input.get('MemberIds')) ids.add((Id) String.valueOf(((Map<String, Object>) o).get('Id')));
+                delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids];
+            }
+            if (key == 'AddMem_ToQG') {
+                List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
+                for (Object o : (List<Object>) input.get('Members')) ms.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(((Map<String, Object>) o).get('Id')), vlocity_cmt__QuoteGroupId__c = (Id) String.valueOf(input.get('QuoteGroupId'))));
+                update ms;
+            }
             return new Map<String, Object>{ 'code' => 202 };
         }
         public Map<String, Object> action(String name, Map<String, Object> params) {
@@ -146,7 +156,6 @@ private class EsmCoworkerDocTest {
             Quote q = [SELECT Id FROM Quote WHERE Name = 'Doc EQ'];
             Map<String, Object> created = EsmCoworkerApi.createDocument(new Map<String, Object>{ 'quoteId' => q.Id, 'fileName' => 'sites.xlsx', 'rows' => rows() });
             Id rid = (Id) String.valueOf(created.get('requestId'));
-            Test.startTest();
             new EsmCoworkerDocJob(rid, 'sites.xlsx', rows(), null).execute(null);
             ESM_Coworker_Request__c r = EsmCoworkerStore.load(rid);
             System.assertEquals('Done', r.Status__c, r.Reply__c + ' :: ' + r.Result__c);
@@ -189,7 +198,9 @@ private class EsmCoworkerDocTest {
             System.assertEquals('Applied', p.get('state'), JSON.serialize(p.get('result')));
             System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York'], 'renamed to the customer site name');
             System.assert(fake.calls.contains('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable'));
-            // undo: lines first, then the locations it created
+            System.assert(fake.calls.contains('AddMem_ToQG'), 'the retail store goes into the Retail stores group through ESM');
+            // undo: lines first, then the locations it created (its own limits, as each step runs as its own job in the org)
+            Test.startTest();
             EsmCoworkerApi.runOp(rid, 'p1', 'undo', new Map<String, Object>());
             new EsmCoworkerApplyJob(rid, 'p1', 'undo').execute(null);
             EsmCoworkerPlanBatch u = new EsmCoworkerPlanBatch(rid, 'p1', 'undo', 0);
@@ -202,6 +213,7 @@ private class EsmCoworkerDocTest {
             Test.stopTest();
             System.assertEquals('Undone', EsmCoworkerStore.proposal(EsmCoworkerStore.load(rid), 'p1').get('state'));
             System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York']);
+            System.assert(fake.calls.contains('b2bExpress_DeleteMembers'), 'undo removes the locations through ESM');
         }
     }
 

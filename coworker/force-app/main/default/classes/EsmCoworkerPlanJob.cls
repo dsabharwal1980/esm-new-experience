@@ -37,7 +37,11 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         }
     }
 
-    /** New locations, in the quote group of the same site type when there is one. */
+    /**
+     * New locations through ESM's create-members action (duplicates skipped by ESM on street and postcode), then into the quote
+     * group of the same site type with ESM's AddMem_ToQG. The country is the document's, else the most common one on the quote.
+     * ESM-DEVIATION D-06 (reduced): the only direct write is the customer's site name, because ESM names a location after its street.
+     */
     void members(ESM_Coworker_Request__c r, String quoteId, Map<String, Object> pl, Map<String, Object> res) {
         List<Object> newSites = (List<Object>) pl.get('newSites');
         Set<Integer> needed = new Set<Integer>();
@@ -45,41 +49,47 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         List<Object> toCreate = new List<Object>();
         Map<String, Id> groupByType = new Map<String, Id>();
         for (vlocity_cmt__QuoteGroup__c g : [SELECT Id, Name FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 200]) groupByType.put(g.Name.toLowerCase().removeEnd('s'), g.Id);
-        List<String> names = new List<String>();
+        String quoteCountry = null;
+        for (AggregateResult ar : [SELECT vlocity_cmt__Country__c c, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__Country__c != null GROUP BY vlocity_cmt__Country__c ORDER BY COUNT(Id) DESC LIMIT 1]) quoteCountry = (String) ar.get('c');
+        Map<String, Id> groupOfSite = new Map<String, Id>();
         for (Object o : newSites) {
             Map<String, Object> s = (Map<String, Object>) o;
             if (!needed.contains(Integer.valueOf(String.valueOf(s.get('n'))))) continue;
+            String country = String.isNotBlank(String.valueOf(s.get('country') == null ? '' : s.get('country'))) ? String.valueOf(s.get('country')) : quoteCountry;
             Map<String, Object> m = new Map<String, Object>{ 'Name' => s.get('name'), 'vlocity_cmt__MemberType__c' => 'Location', 'vlocity_cmt__StreetAddress__c' => s.get('street'),
-                'vlocity_cmt__City__c' => s.get('town'), 'vlocity_cmt__PostalCode__c' => s.get('postcode'), 'vlocity_cmt__Country__c' => 'United Kingdom' };
-            String t = String.valueOf(s.get('type')).toLowerCase().removeEnd('s');
-            for (String g : groupByType.keySet()) if (String.isNotBlank(t) && (g.contains(t) || t.contains(g))) m.put('vlocity_cmt__QuoteGroupId__c', groupByType.get(g));
-            toCreate.add(m); names.add(String.valueOf(s.get('name')));
+                'vlocity_cmt__City__c' => s.get('town'), 'vlocity_cmt__PostalCode__c' => s.get('postcode') };
+            if (String.isNotBlank(country)) m.put('vlocity_cmt__Country__c', country);
+            String t = String.valueOf(s.get('type') == null ? '' : s.get('type')).toLowerCase().removeEnd('s');
+            for (String g : groupByType.keySet()) if (String.isNotBlank(t) && (g.contains(t) || t.contains(g))) groupOfSite.put(String.valueOf(s.get('n')), groupByType.get(g));
+            toCreate.add(m);
         }
         res.put('cutoff', System.now().addSeconds(-5).getTime());
         res.put('neededRows', new List<Integer>(needed));
         if (!toCreate.isEmpty()) {
             EsmCoworkerStore.status(r.Id, 'Creating ' + toCreate.size() + ' new locations…');
-            EsmCwEsm.action('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable', new Map<String, Object>{ 'quoteId' => quoteId, 'members' => JSON.serialize(toCreate), 'checkDuplicate' => true, 'duplicateCheckFields' => new List<String>{ 'Name' } });
+            EsmCwEsm.action('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable', new Map<String, Object>{ 'quoteId' => quoteId, 'members' => JSON.serialize(toCreate), 'checkDuplicate' => true,
+                'duplicateCheckFields' => new List<String>{ 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' } });
             Datetime since = Datetime.newInstance((Long) res.get('cutoff'));
             Map<String, vlocity_cmt__QuoteMember__c> byAddress = new Map<String, vlocity_cmt__QuoteMember__c>();
-            List<vlocity_cmt__QuoteMember__c> dupes = new List<vlocity_cmt__QuoteMember__c>();
             for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
                                                   WHERE vlocity_cmt__QuoteId__c = :quoteId AND CreatedDate >= :since ORDER BY CreatedDate, Id LIMIT 5000]) {
-                String k = (m.vlocity_cmt__StreetAddress__c + '|' + m.vlocity_cmt__PostalCode__c).toLowerCase();
-                // ESM can create the same new location twice (seen with addresses that contain a comma): keep the first, remove the copy
-                if (byAddress.containsKey(k)) dupes.add(m); else byAddress.put(k, m);
+                String k = (m.vlocity_cmt__StreetAddress__c + '|' + m.vlocity_cmt__PostalCode__c).toLowerCase().deleteWhitespace();
+                if (!byAddress.containsKey(k)) byAddress.put(k, m);
             }
-            if (!dupes.isEmpty()) delete dupes;
             Map<String, Object> created = new Map<String, Object>();
             List<vlocity_cmt__QuoteMember__c> rename = new List<vlocity_cmt__QuoteMember__c>();
+            Map<Id, List<Object>> toGroup = new Map<Id, List<Object>>();
             for (Object o : newSites) {
                 Map<String, Object> s = (Map<String, Object>) o;
-                vlocity_cmt__QuoteMember__c m = byAddress.get((s.get('street') + '|' + s.get('postcode')).toLowerCase());
+                vlocity_cmt__QuoteMember__c m = byAddress.get((s.get('street') + '|' + s.get('postcode')).toLowerCase().deleteWhitespace());
                 if (m == null) continue;
                 created.put(String.valueOf(s.get('n')), m.Id);
                 if (m.Name != String.valueOf(s.get('name'))) rename.add(new vlocity_cmt__QuoteMember__c(Id = m.Id, Name = String.valueOf(s.get('name')).left(80)));
+                Id g = groupOfSite.get(String.valueOf(s.get('n')));
+                if (g != null) { if (!toGroup.containsKey(g)) toGroup.put(g, new List<Object>()); toGroup.get(g).add(new Map<String, Object>{ 'Id' => m.Id }); }
             }
             if (!rename.isEmpty()) update rename;   // the customer's site name, as on the other locations
+            for (Id g : toGroup.keySet()) EsmCwEsm.ip('AddMem_ToQG', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'QuoteGroupId' => g, 'Members' => toGroup.get(g) });
             res.put('createdMembers', created);
             res.put('created', !created.isEmpty());
         }
@@ -310,7 +320,11 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
             List<Id> ids = new List<Id>();
             for (Object v : created.values()) ids.add((Id) String.valueOf(v));
             EsmCoworkerStore.status(r.Id, 'Removing ' + ids.size() + ' locations…');
-            delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids AND Id NOT IN (SELECT vlocity_cmt__QuoteMemberId__c FROM QuoteLineItem WHERE vlocity_cmt__QuoteMemberId__c IN :ids)];
+            // ESM's delete-members procedure, only for the plan's own locations that hold nothing (ESM-DEVIATION D-07 resolved)
+            List<Object> empty = new List<Object>();
+            for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids AND Id NOT IN (SELECT vlocity_cmt__QuoteMemberId__c FROM QuoteLineItem WHERE vlocity_cmt__QuoteMemberId__c IN :ids)])
+                empty.add(new Map<String, Object>{ 'Id' => m.Id });
+            if (!empty.isEmpty()) EsmCwEsm.ip('b2bExpress_DeleteMembers', new Map<String, Object>{ 'MemberIds' => empty });
         }
         EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => 'Undone' }, null);
     }

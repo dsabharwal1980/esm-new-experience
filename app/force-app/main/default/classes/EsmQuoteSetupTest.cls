@@ -46,6 +46,7 @@ private class EsmQuoteSetupTest {
         System.assertEquals(2, ((List<Object>) added.get('skipped')).size(), added);
         System.assertEquals(2, [SELECT vlocity_cmt__MemberCount__c FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId].vlocity_cmt__MemberCount__c);
         System.assertEquals('EnterpriseQuote', [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :quoteId].RecordType.DeveloperName);
+        System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = 'Store 1 Leeds'], 'the name given is kept although ESM names a location after its street');
         // adding the same location again is skipped
         Map<String, Object> again = call('POST', 'addmembers', new Map<String, Object>{ 'quoteId' => quoteId, 'members' => new List<Object>{
             new Map<String, Object>{ 'name' => 'Store 1 Leeds', 'street' => '1 High Street', 'city' => 'Leeds', 'postcode' => 'LS1 1AA' } } }, null);

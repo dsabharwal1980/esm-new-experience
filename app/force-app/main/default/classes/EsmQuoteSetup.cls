@@ -132,18 +132,9 @@ global with sharing class EsmQuoteSetup {
         if (rows.isEmpty()) throw new SetupException('No locations to add.');
         if (rows.size() > 500) throw new SetupException('Add at most 500 locations at a time.');
 
-        // quote groups: existing ones by id or name, new ones created
+        // quote groups: existing ones by id or name; new ones are created by ESM (create_NewGroupAssignMembers) once their members exist
         Map<String, Id> groupByName = new Map<String, Id>();
         for (vlocity_cmt__QuoteGroup__c g : [SELECT Id, Name FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId]) groupByName.put(g.Name.toLowerCase(), g.Id);
-        List<vlocity_cmt__QuoteGroup__c> newGroups = new List<vlocity_cmt__QuoteGroup__c>();
-        Set<String> wanted = new Set<String>();
-        for (Object o : rows) {
-            Map<String, Object> r = (Map<String, Object>) o;
-            String gn = str(r, 'groupName');
-            if (String.isBlank(str(r, 'groupId')) && String.isNotBlank(gn) && !groupByName.containsKey(gn.toLowerCase()) && wanted.add(gn.toLowerCase()))
-                newGroups.add(new vlocity_cmt__QuoteGroup__c(Name = gn.left(80), vlocity_cmt__QuoteId__c = quoteId, vlocity_cmt__MemberType__c = str(r, 'type') == 'Subscriber' ? 'Subscriber' : 'Location'));
-        }
-        if (!newGroups.isEmpty()) { insert newGroups; for (vlocity_cmt__QuoteGroup__c g : newGroups) groupByName.put(g.Name.toLowerCase(), g.Id); }
 
         // existing names: never add the same location twice
         Set<String> existing = new Set<String>();
@@ -152,6 +143,7 @@ global with sharing class EsmQuoteSetup {
         for (vlocity_cmt__QuoteMember__c m : [SELECT Name FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name IN :names]) existing.add(m.Name.toLowerCase());
 
         List<Map<String, Object>> toCreate = new List<Map<String, Object>>();
+        List<String> groupKeys = new List<String>();
         List<Object> skipped = new List<Object>();
         Set<String> seen = new Set<String>();
         for (Object o : rows) {
@@ -165,8 +157,9 @@ global with sharing class EsmQuoteSetup {
             else if (!seen.add(nm.toLowerCase())) why = 'listed twice';
             else if (type == 'Location' && (String.isBlank(str(r, 'street')) || String.isBlank(str(r, 'postcode')))) why = 'street and postcode are needed';
             if (why != null) { skipped.add(new Map<String, Object>{ 'name' => String.isBlank(nm) ? '(no name)' : nm, 'why' => why }); continue; }
-            Id gid = String.isNotBlank(str(r, 'groupId')) ? (Id) str(r, 'groupId') : (String.isBlank(str(r, 'groupName')) ? null : groupByName.get(str(r, 'groupName').toLowerCase()));
             Map<String, Object> m = new Map<String, Object>{ 'Name' => nm.left(80), 'vlocity_cmt__MemberType__c' => type };
+            // the group goes to ESM's group procedures after creation, not onto the record
+            String gkey = String.isNotBlank(str(r, 'groupId')) ? 'id:' + str(r, 'groupId') : (String.isBlank(str(r, 'groupName')) ? null : 'name:' + str(r, 'groupName').left(80));
             if (type == 'Location') {
                 m.put('vlocity_cmt__StreetAddress__c', str(r, 'street')); m.put('vlocity_cmt__City__c', str(r, 'city'));
                 m.put('vlocity_cmt__PostalCode__c', str(r, 'postcode')); m.put('vlocity_cmt__State__c', str(r, 'state'));
@@ -175,20 +168,13 @@ global with sharing class EsmQuoteSetup {
                 m.put('vlocity_cmt__FirstName__c', str(r, 'firstName')); m.put('vlocity_cmt__LastName__c', str(r, 'lastName'));
                 m.put('vlocity_cmt__Email__c', str(r, 'email')); m.put('vlocity_cmt__MSISDN__c', str(r, 'phone'));
             }
-            if (gid != null) m.put('vlocity_cmt__QuoteGroupId__c', gid);
-            toCreate.add(m);
+            toCreate.add(m); groupKeys.add(gkey);
         }
         List<Id> createdIds = create(quoteId, toCreate);
-
-        // group counts, and ESM's address check on new locations
-        Set<Id> touched = new Set<Id>(groupByName.values());
-        List<vlocity_cmt__QuoteGroup__c> counts = new List<vlocity_cmt__QuoteGroup__c>();
-        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :touched GROUP BY vlocity_cmt__QuoteGroupId__c])
-            counts.add(new vlocity_cmt__QuoteGroup__c(Id = (Id) ar.get('g'), vlocity_cmt__MemberCount__c = (Integer) ar.get('n')));
-        if (!counts.isEmpty()) update counts;
+        Integer groupsCreated = assignGroups(quoteId, toCreate, groupKeys, createdIds, groupByName);
         String addressCheck = 'not needed';
         List<Object> locIds = new List<Object>();
-        for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :createdIds AND vlocity_cmt__MemberType__c = 'Location']) locIds.add(new Map<String, Object>{ 'Id' => m.Id });
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :createdIds AND Id != null AND vlocity_cmt__MemberType__c = 'Location']) locIds.add(new Map<String, Object>{ 'Id' => m.Id });
         if (!locIds.isEmpty()) {
             if (!useEsm) addressCheck = 'requested';
             else try { vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_AddressValidation', new Map<String, Object>{ 'memberIds' => locIds }, new Map<String, Object>()); addressCheck = 'requested'; }
@@ -202,58 +188,122 @@ global with sharing class EsmQuoteSetup {
                 if (a.invoke()[0].isSuccess()) addressCheck = 'checked';
             } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
         }
-        return new Map<String, Object>{ 'added' => createdIds.size(), 'memberIds' => createdIds, 'skipped' => skipped, 'groupsCreated' => newGroups.size(), 'addressCheck' => addressCheck };
+        List<Id> made = new List<Id>();
+        for (Integer i = 0; i < createdIds.size(); i++) {
+            if (createdIds[i] != null) made.add(createdIds[i]);
+            else skipped.add(new Map<String, Object>{ 'name' => String.valueOf(toCreate[i].get('Name')), 'why' => 'already on the quote at this address' });
+        }
+        return new Map<String, Object>{ 'added' => made.size(), 'memberIds' => made, 'skipped' => skipped, 'groupsCreated' => groupsCreated, 'addressCheck' => addressCheck };
     }
 
-    /** ESM's standard create-members action (in the org), then each new member is matched back by name or by street and postcode (ESM may name it after the address) and named as given. */
-    static List<Id> create(String quoteId, List<Map<String, Object>> toCreate) {
-        if (toCreate.isEmpty()) return new List<Id>();
+    /**
+     * ESM's standard create-members action. Locations are de-duplicated by ESM on street and postcode (ESM names a new location after
+     * its street, so a check on the name never matches); subscribers on name. Returns the new member ids in the order of toCreate
+     * (null where ESM skipped a duplicate or did not create one).
+     * ESM-DEVIATION D-05 (reduced): the only direct write left is the location's name, written back as given because ESM names it
+     * after the street. No member is deleted here any more.
+     */
+    public static List<Id> create(String quoteId, List<Map<String, Object>> toCreate) {
+        List<Id> ids = new List<Id>();
+        if (toCreate.isEmpty()) return ids;
         Datetime since = System.now().addSeconds(-5);
+        List<Map<String, Object>> locs = new List<Map<String, Object>>(), subs = new List<Map<String, Object>>();
+        for (Map<String, Object> m : toCreate) (m.get('vlocity_cmt__MemberType__c') == 'Subscriber' ? subs : locs).add(m);
         if (useEsm) {
-            Invocable.Action a = Invocable.Action.createCustomAction('apex', 'vlocity_cmt__B2BCmexCreateQuoteMembersInvocable');
-            a.setInvocationParameter('quoteId', quoteId);
-            a.setInvocationParameter('members', JSON.serialize(toCreate));
-            a.setInvocationParameter('checkDuplicate', true);
-            a.setInvocationParameter('duplicateCheckFields', new List<String>{ 'Name' });
-            Invocable.Action.Result r = a.invoke()[0];
-            if (!r.isSuccess()) { List<String> errs = new List<String>(); for (Invocable.Action.Error e : r.getErrors()) errs.add(e.getMessage()); throw new SetupException(String.join(errs, '; ')); }
+            if (!locs.isEmpty()) createAction(quoteId, locs, new List<String>{ 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' });
+            if (!subs.isEmpty()) createAction(quoteId, subs, new List<String>{ 'Name' });
         } else {
+            // unit tests only: the packaged action cannot run in tests
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
             for (Map<String, Object> m : toCreate) {
                 vlocity_cmt__QuoteMember__c qm = new vlocity_cmt__QuoteMember__c(vlocity_cmt__QuoteId__c = quoteId);
                 for (String k : m.keySet()) qm.put(k, m.get(k));
+                if (m.get('vlocity_cmt__MemberType__c') != 'Subscriber') qm.Name = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')).left(80);   // as ESM does
                 ms.add(qm);
             }
             insert ms;
         }
-        // match back; remove copies ESM may create for the same address; restore the names given
-        Map<String, vlocity_cmt__QuoteMember__c> byName = new Map<String, vlocity_cmt__QuoteMember__c>(), byAddress = new Map<String, vlocity_cmt__QuoteMember__c>();
-        List<vlocity_cmt__QuoteMember__c> dupes = new List<vlocity_cmt__QuoteMember__c>();
+        // match each requested member to what ESM created: locations by street and postcode, subscribers by name
+        Map<String, vlocity_cmt__QuoteMember__c> byKey = new Map<String, vlocity_cmt__QuoteMember__c>();
         for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__MemberType__c FROM vlocity_cmt__QuoteMember__c
-                                              WHERE vlocity_cmt__QuoteId__c = :quoteId AND CreatedDate >= :since ORDER BY CreatedDate, Id LIMIT 2000]) {
-            String k = m.vlocity_cmt__MemberType__c == 'Location' ? (m.vlocity_cmt__StreetAddress__c + '|' + m.vlocity_cmt__PostalCode__c).toLowerCase() : 'n|' + m.Name.toLowerCase();
-            if (byAddress.containsKey(k)) { dupes.add(m); continue; }
-            byAddress.put(k, m); byName.put(m.Name.toLowerCase(), m);
+                                              WHERE vlocity_cmt__QuoteId__c = :quoteId AND CreatedDate >= :since ORDER BY CreatedDate, Id LIMIT 5000]) {
+            String k = memberKey(m.vlocity_cmt__MemberType__c, m.Name, m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__PostalCode__c);
+            if (!byKey.containsKey(k)) byKey.put(k, m);
         }
-        if (!dupes.isEmpty()) delete dupes;
-        List<Id> ids = new List<Id>();
-        List<vlocity_cmt__QuoteMember__c> fix = new List<vlocity_cmt__QuoteMember__c>();
+        List<vlocity_cmt__QuoteMember__c> names = new List<vlocity_cmt__QuoteMember__c>();
         for (Map<String, Object> m : toCreate) {
+            vlocity_cmt__QuoteMember__c found = byKey.get(memberKey(String.valueOf(m.get('vlocity_cmt__MemberType__c')), String.valueOf(m.get('Name')),
+                String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
+            ids.add(found == null ? null : found.Id);
             String nm = String.valueOf(m.get('Name'));
-            vlocity_cmt__QuoteMember__c found = byName.get(nm.toLowerCase());
-            if (found == null && m.get('vlocity_cmt__MemberType__c') == 'Location') found = byAddress.get((m.get('vlocity_cmt__StreetAddress__c') + '|' + m.get('vlocity_cmt__PostalCode__c')).toLowerCase());
-            if (found == null) continue;
-            ids.add(found.Id);
-            vlocity_cmt__QuoteMember__c u = new vlocity_cmt__QuoteMember__c(Id = found.Id);
-            Boolean change = false;
-            if (found.Name != nm) { u.Name = nm; change = true; }
-            if (m.containsKey('vlocity_cmt__QuoteGroupId__c')) { u.vlocity_cmt__QuoteGroupId__c = (Id) String.valueOf(m.get('vlocity_cmt__QuoteGroupId__c')); change = true; }
-            if (change) fix.add(u);
+            if (found != null && found.Name != nm) names.add(new vlocity_cmt__QuoteMember__c(Id = found.Id, Name = nm));
         }
-        if (!fix.isEmpty()) update fix;
+        if (!names.isEmpty()) update names;
         return ids;
     }
+    static String memberKey(String type, String name, String street, String postcode) {
+        return type == 'Subscriber' ? 'n|' + String.valueOf(name).toLowerCase() : (String.valueOf(street) + '|' + String.valueOf(postcode)).toLowerCase().deleteWhitespace();
+    }
+    static void createAction(String quoteId, List<Map<String, Object>> members, List<String> dupFields) {
+        Invocable.Action a = Invocable.Action.createCustomAction('apex', 'vlocity_cmt__B2BCmexCreateQuoteMembersInvocable');
+        a.setInvocationParameter('quoteId', quoteId);
+        a.setInvocationParameter('members', JSON.serialize(members));
+        a.setInvocationParameter('checkDuplicate', true);
+        a.setInvocationParameter('duplicateCheckFields', dupFields);
+        Invocable.Action.Result r = a.invoke()[0];
+        List<String> errs = new List<String>();
+        if (!r.isSuccess()) for (Invocable.Action.Error e : r.getErrors()) errs.add(e.getMessage());
+        Map<String, Object> out = r.getOutputParameters();
+        if (out != null && out.get('error') != null && String.isNotBlank(String.valueOf(out.get('error')))) errs.add(String.valueOf(out.get('error')));
+        if (!errs.isEmpty()) throw new SetupException(String.join(errs, '; '));
+    }
 
+    /**
+     * Puts new members into their quote groups through ESM: an existing group with AddMem_ToQG (which also gives them the group's
+     * offers and keeps the member count), a new group with create_NewGroupAssignMembers. Returns how many groups were created.
+     */
+    public static Integer assignGroups(String quoteId, List<Map<String, Object>> toCreate, List<String> groupKeys, List<Id> createdIds, Map<String, Id> groupByName) {
+        Map<String, List<Object>> byGroup = new Map<String, List<Object>>(); Map<String, String> typeOf = new Map<String, String>();
+        for (Integer i = 0; i < toCreate.size(); i++) {
+            if (groupKeys[i] == null || createdIds[i] == null) continue;
+            if (!byGroup.containsKey(groupKeys[i])) { byGroup.put(groupKeys[i], new List<Object>()); typeOf.put(groupKeys[i], String.valueOf(toCreate[i].get('vlocity_cmt__MemberType__c'))); }
+            byGroup.get(groupKeys[i]).add(new Map<String, Object>{ 'Id' => createdIds[i] });
+        }
+        Integer created = 0;
+        for (String k : byGroup.keySet()) {
+            Id existing = k.startsWith('id:') ? (Id) k.substringAfter('id:') : groupByName.get(k.substringAfter('name:').toLowerCase());
+            if (existing != null) ip('AddMem_ToQG', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'QuoteGroupId' => existing, 'Members' => byGroup.get(k) });
+            else {
+                Map<String, Object> out = ip('create_NewGroupAssignMembers', new Map<String, Object>{ 'GroupName' => k.substringAfter('name:'), 'MemberType' => typeOf.get(k) == 'Subscriber' ? 'Subscriber' : 'Location',
+                    'SalesQuoteId' => quoteId, 'Members' => byGroup.get(k) });
+                if (out != null && out.get('QuoteGroupId') != null) groupByName.put(k.substringAfter('name:').toLowerCase(), (Id) String.valueOf(out.get('QuoteGroupId')));
+                created++;
+            }
+        }
+        return created;
+    }
+
+    /** Runs an ESM integration procedure; in unit tests a stand-in does what the procedure does to the records. */
+    @TestVisible static Map<String, Object> ip(String key, Map<String, Object> input) {
+        if (useEsm) {
+            Object out = vlocity_cmt.IntegrationProcedureService.runIntegrationService(key, input, new Map<String, Object>());
+            return out instanceof Map<String, Object> ? (Map<String, Object>) out : new Map<String, Object>{ 'result' => out };
+        }
+        List<Id> ids = new List<Id>();
+        for (Object o : input.get('Members') instanceof List<Object> ? (List<Object>) input.get('Members') : new List<Object>()) ids.add((Id) String.valueOf(((Map<String, Object>) o).get('Id')));
+        Id gid = input.get('QuoteGroupId') == null ? null : (Id) String.valueOf(input.get('QuoteGroupId'));
+        if (key == 'create_NewGroupAssignMembers') {
+            vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = String.valueOf(input.get('GroupName')), vlocity_cmt__QuoteId__c = (Id) String.valueOf(input.get('SalesQuoteId')), vlocity_cmt__MemberType__c = String.valueOf(input.get('MemberType')));
+            insert g; gid = g.Id;
+        }
+        if (gid != null && !ids.isEmpty()) {
+            List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
+            for (Id i : ids) ms.add(new vlocity_cmt__QuoteMember__c(Id = i, vlocity_cmt__QuoteGroupId__c = gid));
+            update ms;
+            update new vlocity_cmt__QuoteGroup__c(Id = gid, vlocity_cmt__MemberCount__c = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :gid]);
+        }
+        return new Map<String, Object>{ 'QuoteGroupId' => gid };
+    }
 
     // ------------------------------------------------------------------ the customer around the quote (read-only)
     static Decimal amt(Decimal effective, Decimal plain) { return effective != null && effective != 0 ? effective : (plain == null ? 0 : plain); }

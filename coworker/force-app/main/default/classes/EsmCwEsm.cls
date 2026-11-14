@@ -101,11 +101,24 @@ public with sharing class EsmCwEsm {
         Set<Id> lineIds = new Set<Id>();
         for (String r : rootIds) lineIds.add((Id) r);
         if (!refs.isEmpty()) for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c IN :refs LIMIT 9000]) lineIds.add(l.Id);
-        List<vlocity_cmt__QuoteAppliedPromotionItem__c> items = [SELECT Id FROM vlocity_cmt__QuoteAppliedPromotionItem__c
+        List<vlocity_cmt__QuoteAppliedPromotionItem__c> items = [SELECT Id, vlocity_cmt__QuoteAppliedPromotionId__c FROM vlocity_cmt__QuoteAppliedPromotionItem__c
             WHERE vlocity_cmt__QuoteAppliedPromotionId__r.vlocity_cmt__QuoteId__c = :quoteId
               AND vlocity_cmt__QuoteAppliedPromotionId__r.vlocity_cmt__PromotionId__r.RecordType.DeveloperName = 'Promotion'
               AND vlocity_cmt__QuoteLineItemId__c IN :lineIds LIMIT 9000];
-        if (!items.isEmpty()) delete items;
+        // an applied promotion that covers only these lines is removed with ESM's standard procedure (it also reprices and
+        // reverses the promotion's attribute changes). ESM has no removal for some lines of a shared applied promotion: its
+        // lineItemIds input is not honoured (tested in esm264), so only then are these lines' own items removed
+        // (ESM-DEVIATION D-08, reduced to the shared case).
+        Set<Id> applied = new Set<Id>();
+        for (vlocity_cmt__QuoteAppliedPromotionItem__c it : items) applied.add(it.vlocity_cmt__QuoteAppliedPromotionId__c);
+        Set<Id> shared = new Set<Id>();
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteAppliedPromotionId__c a FROM vlocity_cmt__QuoteAppliedPromotionItem__c
+                                   WHERE vlocity_cmt__QuoteAppliedPromotionId__c IN :applied AND vlocity_cmt__QuoteLineItemId__c NOT IN :lineIds GROUP BY vlocity_cmt__QuoteAppliedPromotionId__c])
+            shared.add((Id) ar.get('a'));
+        List<vlocity_cmt__QuoteAppliedPromotionItem__c> own = new List<vlocity_cmt__QuoteAppliedPromotionItem__c>();
+        for (Id a : applied) if (!shared.contains(a)) ip('ESM_DeleteAppliedPromotions', new Map<String, Object>{ 'cartId' => quoteId, 'id' => a, 'isAsync' => false });
+        for (vlocity_cmt__QuoteAppliedPromotionItem__c it : items) if (shared.contains(it.vlocity_cmt__QuoteAppliedPromotionId__c)) own.add(it);
+        if (!own.isEmpty()) delete own;
         return items.size();
     }
 
