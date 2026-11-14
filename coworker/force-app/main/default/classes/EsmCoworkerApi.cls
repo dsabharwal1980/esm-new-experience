@@ -74,7 +74,7 @@ global with sharing class EsmCoworkerApi {
         }
         ESM_Coworker_Request__c r = new ESM_Coworker_Request__c(Quote__c = q == null ? null : q.Id, Request_Text__c = text.left(32000), Context__c = JSON.serialize(ctx),
             Status__c = 'Working', Status_Text__c = 'Reading your request…', Agent_Session_Id__c = session);
-        insert r;
+        insert r;   // the coworker's own request record (ESM_Coworker_Request__c)
         if (runInBackground) System.enqueueJob(new EsmCoworkerTurnJob(r.Id));
         return new Map<String, Object>{ 'requestId' => r.Id, 'status' => 'Working', 'statusText' => r.Status_Text__c };
     }
@@ -94,7 +94,7 @@ global with sharing class EsmCoworkerApi {
         ESM_Coworker_Request__c r = new ESM_Coworker_Request__c(Quote__c = q.Id, Request_Text__c = 'Attached ' + fileName, Status__c = 'Working',
             Status_Text__c = String.isNotBlank(text) ? 'Reading ' + fileName + '…' : 'Matching ' + rows.size() + ' rows to the quote…',
             Context__c = JSON.serialize(new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'fileName' => fileName, 'rows' => rows.size(), 'selection' => new Map<String, Object>() }));
-        insert r;
+        insert r;   // the coworker's own request record (ESM_Coworker_Request__c)
         if (runInBackground) System.enqueueJob(new EsmCoworkerDocJob(r.Id, fileName, rows, text));
         return new Map<String, Object>{ 'requestId' => r.Id, 'status' => 'Working', 'statusText' => r.Status_Text__c };
     }

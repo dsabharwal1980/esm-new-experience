@@ -1,0 +1,9 @@
+name: ESM governance
+on: [pull_request, push]
+jobs:
+  esm-writes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No unexplained writes to ESM data
+        run: python3 tools/check_esm_writes.py

@@ -316,6 +316,7 @@ global with sharing class EsmQuoteSetup {
             Object out = vlocity_cmt.IntegrationProcedureService.runIntegrationService(key, input, new Map<String, Object>());
             return out instanceof Map<String, Object> ? (Map<String, Object>) out : new Map<String, Object>{ 'result' => out };
         }
+        // unit tests only: a stand-in that does to the records what the ESM procedure does
         List<Id> ids = new List<Id>();
         for (Object o : input.get('Members') instanceof List<Object> ? (List<Object>) input.get('Members') : new List<Object>()) ids.add((Id) String.valueOf(((Map<String, Object>) o).get('Id')));
         Id gid = input.get('QuoteGroupId') == null ? null : (Id) String.valueOf(input.get('QuoteGroupId'));
@@ -566,6 +567,7 @@ global with sharing class EsmQuoteSetup {
         if (useEsm) out = vlocity_cmt.IntegrationProcedureService.runIntegrationService('b2bExpress_SalesOrder', new Map<String, Object>{ 'Quote' => new Map<String, Object>{
             'Id' => q.Id, 'AccountId' => q.AccountId, 'vlocity_cmt__DefaultBillingAccountId__c' => q.vlocity_cmt__DefaultBillingAccountId__c, 'vlocity_cmt__DefaultServiceAccountId__c' => q.vlocity_cmt__DefaultServiceAccountId__c } }, new Map<String, Object>());
         else {
+            // unit tests only: b2bExpress_SalesOrder cannot run in tests
             Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Order.getRecordTypeInfosByDeveloperName();
             Order o = new Order(AccountId = q.AccountId, EffectiveDate = Date.today(), Status = 'Draft', vlocity_cmt__QuoteId__c = q.Id);
             if (rts.containsKey('MasterOrder')) o.RecordTypeId = rts.get('MasterOrder').getRecordTypeId();

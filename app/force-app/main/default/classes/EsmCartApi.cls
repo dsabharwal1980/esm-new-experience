@@ -654,7 +654,7 @@ global with sharing class EsmCartApi {
             vlocity_cmt__ReferenceNumber__c = EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
         Boolean hold = approvalReady();
         if (hold) d.vlocity_cmt__Description__c = withHeld(d.vlocity_cmt__Description__c, charge, pct ? 'percent' : 'amount', value);
-        insert d;
+        insert d;   // ESM-DEVIATION D-01: custom discount written directly, held unpriced until approved (see docs/DEVIATIONS.md)
         // a custom discount needs approval: it is held (no pricing, so no price changes anywhere) until it is approved, then activated
         if (!hold) insert new vlocity_cmt__QuoteDiscountPricing__c(Name = name.left(80), vlocity_cmt__QuoteDiscountId__c = d.Id, vlocity_cmt__AdjustmentValue__c = -value, vlocity_cmt__PricingVariableId__c = pricingVariable(charge, pct));
         List<vlocity_cmt__QuoteDiscountItem__c> items = new List<vlocity_cmt__QuoteDiscountItem__c>();
@@ -695,6 +695,7 @@ global with sharing class EsmCartApi {
                 vlocity_cmt__PricingVariableId__c = pricingVariable(String.valueOf(h.get('charge')), h.get('method') != 'amount')));
             d.vlocity_cmt__Description__c = stripHeld(d.vlocity_cmt__Description__c);
         }
+        // ESM-DEVIATION D-01: the held value becomes ESM's pricing row on approval
         insert rows;
         update ready;
         return ready.size();

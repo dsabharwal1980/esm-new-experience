@@ -89,7 +89,7 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
                 Id g = groupOfSite.get(String.valueOf(s.get('n')));
                 if (g != null) { if (!toGroup.containsKey(g)) toGroup.put(g, new List<Object>()); toGroup.get(g).add(new Map<String, Object>{ 'Id' => m.Id }); }
             }
-            if (!rename.isEmpty()) update rename;   // the customer's site name, as on the other locations
+            if (!rename.isEmpty()) update rename;   // ESM-DEVIATION D-06: the customer's site name, as on the other locations
             for (Id g : toGroup.keySet()) EsmCwEsm.ip('AddMem_ToQG', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'QuoteGroupId' => g, 'Members' => toGroup.get(g) });
             res.put('createdMembers', created);
             res.put('created', !created.isEmpty());
