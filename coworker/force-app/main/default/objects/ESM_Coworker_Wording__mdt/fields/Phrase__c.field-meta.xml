@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Phrase__c</fullName><label>Phrase</label><type>Text</type><length>120</length><required>true</required>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>Words as customers write them, for example "leased line" or "diverse". Matched case-insensitively inside the document's wording.</inlineHelpText>
+</CustomField>

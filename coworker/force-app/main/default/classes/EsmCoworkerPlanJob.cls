@@ -59,6 +59,7 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
             Map<String, Object> m = new Map<String, Object>{ 'Name' => s.get('name'), 'vlocity_cmt__MemberType__c' => 'Location', 'vlocity_cmt__StreetAddress__c' => s.get('street'),
                 'vlocity_cmt__City__c' => s.get('town'), 'vlocity_cmt__PostalCode__c' => s.get('postcode') };
             if (String.isNotBlank(country)) m.put('vlocity_cmt__Country__c', country);
+            if (s.get('state') != null && String.isNotBlank(String.valueOf(s.get('state')))) m.put('vlocity_cmt__State__c', s.get('state'));
             String t = String.valueOf(s.get('type') == null ? '' : s.get('type')).toLowerCase().removeEnd('s');
             for (String g : groupByType.keySet()) if (String.isNotBlank(t) && (g.contains(t) || t.contains(g))) groupOfSite.put(String.valueOf(s.get('n')), groupByType.get(g));
             toCreate.add(m);

@@ -31,7 +31,7 @@ public with sharing class EsmCw_FindProducts {
 
     /** Catalog search: full text first; if nothing matches, the longest word. Exact name matches first. */
     public static List<Map<String, Object>> search(String quoteId, String text, Integer max) {
-        // a product family or catalog section ("broadband", "BT Net", "digital voice") lists the whole range, BT catalog first
+        // a product family ("broadband", "digital voice") lists the whole range, in catalog order
         if (catalogOverride == null) {
             List<Map<String, Object>> range = range(quoteId, text, Math.max(max, 20));
             if (!range.isEmpty()) return range;
@@ -53,7 +53,7 @@ public with sharing class EsmCw_FindProducts {
     }
 
 
-    /** Offers whose family or catalog section matches the words ("broadband range" -> the BT Broadband family). */
+    /** Offers whose product family matches the words ("broadband range" -> the Broadband family). */
     @TestVisible static List<Map<String, Object>> range(String quoteId, String text, Integer max) {
         String t = text.toLowerCase().replace(' range', '').replace(' family', '').replace(' offers', '').replace(' products', '').trim();
         if (t.length() < 3 || !families().contains(t.removeEnd('s')) && !families().contains(t)) return new List<Map<String, Object>>();
@@ -63,7 +63,7 @@ public with sharing class EsmCw_FindProducts {
             String fam = p.get('family') == null ? '' : String.valueOf(p.get('family')).toLowerCase();
             Boolean famHit = fam == t || fam == t.removeEnd('s');
             if (!famHit) continue;
-            if (p.get('catalog') == 'Enterprise Catalog') primary.add(p); else other.add(p);
+            primary.add(p);
         }
         primary.addAll(other);
         List<Map<String, Object>> out = new List<Map<String, Object>>();

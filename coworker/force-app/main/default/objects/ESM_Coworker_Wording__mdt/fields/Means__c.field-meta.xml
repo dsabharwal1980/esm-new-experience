@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Means__c</fullName><label>Means</label><type>Text</type><length>120</length><required>true</required>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <inlineHelpText>The catalog term the phrase stands for: a product family, catalog name or word in offer names (Kind = Catalog), or a setting value (Kind = Setting), for example "Dual".</inlineHelpText>
+</CustomField>

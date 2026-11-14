@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Kind__c</fullName><label>Kind</label><type>Picklist</type><required>true</required>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <valueSet><restricted>true</restricted><valueSetDefinition><sorted>false</sorted>
+        <value><fullName>Catalog</fullName><default>true</default><label>Catalog</label></value>
+        <value><fullName>Setting</fullName><default>false</default><label>Setting</label></value>
+    </valueSetDefinition></valueSet>
+</CustomField>

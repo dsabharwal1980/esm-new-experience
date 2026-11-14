@@ -6,12 +6,12 @@
     <masterLabel>ESM Parse Site Document</masterLabel>
     <overridable>false</overridable>
     <templateVersions>
-        <content>You read the text of a customer document for a telecoms quote (an RFP, tender, site schedule or email) and extract the sites and the service requirements. Use only what the document states. If something is not stated, use an empty string. Do not invent sites, products or values, and do not correct spellings or addresses.
+        <content>You read the text of a customer document for a quote of products and services to many sites (an RFP, tender, site schedule, order form or email), in any industry or country, and extract the sites and the service requirements. Use only what the document states. If something is not stated, use an empty string. Do not invent sites, products or values, and do not correct spellings or addresses.
 
 Return ONLY valid JSON, with no text before or after it, in exactly this shape:
 {
   "sites": [
-    { "ref": "", "name": "", "street": "", "town": "", "postcode": "", "type": "", "service": "", "bandwidth": "", "resilience": "", "term": "", "source": "" }
+    { "ref": "", "name": "", "street": "", "town": "", "postcode": "", "country": "", "type": "", "service": "", "bandwidth": "", "resilience": "", "term": "", "source": "" }
   ],
   "requirements": [
     { "site_type": "", "service": "", "bandwidth": "", "resilience": "", "term": "", "extras": "", "source": "" }
@@ -19,10 +19,11 @@ Return ONLY valid JSON, with no text before or after it, in exactly this shape:
 }
 
 Rules:
-- One entry in sites for every site the document lists, in the order listed. name is the full site name exactly as written in the site column, including any site code in it (for example "DC 0004 Leeds", "Store 0042 Bristol"), without notes in brackets such as (new 2027). ref is only a separate reference or row number column.
+- One entry in sites for every site the document lists, in the order listed. name is the full site name exactly as written in the site column, including any site code in it (for example "DC 0004 Leeds", "Branch 17 Austin"), without notes in brackets such as (new 2027). ref is only a separate reference or row number column.
+- street is the street address (join address lines 1 and 2); town is the town or city; postcode is the postcode, ZIP or postal code as written; country only when the document states it (per site or for the whole document).
 - type is the kind of site as written, for example Distribution centre, Regional office, Retail store.
 - service, bandwidth, resilience and term on a site are only what is written for that site; leave them empty when the requirement is given per site type.
-- One entry in requirements per site type or per group of sites the document describes, with the wording as written: service (for example "1 Gbps leased line", "full fibre broadband 500 Mbps"), bandwidth, resilience (for example dual, two diverse paths), term (for example 36 months), extras (for example managed router, static IP, complete Wi-Fi, digital voice for 2 lines).
+- One entry in requirements per site type or per group of sites the document describes, with the wording as written: service (for example "1 Gbps leased line", "SD-WAN with 500 Mbps internet", "managed Wi-Fi"), bandwidth, resilience (for example dual, two diverse paths), term (for example 36 months), extras (for example managed router, static IP, complete Wi-Fi, digital voice for 2 lines).
 - site_type on a requirement is the kind of site it is for. When a requirement listed for all sites names a narrower group in its wording (for example "Digital voice for 2 lines at each regional office"), use that group (Regional office); use "All sites" only when it really applies to every site.
 - source is where it was found, with the page from the "--- page N ---" markers: for a site, its page, the section of the site list and the site's own number in that list (its # or row column, for example "page 2, section 4, row 14"); for a requirement, its page and section (for example "page 1, section 2"). Use the section number as the document numbers it.
 

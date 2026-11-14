@@ -10,6 +10,15 @@ private class EsmCoworkerDocTest {
         System.assertEquals('Regional office', ((Map<String, Object>) reqs[0]).get('site_type'));
     }
 
+    /** wording configuration used by these tests (the org's own records are not relied on) */
+    static void wording() {
+        EsmCwMatch.wordingOverride = new List<ESM_Coworker_Wording__mdt>{
+            new ESM_Coworker_Wording__mdt(Phrase__c = 'leased line', Means__c = 'BT Net', Kind__c = 'Catalog'),
+            new ESM_Coworker_Wording__mdt(Phrase__c = 'full fibre', Means__c = 'Broadband', Kind__c = 'Catalog'),
+            new ESM_Coworker_Wording__mdt(Phrase__c = 'diverse', Means__c = 'Dual', Kind__c = 'Setting') };
+        EsmCwDocument.defaultCountry = 'United Kingdom';
+    }
+
     @TestSetup
     static void setup() {
         Account a = new Account(Name = 'Test Retail');
@@ -95,6 +104,7 @@ private class EsmCoworkerDocTest {
     }
 
     static void catalog() {
+        wording();
         List<Object> cat = new List<Object>();
         for (PricebookEntry e : [SELECT Id, Product2Id, Product2.Name, Product2.Family, Product2.ProductCode FROM PricebookEntry WHERE Product2.ProductCode LIKE 'T_%'])
             cat.add(new Map<String, Object>{ 'id' => e.Product2Id, 'name' => e.Product2.Name, 'family' => e.Product2.Family, 'code' => e.Product2.ProductCode, 'pricebookEntryId' => e.Id });

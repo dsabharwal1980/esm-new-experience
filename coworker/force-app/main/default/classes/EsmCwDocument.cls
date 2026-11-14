@@ -9,7 +9,8 @@ public with sharing class EsmCwDocument {
 
     @TestVisible static List<Object> catalogOverride;
     static final Pattern SITE_CODE = Pattern.compile('^[A-Za-z]{2,8} ?\\d{2,5}$');
-    static final Pattern UK_POSTCODE = Pattern.compile('^[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}$');
+    /** the quote's usual country, used for rows that name none (set in plan) */
+    @TestVisible static String defaultCountry;
 
     // ---------------------------------------------------------------- reading
     /** PDF / email text → rows, through the ESM_Parse_Site_Document prompt template. */
@@ -102,7 +103,7 @@ public with sharing class EsmCwDocument {
 
     // ---------------------------------------------------------------- the plan
     public class Row {
-        public String ref, name, street, town, postcode, type, service, bandwidth, resilience, term, extras, source;
+        public String ref, name, street, town, state, postcode, country, type, service, bandwidth, resilience, term, extras, source;
         /** where the requirement that gives this row its service was found (for example "page 1, section 2"); the row's own place is in source */
         public String req;
         /** further requirements for the same site, for example digital voice on top of broadband */
@@ -119,7 +120,9 @@ public with sharing class EsmCwDocument {
             Map<String, Object> m = (Map<String, Object>) o;
             Row r = new Row();
             r.n = ++n; r.ref = s(m, 'ref'); r.name = s(m, 'name'); r.street = s(m, 'street'); r.town = s(m, 'town');
-            r.postcode = s(m, 'postcode').toUpperCase(); r.type = s(m, 'type'); r.service = s(m, 'service'); r.bandwidth = s(m, 'bandwidth');
+            r.postcode = s(m, 'postcode').toUpperCase(); r.country = s(m, 'country'); r.state = s(m, 'state'); r.type = s(m, 'type'); r.service = s(m, 'service'); r.bandwidth = s(m, 'bandwidth');
+            // a bandwidth column with bare numbers ("1000", "500") is in Mbps
+            if (Pattern.matches('\\d+(\\.\\d+)?', r.bandwidth)) r.bandwidth += ' Mbps';
             r.resilience = s(m, 'resilience'); r.term = s(m, 'term'); r.extras = s(m, 'extras'); r.source = String.isBlank(s(m, 'source')) ? 'row ' + n : s(m, 'source');
             if (String.isBlank(r.name) && String.isBlank(r.street) && String.isBlank(r.postcode)) continue;
             // a site code split from the name ("DC 0004" + "Leeds") is joined back; notes in brackets are dropped
@@ -202,6 +205,8 @@ public with sharing class EsmCwDocument {
     /** Sorts the rows into on the quote / new / need input and maps the wording to offers. Returns the document_plan proposal. */
     public static Map<String, Object> plan(Id requestId, String quoteId, String fileName, List<Row> rows) {
         EsmCoworkerStore.status(requestId, 'Matching ' + rows.size() + ' sites to the quote…');
+        if (defaultCountry == null) for (AggregateResult ar : [SELECT vlocity_cmt__Country__c c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__Country__c != null
+                                                                GROUP BY vlocity_cmt__Country__c ORDER BY COUNT(Id) DESC LIMIT 1]) defaultCountry = (String) ar.get('c');
         // ---- 1. exact names, then name start / postcode (unique only), in chunks
         Map<String, vlocity_cmt__QuoteMember__c> byName = new Map<String, vlocity_cmt__QuoteMember__c>();
         List<String> names = new List<String>();
@@ -247,7 +252,8 @@ public with sharing class EsmCwDocument {
         for (Row r : rest) {
             String why = addressProblem(r);
             if (why != null) { needInput.add(issue(r, why)); continue; }
-            newSites.add(new Map<String, Object>{ 'n' => r.n, 'ref' => r.ref, 'name' => r.name, 'street' => r.street, 'town' => r.town, 'postcode' => r.postcode, 'type' => r.type });
+            newSites.add(new Map<String, Object>{ 'n' => r.n, 'ref' => r.ref, 'name' => r.name, 'street' => r.street, 'town' => r.town, 'state' => r.state, 'postcode' => r.postcode, 'type' => r.type,
+                'country' => String.isNotBlank(r.country) ? r.country : defaultCountry });
         }
 
         // ---- 3. wording → offers and settings, one entry per distinct wording
@@ -319,8 +325,8 @@ public with sharing class EsmCwDocument {
         if (String.isBlank(r.name) || r.name.length() < 4) return 'not enough to identify the site';
         if (String.isBlank(r.street) && String.isBlank(r.town)) return 'partial address';
         if (String.isBlank(r.town) && String.isBlank(r.postcode)) return 'partial address';
-        if (String.isBlank(r.postcode)) return 'postcode missing';
-        if (!UK_POSTCODE.matcher(r.postcode.toUpperCase()).matches()) return 'postcode not valid';
+        String pc = EsmCwMatch.postcodeProblem(r.postcode, String.isNotBlank(r.country) ? r.country : defaultCountry);
+        if (pc != null) return pc;
         if (String.isBlank(r.town)) return 'town missing';
         return null;
     }
@@ -342,37 +348,16 @@ public with sharing class EsmCwDocument {
     }
 
     // ---------------------------------------------------------------- wording → catalog
-    static final Map<String, String> FAMILY_WORDS = new Map<String, String>{
-        'leased line' => 'BT Net', 'ethernet' => 'BT Net', 'bt net' => 'BT Net', 'private circuit' => 'BT Net',
-        'full fibre' => 'Broadband', 'fibre broadband' => 'Broadband', 'broadband' => 'Broadband', 'fttp' => 'Broadband',
-        'digital voice' => 'Digital Voice', 'voice' => 'Digital Voice', 'phone line' => 'Digital Voice' };
-
-    /** Picks the offer when the wording points to exactly one; otherwise adds one question with the candidates. Then maps the settings. */
+    /**
+     * Picks the offer when the wording points to exactly one; otherwise adds one question with the candidates. Then maps the settings.
+     * Matching is generic (EsmCwMatch): the quote's own catalog, the words of the offers, speeds as numbers, and configured phrases.
+     */
     @TestVisible static void resolveOffer(Map<String, Object> line, List<Object> catalog, List<Object> questions) {
-        String w = String.valueOf(line.get('wording')).toLowerCase();
-        String all = (w + ' ' + line.get('bandwidth') + ' ' + line.get('extras')).toLowerCase();
-        List<Map<String, Object>> exact = new List<Map<String, Object>>();
-        for (Object o : catalog) { Map<String, Object> p = (Map<String, Object>) o; if (String.valueOf(p.get('name')).equalsIgnoreCase(w.trim())) exact.add(p); }
-        List<Map<String, Object>> cands = exact;
-        if (cands.isEmpty()) {
-            String family = null;
-            for (String k : FAMILY_WORDS.keySet()) if (w.contains(k)) { family = FAMILY_WORDS.get(k); break; }
-            List<String> tokens = speedTokens(all, family);
-            String plan = all.contains('essential') ? 'essential' : all.contains('enhanced') ? 'enhanced' : all.contains(' pro') || all.startsWith('pro') ? 'pro' : null;
-            cands = new List<Map<String, Object>>();
-            for (Object o : catalog) {
-                Map<String, Object> p = (Map<String, Object>) o;
-                String nm = String.valueOf(p.get('name')).toLowerCase(), fam = p.get('family') == null ? '' : String.valueOf(p.get('family'));
-                if (family != null && fam != family && !nm.startsWith(family.toLowerCase())) continue;
-                if (family == null && !nm.contains(w.trim())) continue;
-                Boolean ok = true;
-                for (String t : tokens) if (!nm.contains(t)) ok = false;
-                if (plan != null && !nm.contains(plan)) ok = false;
-                if (ok && p.get('pricebookEntryId') != null) cands.add(p);
-            }
-            if (cands.size() > 4) cands = top(cands, 4);
-        }
-        if (cands.size() == 1) {
+        String w = String.valueOf(line.get('wording'));
+        List<Map<String, Object>> cands = EsmCwMatch.rank(w, str(line.get('bandwidth')) + ' ' + str(line.get('extras')), catalog);
+        if (cands.size() > 4) cands = top(cands, 4);
+        // picked without asking only when the offer covers all the wording; a partial match is offered as a choice
+        if (cands.size() == 1 && EsmCwMatch.lastConfident) {
             setOffer(line, cands[0], questions);
         } else {
             Integer n = ((List<Object>) line.get('memberIds')).size() + ((List<Object>) line.get('newRows')).size();
@@ -394,23 +379,10 @@ public with sharing class EsmCwDocument {
             questions.add(new Map<String, Object>{ 'id' => 'q' + (questions.size() + 1), 'kind' => 'offer', 'line' => line.get('key'), 'lines' => new List<Object>{ line.get('key') }, 'wordKey' => wordKey, 'sites' => n,
                 'label' => '"' + line.get('wording') + '"' + (String.isBlank(String.valueOf(line.get('bandwidth'))) ? '' : ' ' + line.get('bandwidth')) + ' · ' + n + ' sites · ' + line.get('source'),
                 'choices' => choices, 'answer' => null,
-                'hint' => cands.isEmpty() ? 'No offer on this quote\'s price list matches; choose one or leave these sites out.' : 'Several offers match; choose one.' });
+                'hint' => cands.isEmpty() ? 'No offer on this quote\'s price list matches; choose one or leave these sites out.' : cands.size() == 1 ? 'The closest offer does not cover all the wording; choose it only if it is what the customer means.' : 'Several offers match; choose one.' });
             // settings are checked against the first candidate so a value that is not offered is asked at the same time
             if (!cands.isEmpty()) settings(line, (Id) String.valueOf(cands[0].get('id')), questions, true);
         }
-    }
-
-    static List<String> speedTokens(String all, String family) {
-        List<String> t = new List<String>();
-        Matcher m = Pattern.compile('(\\d+(?:\\.\\d+)?)\\s*(g|gb|gbps|m|mb|mbps)\\b').matcher(all);
-        if (m.find()) {
-            String num = m.group(1), unit = m.group(2).startsWith('g') ? 'G' : 'M';
-            if (family == 'BT Net') t.add(('bt net ' + num + unit).toLowerCase());
-            else if (family == 'Broadband') t.add(unit == 'G' ? num + 'g' : num);
-        }
-        Matcher m2 = Pattern.compile('full fibre (\\d+(?:\\.\\d+)?g?)').matcher(all);
-        if (t.isEmpty() && m2.find()) t.add('full fibre ' + m2.group(1));
-        return t;
     }
 
     static List<Map<String, Object>> top(List<Map<String, Object>> l, Integer n) { List<Map<String, Object>> o = new List<Map<String, Object>>(); for (Integer i = 0; i < n && i < l.size(); i++) o.add(l[i]); return o; }
@@ -420,43 +392,41 @@ public with sharing class EsmCwDocument {
         settings(line, (Id) String.valueOf(p.get('id')), questions, false);
     }
 
-    /** Maps resilience, term and speed wording to the offer's allowed values; asks when a value is not offered. */
+    /**
+     * Maps the document's wording to the offer's allowed setting values, for every setting the offer has (generic: EsmCwMatch).
+     * A setting named like one of the document's columns (resilience, term, speed or bandwidth) reads that column and becomes a
+     * question when the document asks for a value the offer does not have; any other setting is set only when one of its values is
+     * written in the requirement.
+     */
     public static void settings(Map<String, Object> line, Id productId, List<Object> questions, Boolean provisional) {
         Map<String, Object> chosen = new Map<String, Object>();
+        String other = str(line.get('extras')) + ' ' + str(line.get('wording'));
         for (EsmCwSettings.Setting st : EsmCwSettings.of(productId)) {
-            String label = st.label.toLowerCase();
-            String want = null;
-            if (label.contains('resilience')) {
-                String r = String.valueOf(line.get('resilience')).toLowerCase();
-                want = r.contains('dual') || r.contains('diverse') || r.contains('two') ? 'Dual' : r.contains('single') ? 'Single' : null;
-            } else if (label.contains('term')) {
-                Matcher m = Pattern.compile('(\\d+)\\s*(month|yr|year)').matcher(String.valueOf(line.get('term')).toLowerCase());
-                if (m.find()) { Integer months = Integer.valueOf(m.group(1)) * (m.group(2).startsWith('y') ? 12 : 1); want = months + ' months'; }
-            } else if (label.contains('download speed') || label.contains('access speed')) {
-                String b = String.valueOf(line.get('bandwidth')).toLowerCase().deleteWhitespace();
-                for (String v : st.values) if (String.isNotBlank(b) && v.toLowerCase().deleteWhitespace() == b) want = v;
+            String label = st.label == null ? '' : st.label.toLowerCase();
+            String own = label.contains('resilien') || label.contains('redundan') || label.contains('divers') ? str(line.get('resilience'))
+                : label.contains('term') || label.contains('contract') || label.contains('duration') ? str(line.get('term'))
+                : label.contains('speed') || label.contains('bandwidth') || label.contains('capacity') ? str(line.get('bandwidth')) + ' ' + str(line.get('wording')) : null;
+            Boolean fromColumn = own != null && String.isNotBlank(own.trim());
+            EsmCwMatch.Pick pk = EsmCwMatch.settingValue(st.label, st.values, fromColumn ? own : other);
+            if (pk.value != null) { chosen.put(st.code, pk.value); continue; }
+            if (!fromColumn || !pk.asked || String.isBlank(pk.want)) continue;
+            String want = pk.want;
+            Boolean merged = false;
+            for (Object o : questions) {
+                Map<String, Object> q = (Map<String, Object>) o;
+                if (q.get('kind') == 'setting' && q.get('code') == st.code && q.get('want') == want) { ((List<Object>) q.get('lines')).add(line.get('key')); merged = true; }
             }
-            if (want == null) continue;
-            String hit = null;
-            for (String v : st.values) if (v.equalsIgnoreCase(want)) hit = v;
-            if (hit != null) chosen.put(st.code, hit);
-            else {
-                Boolean merged = false;
-                for (Object o : questions) {
-                    Map<String, Object> q = (Map<String, Object>) o;
-                    if (q.get('kind') == 'setting' && q.get('code') == st.code && q.get('want') == want) { ((List<Object>) q.get('lines')).add(line.get('key')); merged = true; }
-                }
-                if (merged) continue;
-                List<Object> choices = new List<Object>();
-                for (String v : st.values) choices.add(new Map<String, Object>{ 'value' => v, 'label' => v });
-                choices.add(new Map<String, Object>{ 'value' => 'unset', 'label' => 'Leave unset (default ' + st.defaultValue + ')' });
-                questions.add(new Map<String, Object>{ 'id' => 'q' + (questions.size() + 1), 'kind' => 'setting', 'line' => line.get('key'), 'lines' => new List<Object>{ line.get('key') }, 'want' => want, 'code' => st.code,
-                    'label' => '"' + want + '" is not offered for ' + st.label.toLowerCase() + ' · ' + line.get('source'), 'choices' => choices, 'answer' => null,
-                    'hint' => 'Allowed: ' + String.join(st.values, ', ') + '.' });
-            }
+            if (merged) continue;
+            List<Object> choices = new List<Object>();
+            for (String v : st.values) choices.add(new Map<String, Object>{ 'value' => v, 'label' => v });
+            choices.add(new Map<String, Object>{ 'value' => 'unset', 'label' => 'Leave unset (default ' + st.defaultValue + ')' });
+            questions.add(new Map<String, Object>{ 'id' => 'q' + (questions.size() + 1), 'kind' => 'setting', 'line' => line.get('key'), 'lines' => new List<Object>{ line.get('key') }, 'want' => want, 'code' => st.code,
+                'label' => '"' + want + '" is not offered for ' + label + ' · ' + line.get('source'), 'choices' => choices, 'answer' => null,
+                'hint' => 'Allowed: ' + String.join(st.values, ', ') + '.' });
         }
         line.put('settings', chosen);
     }
+    static String str(Object o) { return o == null ? '' : String.valueOf(o); }
 
     /** Applies the user's answers to the plan; an offer answer re-maps that line's settings. Returns the updated payload. */
     public static Map<String, Object> answer(Map<String, Object> payload, Map<String, Object> answers) {
