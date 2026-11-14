@@ -1,0 +1,349 @@
+# ESM deviation register
+
+Every place the code deviates from standard ESM / CME APIs, integration procedures and actions. Generated with the Word document “ESM_Custom_Deviation_Register.docx”. Mark deviating code with `ESM-DEVIATION <ID>`.
+
+| ID | Deviation | Category | Reason | Decision | Priority | Where |
+|---|---|---|---|---|---|---|
+| D-01 | Custom quote discounts – created directly and held until approved | DW + EX | F, B | Extension | High | EsmCartApi.createDiscount, activateApproved, submitForApproval, decideDiscount; approval process ESM_Custom_Discount_Approval, queue ESM_Discount_Approvals, workflow field updates on ApprovalStatus |
+| D-02 | Discounts inside the working cart | EX | U | Extension | Medium | Discounts panel in the working cart (UI); EsmCartApi.addDiscount (redirect of custom discounts to the Enterprise Quote), syncDiscounts on Apply |
+| D-03 | Create Enterprise Quote | DW | B | Replace | Medium | EsmQuoteSetup.createQuote |
+| D-04 | Quote groups and member counts | DW | B | Replace | High | EsmQuoteSetup.addMembers |
+| D-05 | Tidy-up after locations are created (screens) | DW | W | Replace | Medium | EsmQuoteSetup.addMembers (after B2BCmexCreateQuoteMembersInvocable) |
+| D-06 | Same location tidy-up in the coworker document plan | DW | W | Replace | Medium | EsmCoworkerPlanJob (create-locations step) |
+| D-07 | Coworker Undo removes the locations a plan created | DW | B | Replace | Medium | EsmCoworkerPlanJob.undoWait |
+| D-08 | Coworker clears promotion items directly before removing lines | DW + W | W | Replace | High | EsmCwEsm.clearPromotions (called by deleteLines before ESM_BulkDeleteQuoteLineItems) |
+| D-09 | Clean-up after Edit in working cart | DW | B | Replace | Low | EsmCartApi.finishEdit (after CloneModifyTo_SalesQLIs) |
+| R-01 | Catalog in Add products | CR | P, U | Redesign | High | EsmCartApi.getCatalog; coworker EsmCw_FindProducts, EsmCw_CheckEligibility, EsmCwDocument |
+| R-02 | Eligibility per location (custom evaluator) | CL | P, F | Redesign | High | EsmCartApi.getEligibility, eligibilityConditions; coworker EsmCw_CheckEligibility, EsmCw_PrepareCart, EsmCoworkerPlanJob |
+| R-03 | Filters in Add products | CL | U | Keep | Low | UI (Add products): facets built from each product’s attribute values |
+| R-04 | Discount preview (“would take off”) | CL + EX | F, U | Extension | Medium | EsmCartApi.previewDiscount; coworker EsmCw_DraftDiscount, EsmCw_QuoteDiscounts, EsmCoworkerApplyJob |
+| R-05 | Summary lines, facets and totals | CR | P, F | Keep | Low | EsmCartApi.getSummaryLines, getSummaryFacets, getRootItems; coworker EsmCw_ExplainPrice, EsmCw_QuoteCheck |
+| R-06 | Settings search and display on the Summary tab | CR + EX | U | Keep | Low | EsmCartApi.settingIndex, settingText, settingMatches, summarySearch; UI LineSettings |
+| R-07 | Location list, filters and select all | CR | U, P | Keep | Low | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
+| R-08 | Bundle tree | CR | U, P | Replace | Low | EsmCartApi.getLineTree; coworker EsmCw_PrepareCart |
+| R-09 | Applied promotions | CR | B | Replace | Low | EsmCartApi.getAppliedPromotions |
+| R-10 | Repricing large quotes from the screen | CL | P | Replace | Medium | EsmCartApi.repriceStep; UI loop; coworker EsmCwEsm |
+| R-11 | Rules run in up to three passes; settings staged until Save | CL | F, P | Keep | Low | UI CartTree; esmCart.ts applyBundleRules, setAttributes |
+| R-12 | Cart templates list | CR | F | Keep | Low | EsmCartApi.getTemplates; coworker EsmCwTemplates |
+| R-13 | Orders, suborders and order preview | CR | U | Keep | Low | EsmQuoteSetup.orders, suborder, orderPreview; coworker EsmCw_OrderReadiness |
+| R-14 | Customer view | CR | F | Keep | Low | EsmQuoteSetup.account; coworker EsmCw_Customer |
+| R-15 | Address and access check | CL (dependency) | F | Keep | Medium | EsmQuoteSetup.addMembers; coworker checks and plans |
+| R-16 | BT-specific code | CL | B | Remove | Low | UI warning (Internet, Broadband, BT Net families); unused “needs fibre” rule |
+| R-17 | Unused price estimates and old bundle editor | CL | B | Remove | Low | UI estimateTrail; old bundle editor |
+| N-01 | React UI bundles | NC | U | Keep | — | esmWorkingCart, esmWorkingCartCoworker (Salesforce Multi-Framework) |
+| N-02 | Apex REST services | NC | F, P | Keep | — | EsmCartApi (/esmcart), EsmQuoteSetup (/esmquote/v1), EsmCoworkerApi (/esmcoworker/v1) |
+| N-03 | Coworker agent and actions | NC | F | Keep | — | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
+| N-04 | Coworker runtime | NC | F | Keep | — | ESM_Coworker_Request__c; turn, document, apply and plan jobs; nightly clean-up; ESM_Coworker_Check__mdt |
+| N-05 | Document reading | NC | F | Keep | — | Prompt template ESM_Parse_Site_Document; EsmCwDocument; browser Excel/CSV/PDF reading |
+
+## Reasoning
+
+### D-01 Custom quote discounts – created directly and held until approved
+
+- **Standard ESM:** CPQ_ApplyDiscount → CpqAppHandler.postCartsDiscounts (custom discount payload: Name, DiscountItems, DiscountType, PricingAdjustmentsDefinitions); CPQ_ConfigureDiscount; CPQ_SubmitDiscountsForApproval; CPQ setting “Cart Level Discount Approval Required”; DefaultApprovalStatusImplementation hook. Template discounts and removal already use ESM.
+- **Built:** Inserts QuoteDiscount, QuoteDiscountItem and (only after approval) QuoteDiscountPricing directly. While awaiting approval the value is parked in the Description as “[esm-held …]” so no price changes. A platform approval process with a queue approves or rejects; on approval the pricing row is inserted and the quote is repriced.
+- **Reasoning:** The agreed journey is: a seller proposes a custom discount with a reason; the customer-facing price must not move until the deal desk approves. We tested ESM’s own route on 14 Nov in esm264 (setting switched on for 30 minutes on a scratch quote, then off again). ESM created the discount as Not Submitted / Not Activated, but pricing applied it straight away (Full Fibre 500 Pro 72.95 → 65.66). Submitting returned “submitted for approval” and set it to Approved with no approval request, because no approval process is linked to the standard route. So ESM’s approval controls whether the quote can be submitted, not whether the discount is priced: ESM has no “hold unpriced until approved”. That is the functional reason for the hold. Separately, the creation itself is direct because the custom-discount payload ESM’s handler needs was not captured in time (our first call failed on missing DiscountItems / PricingAdjustmentsDefinitions); a direct insert worked. That part is build speed, not a gap.
+- **Evidence:** Controlled test 14 Nov 07:33–08:03 (section 6d of the reuse document); failed handler payload recorded.
+- **Risk:** ESM validation and defaults on creation are skipped; the held value sits in a text field other tools do not understand; a second approval mechanism runs next to ESM’s ApprovalStatus.
+- **Decision:** Extension – Create through postCartsDiscounts with the payload taken from ESM’s Create Custom Discount screen. Keep the hold as a documented extension, but move it from the Description to ESM extension points: an approval-status implementation plus a pricing-plan step that skips discounts not yet approved. Also raise “hold until approved” with ESM Product.
+- **Proof:** A discount created in the new UI is identical in ESM Pricing Controls; an unapproved discount changes no price; an approved one prices on the next reprice.
+
+### D-02 Discounts inside the working cart
+
+- **Standard ESM:** In ESM, discounts are added only on the Enterprise Quote and Enterprise Order. create_WorkingCart copies them into the cart and CloneModifyTo_SalesQLIs copies them back, but the ESM screens do not allow adding them in the cart.
+- **Built:** Template discounts can be applied on the working cart (through ESM’s postCartsDiscounts) and are copied to the Enterprise Quote when the cart is applied; removed ones are deleted there through deleteCartDiscount. Custom discounts are always created on the parent Enterprise Quote.
+- **Reasoning:** BT asked for this: sellers want to see and apply the deal discount where they configure the offer. You confirmed it is required functionality, so it stays. Every write uses ESM handler methods; the custom part is only the orchestration that keeps the cart copy and the quote copy in step (syncDiscounts).
+- **Evidence:** User decision this week (“required functionality”); 13 discount records on working carts in esm264.
+- **Risk:** Two copies of a discount (cart and quote) have to be kept in step; a failure part-way through Apply could leave them different.
+- **Decision:** Extension – Keep. Add a check after Apply that compares the cart’s and the quote’s discounts and reports any difference.
+- **Proof:** After Apply, the discounts on the quote equal those on the cart (automated check).
+
+### D-03 Create Enterprise Quote
+
+- **Standard ESM:** B2BCmexCreateQuoteInvocable (account + price-list Id); ESM_CreateQuote (ESMCreateOpportunity → ESMCreateQuoteRequestData → CpqAppHandler.createCart → getRootAssetIds → upsertAttachment); MultiSite_CreateMasterQuote.
+- **Built:** Inserts the Opportunity (when new) and the Quote with the Enterprise Quote record type, price list and price book.
+- **Reasoning:** The start page needed a one-step create. Mapping the procedure’s input contract was not done in the time available, so a direct insert was used. There is no functional gap: ESM can create the quote.
+- **Evidence:** Build history; no failed attempt with the standard route recorded.
+- **Risk:** createCart initialisation (cart defaults, header pricing fields, asset attachment) and any org customisation in ESM_CreateQuote are skipped.
+- **Decision:** Replace – Call B2BCmexCreateQuoteInvocable (or ESM_CreateQuote) and check its error output as well as isSuccess, because the B2BCmex actions can report success on a silent rollback.
+- **Proof:** A quote created from the start page is field-for-field the same as one created in ESM.
+
+### D-04 Quote groups and member counts
+
+- **Standard ESM:** AddMem_ToQG (validate, GetGroupSize, UpdateMemberWithQG and, when the group already has offers, clone them to the new members, UpdateLineItemsQuantity, runCartValidation, postAddToMembers); create_NewGroupAssignMembers (already used for “Save as quote group”); MultiSite_CreateNewGroup; ESM_ExtractMemberCount.
+- **Built:** Inserts new QuoteGroup records, writes QuoteGroupId on the new locations and updates MemberCount directly.
+- **Reasoning:** Adding a pasted site list and grouping it by site type in one transaction was faster to build. The standard procedures exist and work; they were not wired in.
+- **Evidence:** Code review against the active procedures in esm264.
+- **Risk:** When a group already has products, new locations do not get ESM’s post-add steps (quantities, repricing, member configuration). Totals can look right on screen while ESM’s per-group state differs.
+- **Decision:** Replace – Create groups with create_NewGroupAssignMembers / MultiSite_CreateNewGroup, assign with AddMem_ToQG, read counts with ESM_ExtractMemberCount. Large lists in the background with progress.
+- **Proof:** Adding sites to a group that already has products gives the same lines, quantities and totals as ESM’s own Add Members.
+
+### D-05 Tidy-up after locations are created (screens)
+
+- **Standard ESM:** Correct use of checkDuplicate / duplicateCheckFields on B2BCmexCreateQuoteMembersInvocable; ESM_UploadMembers / ESM_SaveValidatedAddress; MultiSite_DeleteMembers / b2bExpress_DeleteMembers for removal.
+- **Built:** Locations are created by the standard action. Afterwards the code deletes copies ESM created for the same address and renames locations back to the names given.
+- **Reasoning:** In esm264 the standard action named some locations after their address and created a second copy of some addresses (seen with addresses containing a comma), even with the duplicate check on. To keep the demo clean the result was patched afterwards.
+- **Evidence:** Observed repeatedly while building the site upload and the coworker document plans.
+- **Risk:** Duplicate handling and naming bypass ESM; the delete does not use ESM’s member delete (which also removes related lines).
+- **Decision:** Replace – Fix the input mapping on the standard call; use ESM’s delete-members procedure; log the naming / duplicate behaviour as an ESM defect.
+- **Proof:** No direct update or delete on QuoteMember outside tests.
+
+### D-06 Same location tidy-up in the coworker document plan
+
+- **Standard ESM:** As D-05.
+- **Built:** After B2BCmexCreateQuoteMembersInvocable (checkDuplicate on, by Name) the job deletes copies with the same street and postcode and renames locations to the names in the document.
+- **Reasoning:** Same ESM behaviour as D-05, met again when the coworker creates new sites from a customer’s site schedule. It is a separate code path, so it is listed separately to make sure both are fixed.
+- **Evidence:** Code comment and test runs with the Northgate site schedule.
+- **Risk:** As D-05.
+- **Decision:** Replace – Fix together with D-05 through one shared, standard helper.
+- **Proof:** As D-05.
+
+### D-07 Coworker Undo removes the locations a plan created
+
+- **Standard ESM:** MultiSite_DeleteMembers / b2bExpress_DeleteMembers.
+- **Built:** After ESM’s bulk delete has removed the plan’s lines, deletes the locations the plan created, but only those with no lines left.
+- **Reasoning:** Undo has to return the quote to how it was. Removing the plan’s own empty locations directly was the quickest safe route; the guard (no lines left) limits the effect.
+- **Evidence:** Code review.
+- **Risk:** ESM’s member delete logic is skipped.
+- **Decision:** Replace – Call ESM’s delete-members procedure with the same guard.
+- **Proof:** No direct delete on QuoteMember outside tests.
+
+### D-08 Coworker clears promotion items directly before removing lines
+
+- **Standard ESM:** Promotion removal through the Cart API (DELETE /carts/{id}/promotions/{id}) or the promotion-delete action; then ESM_BulkDeleteQuoteLineItems.
+- **Built:** Deletes QuoteAppliedPromotionItem records for exactly the lines the coworker added (and their child lines), so ESM’s bulk delete accepts them.
+- **Reasoning:** ESM_BulkDeleteQuoteLineItems refuses lines that still have an active promotion (“delete the promotion(s) first”). The standard promotion delete removes the whole applied promotion from every line it covers, but Undo must remove only the lines the coworker added and leave the rest of the quote untouched. No line-scoped promotion removal exists, so the items were deleted directly.
+- **Evidence:** Error returned by ESM during coworker Undo tests.
+- **Risk:** Bypasses ESM’s promotion removal, including reversal of promotion attribute overrides (CompiledAttributeOverride) and repricing of the remaining lines.
+- **Decision:** Replace – When the promotion covers only the coworker’s lines, use the standard promotion delete. Otherwise do not offer Undo for those lines, and raise line-scoped promotion removal with ESM Product.
+- **Proof:** No direct delete on promotion records outside tests.
+
+### D-09 Clean-up after Edit in working cart
+
+- **Standard ESM:** ESM_DeleteItemFromCart; ESM_BulkDeleteQuoteLineItems; ESM_DeleteCart / ESM_DeleteGroupCart. CloneModifyTo_SalesQLIs itself deletes on success.
+- **Built:** Only if the standard procedure stopped early: deletes the replaced original root lines (where a replacement exists) and the working cart.
+- **Reasoning:** A safety net for runs where the standard procedure did not finish; a direct delete was the quickest guard.
+- **Evidence:** Code review.
+- **Risk:** Line-item relationships can be left behind; ESM’s delete and async handling are skipped.
+- **Decision:** Replace – Use ESM_DeleteItemFromCart / ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart.
+- **Proof:** No direct delete on QuoteLineItem or Quote outside tests.
+
+### R-01 Catalog in Add products
+
+- **Standard ESM:** CPQ_GetCartsProducts / ESM_GetCartsProducts → CpqAppHandler.getCartsProducts (products for the cart, with visibility, context eligibility and paging); vlocity_cmt CpqCartGetOffersInvocable (offers with context, filters, query, catalog code, attributes, paging).
+- **Built:** Reads the EPC model directly: orderable, active products with an active base price-list entry on the quote’s price list, monthly recurring and one-time charges (price-list entry → pricing element → pricing variable charge type), catalog from CatalogProductRelationship / CatalogRelationship; up to 300 products; search on name.
+- **Reasoning:** The screen shows every offer with its list price up front, so sellers can compare before adding, and filters instantly. getCartsProducts returns a price only once the product is in the cart. On a working cart it took 9.5 s for the first 50 products, and a search for “Fibre” took 3.5 s. So the build read the same EPC data directly. The data is standard (the products, price list, charges and attributes as modelled); only the way it is read is custom.
+- **Evidence:** Measured in esm264: getCartsProducts 9.5 s for the first 50 products; search 3.5 s.
+- **Risk:** ESM’s visibility and context rules inside getCartsProducts are not applied, so a product ESM would hide can appear (ESM still checks eligibility when the product is added).
+- **Decision:** Redesign – The product list comes from the standard offers route; list prices are added to it from the price list. It is cached and pre-warmed so the screen stays as fast as today (section 4.1).
+- **Proof:** For the same quote, the products shown equal the products ESM returns; first page in 1.5 s or less once the cache is warm.
+
+### R-02 Eligibility per location (custom evaluator)
+
+- **Standard ESM:** Context rules applied by getCartsProducts for one cart or member (ContextRulesEnabled = True); vlocity_cmt EligibilityMatrixAction; ESM_checkServiceQualification(V2) for sites.
+- **Built:** Reads ESM’s product eligibility matrix (setting B2BCmexEligibilityMatrixName, enabled version) and evaluates its conditions in Apex: one grouped query over the selected locations, then counts per product of the locations that fail, with ESM’s error message.
+- **Reasoning:** The screen has to answer “of 1,240 locations, how many cannot take each offer, and why” in one call. ESM evaluates eligibility for one cart or member at a time, so a standard answer would need 1,240 evaluations. The build therefore read the matrix and evaluated it itself. Its limits: it understands only the containsAny form the BT matrix uses today, and maps seven context words to location fields by hand. Found while writing this document: one of them, address status, points to a field that does not exist on the location object, so a matrix row using it would fail.
+- **Evidence:** Matrix in esm264: 20 rows, all containsAny on BroadbandConnectionType or City. Spike: EligibilityMatrixAction without a DataRaptor fails (NullPointerException); ESM’s evaluator class ESMCustomMatrixEligibilityImpl is not callable from outside the package. The 1,240 Northgate locations have only 20 distinct (connection type, city) contexts.
+- **Risk:** A second eligibility engine that can drift from ESM’s (other functions, new context dimensions, upgrades).
+- **Decision:** Redesign – The Bulk Eligibility API evaluates each distinct context once through ESM’s standard evaluator (section 4.2).
+- **Proof:** For every product and context, the API’s answer equals ESM’s (parity test); 1,240 locations in 2 s or less.
+
+### R-03 Filters in Add products
+
+- **Standard ESM:** Search and filter in the ESM cart product list.
+- **Built:** An attribute becomes a filter when 2–12 different values occur across the products shown. No BT values are coded.
+- **Reasoning:** Fast, generic filtering on what is actually in the catalog. It reads the products’ attribute data as modelled in EPC.
+- **Evidence:** —
+- **Risk:** Low; display only.
+- **Decision:** Keep – Keep; works on the standard product list once R-01 is redesigned.
+- **Proof:** —
+
+### R-04 Discount preview (“would take off”)
+
+- **Standard ESM:** No preview API. The standard route is postCartsDiscounts followed by pricing.
+- **Built:** Estimates what a discount would take off before it is saved: list price × quantity × locations.
+- **Reasoning:** Sellers and the coworker need to see the effect before committing. ESM can only show it after the discount exists and the quote is repriced.
+- **Evidence:** —
+- **Risk:** The only figure in the product that ESM does not calculate.
+- **Decision:** Extension – Keep, labelled “estimate – ESM prices it when applied”; never used for a quote total.
+- **Proof:** Label present on every screen and card that shows it.
+
+### R-05 Summary lines, facets and totals
+
+- **Standard ESM:** getCartsItems (CPQ_GetCartItems) with paging; ESM_getCartItemsByView; CPQ_GetCartSummary; CPQ_GetCartLineItemPrices.
+- **Built:** Server-side paging, search (location, postcode, group, settings), counts per filter and totals across all locations, read from QuoteLineItem, the pricing log, attribute values and group member counts.
+- **Reasoning:** No ESM API returns one page of root lines with search across locations and settings, counts per filter and totals across all locations. BT called the standard Summary slow. Measured: about 2.5 s per page of 25 on 187 lines and 1,240 locations.
+- **Evidence:** Measured in esm264.
+- **Risk:** Reads ESM fields directly, including the pricing-log JSON, which can change between releases.
+- **Decision:** Keep – Keep as the read service; add an upgrade contract test; ask ESM Product for a query API.
+- **Proof:** Contract test passes on each ESM upgrade.
+
+### R-06 Settings search and display on the Summary tab
+
+- **Standard ESM:** The ESM Summary does not search on attribute values.
+- **Built:** Shows each line’s settings (attribute values) under the line and lets the search and filters match on them.
+- **Reasoning:** Asked for this session: see the configured settings on the Summary, uncluttered, without a split screen. It is read-only.
+- **Evidence:** —
+- **Risk:** Low (read only).
+- **Decision:** Keep – Keep; covered by the R-05 contract test.
+- **Proof:** —
+
+### R-07 Location list, filters and select all
+
+- **Standard ESM:** getAll_members, ESM_GetQuoteMembers, MultiSite_GetGroupMembers, MultiSite_GetUngroupedRecords, ESM_SelectAllMembers.
+- **Built:** Search across several fields, pasted lists from Excel, counts per filter, selecting thousands at once.
+- **Reasoning:** Needed for quotes with 1,000+ locations: search on any field, paste from a spreadsheet, select all matching.
+- **Evidence:** —
+- **Risk:** Low (read only).
+- **Decision:** Keep – Keep; consider ESM_SelectAllMembers for select all.
+- **Proof:** —
+
+### R-08 Bundle tree
+
+- **Standard ESM:** getCartsItems hierarchy, ESM_getRootItem, ESM_GetChildLineItems, ESM_getRelatedProducts.
+- **Built:** One call returning the bundle, add-ons, auto-add / exclude effects and Relies On links.
+- **Reasoning:** The bundle view needs structure and rule effects together; one read was faster than several calls.
+- **Evidence:** —
+- **Risk:** Reads catalog metadata directly.
+- **Decision:** Replace – Use getCartsItems and ESM_getRelatedProducts where they return the same.
+- **Proof:** —
+
+### R-09 Applied promotions
+
+- **Standard ESM:** CPQ_GetPromotionsAppliedToCart.
+- **Built:** Reads the promotion details shown under View Details.
+- **Reasoning:** Needed the same fields ESM shows; the query was quicker to write.
+- **Evidence:** —
+- **Risk:** Low.
+- **Decision:** Replace – Switch to CPQ_GetPromotionsAppliedToCart.
+- **Proof:** —
+
+### R-10 Repricing large quotes from the screen
+
+- **Standard ESM:** ESM_PriceLineItems / ESM_ExecuteBulkPriceLineItems (background, with job status); MultiService_RunCartPricing.
+- **Built:** Calls ESM’s priceCart in chunks with a cursor, driven from the browser, with progress.
+- **Reasoning:** Repricing 185+ lines after a discount change in one call timed out. Chunking from the screen showed progress and avoided the timeout.
+- **Evidence:** Timeouts during build.
+- **Risk:** Stops if the tab is closed.
+- **Decision:** Replace – Use ESM’s background bulk pricing and poll its job status.
+- **Proof:** No screen-driven pricing loop.
+
+### R-11 Rules run in up to three passes; settings staged until Save
+
+- **Standard ESM:** putCartItems / putItemAttributes per change.
+- **Built:** Settings without a rule make no call until Save (one putCartItems with pricing). Settings with a rule call putCartItems without pricing (validate only), repeated up to three times while chained rules keep changing other lines.
+- **Reasoning:** The BT rules are product-relationship (“Modify Attributes”) rules, which run only on putCartItems with validation; putItemAttributes returned “No attributes to be modified”. One pass does not settle chained rules. Staging no-rule settings saves a call per change.
+- **Evidence:** Measured and tested on BT Net Managed.
+- **Risk:** Low; all evaluation is ESM’s.
+- **Decision:** Keep – Keep. Also switch Has Rule off for the 23 settings that drive no rule (a catalog change).
+- **Proof:** —
+
+### R-12 Cart templates list
+
+- **Standard ESM:** searchSalesConfigTemplate.
+- **Built:** Reads approved SalesConfigTemplate records directly.
+- **Reasoning:** ESM’s own guidance is to read approved templates directly, because the managed search does not reliably filter on non-name fields. Applying a template uses the standard action.
+- **Evidence:** Platform guidance for templates.
+- **Risk:** Low.
+- **Decision:** Keep – Keep.
+- **Proof:** —
+
+### R-13 Orders, suborders and order preview
+
+- **Standard ESM:** b2bExpress_getAllSuborders, b2bExpress_getAllSubOrderIds, ESM_getMasterOrder, b2bExpress_subOrderConfigData.
+- **Built:** Filters and facets across hundreds of suborders, with settings shown with their labels.
+- **Reasoning:** Filtering and counting across hundreds of suborders in one view.
+- **Evidence:** —
+- **Risk:** Low (read only).
+- **Decision:** Keep – Keep, or use b2bExpress_getAllSuborders for the list.
+- **Proof:** —
+
+### R-14 Customer view
+
+- **Standard ESM:** GET /v2/cpq/assets/accounts/{id}; b2bExpress_getAssetsFromAccount; ESM_GetAllAssets.
+- **Built:** Installed assets, other quotes and orders, matched to this quote’s locations by service account or street and postcode.
+- **Reasoning:** ESM returns assets per account; matching them to the quote’s locations is new.
+- **Evidence:** —
+- **Risk:** Low.
+- **Decision:** Keep – Read assets with ESM_GetAllAssets; keep the matching.
+- **Proof:** —
+
+### R-15 Address and access check
+
+- **Standard ESM:** ESM_AddressValidation (reads order members only); ESM_checkServiceQualificationV2.
+- **Built:** Calls ESM_AddressValidation and then ESMIntentQualifySites, an action that exists in esm264 but is not part of the repository.
+- **Reasoning:** ESM_AddressValidation reads order members, so quote locations also need the org’s access check.
+- **Evidence:** Procedure definition in esm264.
+- **Risk:** BT will not have ESMIntentQualifySites: the code depends on an org-specific action.
+- **Decision:** Keep – Document the dependency; BT connects its own access-check service.
+- **Proof:** —
+
+### R-16 BT-specific code
+
+- **Standard ESM:** —
+- **Built:** One warning uses hard-coded families to flag two configurations adding access products to the same locations; a “needs fibre” rule is defined but not used.
+- **Reasoning:** Quick demo safeguard.
+- **Evidence:** Code review.
+- **Risk:** Hard-coded values.
+- **Decision:** Remove – Move family names to configuration; delete the unused rule.
+- **Proof:** No BT values in code.
+
+### R-17 Unused price estimates and old bundle editor
+
+- **Standard ESM:** —
+- **Built:** An estimate of prices for new working-cart lines and an older editor. Neither is called; every price shown comes from ESM.
+- **Reasoning:** Left over from earlier iterations.
+- **Evidence:** Code review.
+- **Risk:** Confusion during review.
+- **Decision:** Remove – Delete.
+- **Proof:** —
+
+### N-01 React UI bundles
+
+- **Standard ESM:** ESM LWC / OmniScript screens.
+- **Built:** The new screens: start, locations, Add products, working cart, Summary, discounts, orders, customer.
+- **Reasoning:** The purpose of the prototype: a new experience on top of ESM.
+- **Evidence:** —
+- **Risk:** Accessibility checks were mocked (BT feedback).
+- **Decision:** Keep – Real accessibility testing.
+- **Proof:** —
+
+### N-02 Apex REST services
+
+- **Standard ESM:** —
+- **Built:** Thin services for the screens: calls to ESM plus the reads above. All with sharing, running as the user.
+- **Reasoning:** ESM APIs work on one cart or record set at a time; the screens need whole-quote views.
+- **Evidence:** —
+- **Risk:** The service layer BT asked about.
+- **Decision:** Keep – Limit to calls to ESM and reads once D-01…D-09 are done.
+- **Proof:** —
+
+### N-03 Coworker agent and actions
+
+- **Standard ESM:** Agentforce standard actions (none used).
+- **Built:** Router and 4 subagents; every action is custom Apex. All changes are proposals the user applies; all ESM changes run through ESM routes, except D-06…D-08 and the discount writes of D-01.
+- **Reasoning:** No standard Agentforce actions exist for ESM operations.
+- **Evidence:** —
+- **Risk:** Same direct-write items as the screens.
+- **Decision:** Keep – —
+- **Proof:** —
+
+### N-04 Coworker runtime
+
+- **Standard ESM:** —
+- **Built:** Short-term memory, background jobs, configurable checks.
+- **Reasoning:** Needed to run long steps without timeouts and to keep the conversation.
+- **Evidence:** —
+- **Risk:** Low.
+- **Decision:** Keep – —
+- **Proof:** —
+
+### N-05 Document reading
+
+- **Standard ESM:** —
+- **Built:** Reads a customer’s site schedule, matches products to the catalog, and keeps exact sheet / row / page references.
+- **Reasoning:** New capability.
+- **Evidence:** —
+- **Risk:** Uses the catalog read R-01.
+- **Decision:** Keep – Switch to the standard product list with R-01.
+- **Proof:** —
