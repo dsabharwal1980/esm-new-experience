@@ -63,7 +63,7 @@ export default function NewDealPanel({ open, onClose, onCreated, prefill }: {
   const suggested = useMemo(() => {
     if (!account) return '';
     const n = (oppId === 'new' ? newOpp.name : opp?.name ?? '').trim();
-    /* "Northgate Retail – 2027 openings" rather than repeating the customer: drop the part of the customer name the opportunity starts with */
+    /* "Acme – 2027 openings" rather than repeating the customer: drop the part of the customer name the opportunity starts with */
     const words = account.name.split(/\s+/);
     for (let k = words.length; k > 0; k--) {
       const pre = words.slice(0, k).join(' ');

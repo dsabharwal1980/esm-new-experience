@@ -34,9 +34,6 @@ export const subOf = (p: Product) => p.subCatalog ?? 'General';
 export const iconKey = (p: Product) => p.subCatalog ?? p.family ?? p.catalog;
 const asList = (v: string | string[] | undefined) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
-/** Needs fibre access, so it is excluded at copper locations. Uses the product's Technology type attribute where present. */
-export const needsFibre = (p: Product) => asList(p.attributes?.['Technology type']).includes('FTTP') || (p.family === 'Internet' && /pro|enhanced/i.test(p.name));
-const isAccess = (p: Product) => ['Internet', 'Broadband', 'BT Net'].includes(p.family ?? '');
 
 export function describeTarget(t: Target, ctx: Context) {
   const names = t.groupIds.map((id) => ctx.scope.byGroup.find((g) => (g.id ?? g.key) === id)?.key ?? id);
@@ -212,8 +209,10 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
   /* checks across configurations */
   const warnings: string[] = [];
   configs.forEach((a, i) => configs.slice(i + 1).forEach((b) => {
-    const acc = (c: Configuration) => c.productIds.some((id) => { const p = productOf(id); return !!p && isAccess(p); });
-    if (acc(a) && acc(b) && mayOverlap(a.target, b.target)) warnings.push(`${a.name} and ${b.name} both add an access product and their locations may overlap. Narrow one of the targets.`);
+    // the same kind of product (product family) for locations that may overlap: usually one configuration should cover them
+    const fams = (c: Configuration) => new Set(c.productIds.map((id) => productOf(id)?.family).filter(Boolean) as string[]);
+    const shared = [...fams(a)].filter((x) => fams(b).has(x));
+    if (shared.length && mayOverlap(a.target, b.target)) warnings.push(`${a.name} and ${b.name} both add ${shared.join(', ')} products and their locations may overlap. Narrow one of the targets.`);
   }));
   const ready = configs.filter(hasContent);
   const toggleTemplate = (t: CartTemplate) => {

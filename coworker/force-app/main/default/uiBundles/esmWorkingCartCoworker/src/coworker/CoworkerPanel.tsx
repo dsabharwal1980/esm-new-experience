@@ -25,7 +25,7 @@ function ScreenCard({ p }: { p: Proposal }) {
 }
 const START_STARTERS = [
   'Attach what the customer sent (RFP, email, site list)',
-  'Create a quote for Northgate Retail Group on a new opportunity',
+  'Create a quote for a customer on a new opportunity',
 ];
 const STARTERS = [
   'Attach a site list or RFP (Excel, CSV, PDF)',

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, FileText, Link2, Pencil, Tag, Percent, Calculator, Settings2 } from 'lucide-react';
-import type { Product, QuoteAdjustment, TrailStep } from '@/api/esmCart';
+import type { TrailStep } from '@/api/esmCart';
 
 /** rounds to cents, half-cents away from zero (as the price shown in each step), so totals and steps agree */
 export const r2 = (n: number) => Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-7) / 100;
@@ -126,39 +126,6 @@ export function PriceImpact({ monthly, oneTime, locations }: { monthly: TrailSte
   );
 }
 
-/** Does a quote-level promotion/discount apply to this product? (all items, explicit product, or family[:technology]) */
-function appliesTo(a: QuoteAdjustment, p: Product) {
-  if (a.appliesToAll) return true;
-  if (a.productIds.includes(p.id)) return true;
-  const fam = p.family ?? '';
-  const tech = p.attributes?.['Technology type'];
-  return (a.families ?? []).some((f) => f === fam || (tech && f === `${fam}:${Array.isArray(tech) ? tech[0] : tech}`));
-}
-
-/**
- * ESTIMATED waterfall for a NEW working-cart line: list price, then the quote's promotions, then its discounts,
- * each on the running price (the order pricing applies them), then any manual adjustment made in this cart.
- */
-export function estimateTrail(p: Product, charge: 'recurring' | 'oneTime', adjustments: QuoteAdjustment[], priceList: string, manual = 0): TrailStep[] {
-  const list = (charge === 'recurring' ? p.recurring : p.oneTime) ?? 0;
-  if (!list) return [];
-  const steps: TrailStep[] = [{ source: 'list', kind: 'list', label: 'List price', how: `Price list ${priceList}`, amount: list }];
-  let run = list;
-  (['promotion', 'discount'] as const).forEach((kind) => adjustments
-    .filter((a) => a.kind === kind && a.charge === charge && appliesTo(a, p))
-    .forEach((a) => {
-      const delta = a.method === 'percent' ? r2((run * a.value) / 100) : a.value;
-      steps.push({ source: 'quote', kind, label: `${kind === 'promotion' ? 'Promotion' : 'Quote discount'} · ${a.name}`, how: a.method === 'percent' ? `${Math.abs(a.value)}% of ${money(run)}` : 'Fixed amount', amount: delta });
-      run = r2(run + delta);
-    }));
-  if (manual) steps.push({ source: 'cart', kind: 'adjustment', label: 'Price adjustment', how: 'Entered in this working cart', amount: manual });
-  return withRunning(steps);
-}
-
-/**
- * A price with its waterfall on hover (or keyboard focus): list price, then each quote discount, promotion and manual
- * adjustment with its amount and where it came from, then the net. For an offer with items, the items are added at the end.
- */
 export function PriceHover({ amount, steps, title, items, align = 'right', strong }: {
   amount: number; steps: TrailStep[]; title: string; items?: { label: string; amount: number; count: number }; align?: 'left' | 'right'; strong?: boolean;
 }) {

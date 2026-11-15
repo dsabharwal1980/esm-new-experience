@@ -6,7 +6,7 @@ import { api, attributesOf, findLine, perfAction, type AppliedPromotion, type Ca
 import { btn } from './ui';
 import { useConfirm } from './ConfirmDialog';
 import { PriceImpact, WaterfallTable, money, netOf, r2 } from './Waterfall';
-import { AttrSelect } from './Bundle';
+import { AttrSelect } from './AttrSelect';
 
 type Variant = QuoteLineProduct['variants'][number];
 export type RootLine = QuoteLineProduct & { copy?: number };

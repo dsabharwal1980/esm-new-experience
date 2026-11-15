@@ -37,7 +37,7 @@ export function Card({ icon, color, title, subtitle, actions, children, classNam
 /** Product families get a recognisable icon and colour everywhere they appear. */
 export const FAMILY: Record<string, { icon: LucideIcon; color: string }> = {
   Broadband: { icon: Wifi, color: 'bg-[#06a59a]' },
-  'BT Net': { icon: Network, color: 'bg-[#5867e8]' },
+  Network: { icon: Network, color: 'bg-[#5867e8]' },
   'Digital Voice': { icon: Phone, color: 'bg-[#e3066a]' },
   Internet: { icon: Globe, color: 'bg-[#0b827c]' },
   Mobile: { icon: Smartphone, color: 'bg-[#dd7a01]' },
@@ -46,7 +46,7 @@ export const FAMILY: Record<string, { icon: LucideIcon; color: string }> = {
   Hardware: { icon: HardDrive, color: 'bg-[#747474]' },
   Other: { icon: Package, color: 'bg-[#939393]' },
 };
-const KEYWORDS: [RegExp, string][] = [[/broadband|fibre/i, 'Broadband'], [/bt net|vpn|sd ?wan|network/i, 'BT Net'], [/voice/i, 'Digital Voice'],
+const KEYWORDS: [RegExp, string][] = [[/broadband|fibre/i, 'Broadband'], [/\bnet\b|vpn|sd ?wan|network|leased|ethernet|mpls|wan\b/i, 'Network'], [/voice|phone|calling|sip/i, 'Digital Voice'],
   [/internet/i, 'Internet'], [/mobile|plan|handset/i, 'Mobile'], [/bundle|add ?on/i, 'Bundles'], [/hardware|device/i, 'Hardware'], [/service/i, 'Service']];
 export const familyStyle = (f?: string) => FAMILY[f ?? 'Other'] ?? FAMILY[(KEYWORDS.find(([re]) => re.test(f ?? ''))?.[1]) ?? 'Other'] ?? FAMILY.Other;
 
