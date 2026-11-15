@@ -11,6 +11,9 @@
  *   GET  /esmquote/v1/account?quoteId=&product=   the customer around the quote: its other quotes, installed products (and which of
  *        this quote's locations already have them, matched by service account or street and postcode) and orders; read-only
  *   GET  /esmquote/v1/suborder?orderId=     one suborder: its facts, products with their items, and the chosen attribute values with ESM's labels
+ *   POST /esmquote/v1/submitsuborders         {quoteId, orderIds?}: submits suborders with ESM's standard procedures (only those Ready To Submit; all of them when no
+ *        orderIds): one with b2bExpress_SubmitSubOrder, several as ESM's background job running b2bExpress_BulkSubmitSubOrdersExecuteProcess per suborder
+ *   GET  /esmquote/v1/submitstatus?jobId=      progress of that background job
  *   POST /esmquote/v1/addmembers               {quoteId, members:[{name, street, city, postcode, country, state, type, firstName, lastName, email, phone, groupId | groupName}]}
  * Quotes are Enterprise Quotes on the price list's price book, as the existing ones. Locations are created with ESM's standard
  * create-members action (duplicate check on name), put in their quote group (created when new), and ESM's address check is requested.
@@ -34,6 +37,7 @@ global with sharing class EsmQuoteSetup {
             else if (a == 'account') out = account(p.get('quoteId'), p.get('product'));
             else if (a == 'suborder') out = suborder(p.get('orderId'));
             else if (a == 'orders') out = orders(p.get('quoteId'), p);
+            else if (a == 'submitstatus') out = EsmCartApi.repriceStatus(p.get('jobId'));
             else throw new SetupException('Unknown request ' + a);
             respond(200, out);
         } catch (Exception e) { respond(400, new Map<String, Object>{ 'error' => e.getMessage() }); }
@@ -49,6 +53,7 @@ global with sharing class EsmQuoteSetup {
             if (a == 'createquote') out = createQuote(b);
             else if (a == 'addmembers') out = addMembers(b);
             else if (a == 'createfinalorders') out = createFinalOrders(str(b, 'quoteId'));
+            else if (a == 'submitsuborders') out = submitSuborders(b);
             else throw new SetupException('Unknown request ' + a);
             respond(200, out);
         } catch (Exception e) { respond(400, new Map<String, Object>{ 'error' => e.getMessage() }); }
@@ -476,9 +481,10 @@ global with sharing class EsmQuoteSetup {
         if (quoteId != null && o.vlocity_cmt__DefaultServiceAccountId__c != null)
             for (vlocity_cmt__QuoteMember__c x : [SELECT Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
                                                   WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ServiceAccountId__c = :o.vlocity_cmt__DefaultServiceAccountId__c LIMIT 1]) m = x;
-        Map<Id, Map<String, Object>> byId = new Map<Id, Map<String, Object>>();
+        // parents are matched as text: ESM keeps an item's parent as the parent's line reference id (vlocity_cmt__AssetReferenceId__c), not a record id
+        Map<String, Map<String, Object>> byId = new Map<String, Map<String, Object>>();
         List<Map<String, Object>> roots = new List<Map<String, Object>>();
-        List<OrderItem> its = [SELECT Id, Product2.Name, Product2.ProductCode, Product2.vlocity_cmt__JSONAttribute__c, Quantity, vlocity_cmt__ParentItemId__c, vlocity_cmt__LineNumber__c,
+        List<OrderItem> its = [SELECT Id, vlocity_cmt__AssetReferenceId__c, Product2.Name, Product2.ProductCode, Product2.vlocity_cmt__JSONAttribute__c, Quantity, vlocity_cmt__ParentItemId__c, vlocity_cmt__LineNumber__c,
                                       vlocity_cmt__AttributeSelectedValues__c, vlocity_cmt__Action__c, vlocity_cmt__ProvisioningStatus__c,
                                       vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringTotal__c, vlocity_cmt__OneTimeTotal__c
                                FROM OrderItem WHERE OrderId = :orderId ORDER BY vlocity_cmt__LineNumber__c LIMIT 2000];
@@ -488,12 +494,13 @@ global with sharing class EsmQuoteSetup {
                 'quantity' => i.Quantity, 'action' => i.vlocity_cmt__Action__c, 'provisioning' => i.vlocity_cmt__ProvisioningStatus__c, 'line' => i.vlocity_cmt__LineNumber__c,
                 'monthly' => amt(i.vlocity_cmt__EffectiveRecurringTotal__c, i.vlocity_cmt__RecurringTotal__c), 'oneTime' => amt(i.vlocity_cmt__EffectiveOneTimeTotal__c, i.vlocity_cmt__OneTimeTotal__c),
                 'attributes' => attributesOf(i.vlocity_cmt__AttributeSelectedValues__c, i.Product2 == null ? null : i.Product2.vlocity_cmt__JSONAttribute__c), 'items' => new List<Object>() };
-            byId.put(i.Id, e);
+            byId.put(String.valueOf(i.Id), e);
+            if (String.isNotBlank(i.vlocity_cmt__AssetReferenceId__c)) byId.put(i.vlocity_cmt__AssetReferenceId__c, e);
             if (i.vlocity_cmt__LineNumber__c != null) byLine.put(i.vlocity_cmt__LineNumber__c, e);
         }
         for (OrderItem i : its) {
-            Map<String, Object> e = byId.get(i.Id);
-            Map<String, Object> parent = i.vlocity_cmt__ParentItemId__c == null ? null : (byId.containsKey(i.vlocity_cmt__ParentItemId__c) ? byId.get(i.vlocity_cmt__ParentItemId__c) : null);
+            Map<String, Object> e = byId.get(String.valueOf(i.Id));
+            Map<String, Object> parent = i.vlocity_cmt__ParentItemId__c == null ? null : byId.get(String.valueOf(i.vlocity_cmt__ParentItemId__c));
             // ESM keeps the parent as a line reference on some orgs: 0001.0002 belongs to 0001
             if (parent == null && i.vlocity_cmt__ParentItemId__c == null && i.vlocity_cmt__LineNumber__c != null && i.vlocity_cmt__LineNumber__c.contains('.'))
                 parent = byLine.get(i.vlocity_cmt__LineNumber__c.substringBeforeLast('.'));
@@ -575,6 +582,51 @@ global with sharing class EsmQuoteSetup {
         String masterId = out instanceof Map<String, Object> ? (String) ((Map<String, Object>) out).get('MasterOrderId') : null;
         if (String.isBlank(masterId)) throw new SetupException('ESM did not create the primary order: ' + JSON.serialize(out).left(300));
         return new Map<String, Object>{ 'masterOrderId' => masterId, 'expectedSuborders' => pv.get('suborders') };
+    }
+
+    // ------------------------------------------------------------------ submit suborders
+    @TestVisible static Map<String, Object> mockAsyncStart;
+    /** ESM submits only suborders that are Ready To Submit (b2bExpress_subOrderConfigData); the others are left as they are. */
+    public static Map<String, Object> submitSuborders(Map<String, Object> b) {
+        String quoteId = str(b, 'quoteId');
+        List<Order> master = [SELECT Id FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' ORDER BY CreatedDate DESC LIMIT 1];
+        if (master.isEmpty()) throw new SetupException('This quote has no final orders yet.');
+        Set<String> wanted = new Set<String>();
+        if (b.get('orderIds') instanceof List<Object>) for (Object o : (List<Object>) b.get('orderIds')) wanted.add(String.valueOf(o));
+        List<String> ids = new List<String>();
+        for (Order o : [SELECT Id FROM Order WHERE vlocity_cmt__ParentOrderId__c = :master[0].Id AND vlocity_cmt__OrderStatus__c = 'Ready To Submit' ORDER BY OrderNumber LIMIT 10000])
+            if (wanted.isEmpty() || wanted.contains(String.valueOf(o.Id)) || wanted.contains(String.valueOf(o.Id).left(15))) ids.add(o.Id);
+        if (ids.isEmpty()) throw new SetupException('No suborders to submit: ESM submits only suborders that are Ready To Submit.');
+        if (ids.size() == 1) {
+            Map<String, Object> r = ip('b2bExpress_SubmitSubOrder', new Map<String, Object>{ 'ContextId' => ids[0] });
+            Order o = [SELECT OrderNumber, Status, vlocity_cmt__OrderStatus__c FROM Order WHERE Id = :ids[0]];
+            String st = String.isBlank(o.vlocity_cmt__OrderStatus__c) ? o.Status : o.vlocity_cmt__OrderStatus__c;
+            String msg = st == 'Ready To Submit' ? firstMessage(r) : null;
+            if (msg != null) msg = 'ESM could not submit order ' + o.OrderNumber + ': ' + msg;
+            return new Map<String, Object>{ 'done' => true, 'total' => 1, 'submitted' => st == 'Ready To Submit' ? 0 : 1, 'failed' => st == 'Ready To Submit' ? 1 : 0, 'status' => st,
+                'message' => msg == null && st == 'Ready To Submit' ? 'ESM did not submit order ' + o.OrderNumber + '.' : msg };
+        }
+        Map<String, Object> input = new Map<String, Object>{
+            'additionalData' => new Map<String, Object>{ 'cartId' => master[0].Id, 'userID' => UserInfo.getUserId() },
+            'asyncProcessName' => 'Submit suborders of ' + master[0].Id, 'itemsToProcessList' => ids,
+            'referenceId' => master[0].Id + '_submit_' + String.valueOf(System.currentTimeMillis()),
+            'asyncProcessSteps' => new List<Object>{ new Map<String, Object>{ 'stepName' => 'Submit Suborders', 'asyncJobDetails' => new Map<String, Object>{
+                'executeProcess' => new Map<String, Object>{ 'asyncJobNumberOfRetriesOnFail' => 0, 'executeAsyncJobsInSequence' => true,
+                    'itemsToProcessPerAsyncJob' => 1, 'name' => 'b2bExpress_BulkSubmitSubOrdersExecuteProcess', 'type' => 'Integration Procedure' },
+                'finishProcess' => new Map<String, Object>{ 'name' => 'b2bExpress_BulkSubmitSubOrdersAsyncJobFinish', 'type' => 'Integration Procedure' } } } }
+        };
+        Map<String, Object> out = new Map<String, Object>();
+        if (mockAsyncStart != null) out = mockAsyncStart;
+        else ((vlocity_cmt.VlocityOpenInterface) Type.forName('vlocity_cmt', 'VOIAsyncProcess').newInstance()).invokeMethod('startAsyncJob', input, out, new Map<String, Object>());
+        if (out.get('asyncProcessId') == null) throw new SetupException('ESM did not start submitting the suborders: ' + String.valueOf(out.get('statusMessage')));
+        return new Map<String, Object>{ 'done' => false, 'jobId' => out.get('asyncProcessId'), 'total' => ids.size() };
+    }
+    /** the first error or warning message in an ESM procedure's response, if any */
+    static String firstMessage(Object r) {
+        String j = JSON.serialize(r);
+        Matcher m = Pattern.compile('"(?:message|error)"\\s*:\\s*"([^"]{3,300})"').matcher(j);
+        while (m.find()) if (!m.group(1).containsIgnoreCase('success')) return m.group(1);
+        return null;
     }
 
     public static Map<String, Object> orders(String quoteId, String pageText, String search, String groupId, String status) {

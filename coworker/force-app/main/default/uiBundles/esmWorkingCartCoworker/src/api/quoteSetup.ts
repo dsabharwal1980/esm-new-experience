@@ -26,6 +26,7 @@ export type CustomerView = { account: { id: string; name: string }; installedSit
 
 export type SubAttr = { code: string; label: string; value: string };
 export type SubProduct = { id: string; name: string; code?: string | null; quantity: number; action?: string; provisioning?: string; line?: string; monthly: number; oneTime: number; attributes: SubAttr[]; items: SubProduct[] };
+export type SubmitResult = { done: boolean; total: number; jobId?: string; submitted?: number; failed?: number; status?: string; message?: string | null };
 export type SuborderDetail = { id: string; number: string; account?: string | null; location?: string | null; address?: string | null; status: string; fulfilment?: string | null; startDate?: string | null;
   amount: number; monthly: number; oneTime: number; primaryOrder?: string | null; quote?: string | null; products: SubProduct[]; productCount: number; itemCount: number };
 
@@ -39,6 +40,9 @@ export const setup = {
     post<{ quoteId: string; opportunityId: string; newOpportunity: boolean }>(`${BASE}/createquote`, b),
   addMembers: (quoteId: string, members: NewMember[]) => post<AddMembersResult>(`${BASE}/addmembers`, { quoteId, members }),
   orderPreview: (quoteId: string) => get<OrderPreview>(`${BASE}/orderpreview?quoteId=${quoteId}`),
+  /** ESM's own submit: only suborders that are Ready To Submit; all of them when no orderIds. One runs at once, several in ESM's background job. */
+  submitSuborders: (quoteId: string, orderIds?: string[]) => post<SubmitResult>(`${BASE}/submitsuborders`, { quoteId, orderIds }),
+  submitStatus: (jobId: string) => get<{ done: boolean; status: string; priced: number; failed: number; total: number; message?: string | null }>(`${BASE}/submitstatus?jobId=${jobId}`),
   createFinalOrders: (quoteId: string) => post<{ masterOrderId: string; expectedSuborders: number }>(`${BASE}/createfinalorders`, { quoteId }),
   orders: (quoteId: string, o: OrderFilters & { page?: number; all?: boolean } = {}) => {
     const l = (k: string, v?: string[]) => (v?.length ? `&${k}=${enc(v.join(','))}` : '');

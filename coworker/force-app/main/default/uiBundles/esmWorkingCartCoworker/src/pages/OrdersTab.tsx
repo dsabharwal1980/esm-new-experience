@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, Box, CheckCircle2, ChevronLeft, ChevronRight, Circle, Download, ExternalLink, Filter, Loader2, MapPin, Package, Rocket, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Box, CheckCircle2, ChevronLeft, ChevronRight, Circle, Download, ExternalLink, Filter, Loader2, MapPin, Package, Rocket, Search, Send, X } from 'lucide-react';
 import { setup, type OrderCheck, type OrderFilters, type OrderPreview, type OrdersView, type SubOrder } from '@/api/quoteSetup';
 import { FilterChips, MultiSelect, SortSelect, Hl, words, downloadCsv } from './Filters';
 import SuborderPane from './SuborderPane';
@@ -128,6 +128,24 @@ export default function OrdersTab({ quoteId, onOpenFinal, onFix, refreshKey }: {
   const set = (patch: Partial<OrderFilters>) => { setPage(1); setF((x) => ({ ...x, ...patch })); };
   const fKey = JSON.stringify(f);
   const [tick, setTick] = useState(0);
+  /* submitting: ESM's own submit, in its background job when there are several */
+  const [sub, setSub] = useState<{ jobId?: string; total: number; done: number; failed: number; finished: boolean; message?: string | null } | null>(null);
+  const [subBusy, setSubBusy] = useState(false);
+  const submitReady = async () => {
+    const n = v?.byStatus?.['Ready To Submit'] ?? 0;
+    if (!n || !window.confirm(`Submit ${n} suborder${n === 1 ? '' : 's'} that ${n === 1 ? 'is' : 'are'} Ready To Submit? ESM sends them to fulfilment; this cannot be undone here.`)) return;
+    setSubBusy(true);
+    try {
+      const r = await setup.submitSuborders(quoteId);
+      setSub(r.done ? { total: r.total, done: r.submitted ?? 0, failed: r.failed ?? 0, finished: true, message: r.message } : { jobId: r.jobId, total: r.total, done: 0, failed: 0, finished: false });
+      setTick((x) => x + 1);
+    } catch (e) { setSub({ total: 0, done: 0, failed: 0, finished: true, message: String((e as Error).message ?? e) }); } finally { setSubBusy(false); }
+  };
+  useEffect(() => {
+    if (!sub?.jobId || sub.finished) return;
+    const t = setTimeout(() => { setup.submitStatus(sub.jobId!).then((s) => { setSub({ ...sub, done: s.priced, failed: s.failed, finished: s.done, message: s.message }); setTick((x) => x + 1); }).catch(() => setTick((x) => x + 1)); }, 4000);
+    return () => clearTimeout(t);
+  }, [sub]);
   const started = useRef(Date.now());
   useEffect(() => { started.current = Date.now(); }, [refreshKey]);
   useEffect(() => {
@@ -210,6 +228,19 @@ export default function OrdersTab({ quoteId, onOpenFinal, onFix, refreshKey }: {
         </div>
       )}
 
+      {/* submit: ESM's own submit for the suborders that are Ready To Submit */}
+      {!creating && ((v.byStatus?.['Ready To Submit'] ?? 0) > 0 || sub) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
+          <Send className="size-5 text-brand" />
+          <div className="min-w-0 flex-1 text-sm">
+            {!sub && <p><b>{fmt(v.byStatus?.['Ready To Submit'])}</b> suborder{(v.byStatus?.['Ready To Submit'] ?? 0) === 1 ? ' is' : 's are'} Ready To Submit. Submitting sends them to fulfilment with ESM's own Submit Order; open a suborder to submit just that one.</p>}
+            {sub && !sub.finished && <p className="flex items-center gap-2"><Loader2 className="size-4 animate-spin text-brand" />ESM is submitting the suborders in the background: {fmt(sub.done)} of {fmt(sub.total)} done{sub.failed ? `, ${fmt(sub.failed)} failed` : ''}. You can leave this screen.</p>}
+            {sub && sub.finished && <p className={sub.failed || (sub.message && !sub.done) ? 'text-red-800' : 'text-green-800'}>{sub.total ? `ESM submitted ${fmt(sub.done)} of ${fmt(sub.total)} suborders${sub.failed ? `; ${fmt(sub.failed)} failed` : ''}.` : ''} {sub.message ?? ''}</p>}
+          </div>
+          {(v.byStatus?.['Ready To Submit'] ?? 0) > 0 && (!sub || sub.finished) && <button disabled={subBusy} onClick={submitReady} className={btn.brand + ' px-4'}>{subBusy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}Submit {fmt(v.byStatus?.['Ready To Submit'])} ready</button>}
+        </div>
+      )}
+
       {/* where the suborders are: one bar, a colour per status; click to filter */}
       {(() => {
         const entries = Object.entries(v.byStatus ?? {}).sort((a, b) => b[1] - a[1]); const all = entries.reduce((n, [, c]) => n + c, 0) || 1;
@@ -278,7 +309,7 @@ export default function OrdersTab({ quoteId, onOpenFinal, onFix, refreshKey }: {
         </span>
       </div>
         </div>
-        <SuborderPane orderId={previewId} position={(() => { const i = v.suborders.findIndex((x) => x.id === previewId); return i >= 0 ? `${(page - 1) * (v.pageSize ?? 50) + i + 1} of ${fmt(v.total)}` : undefined; })()} />
+        <SuborderPane orderId={previewId} quoteId={quoteId} onSubmitted={() => setTick((x) => x + 1)} position={(() => { const i = v.suborders.findIndex((x) => x.id === previewId); return i >= 0 ? `${(page - 1) * (v.pageSize ?? 50) + i + 1} of ${fmt(v.total)}` : undefined; })()} />
       </div>
     </section>
   );

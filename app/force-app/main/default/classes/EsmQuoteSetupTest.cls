@@ -98,6 +98,44 @@ private class EsmQuoteSetupTest {
         System.assert(again.get('error') != null, again);
     }
     @IsTest
+    static void submitSubordersAndReferenceParents() {
+        Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
+        Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());
+        insert o;
+        Quote q = new Quote(Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        insert q;
+        Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Order.getRecordTypeInfosByDeveloperName();
+        Order m = new Order(AccountId = a.Id, EffectiveDate = Date.today(), Status = 'Draft', Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__QuoteId__c = q.Id);
+        if (rts.containsKey('MasterOrder')) m.RecordTypeId = rts.get('MasterOrder').getRecordTypeId();
+        insert m;
+        List<Order> subs = new List<Order>();
+        for (Integer i = 0; i < 2; i++) subs.add(new Order(AccountId = a.Id, EffectiveDate = Date.today(), Status = 'Draft', Pricebook2Id = Test.getStandardPricebookId(),
+                                                         vlocity_cmt__ParentOrderId__c = m.Id, vlocity_cmt__OrderStatus__c = 'Ready To Submit'));
+        insert subs;
+        // ESM keeps an item's parent as the parent's line reference id, not a record id
+        Product2 p = new Product2(Name = 'P', IsActive = true); insert p;
+        PricebookEntry pbe = new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = p.Id, UnitPrice = 0, IsActive = true); insert pbe;
+        insert new OrderItem(OrderId = subs[0].Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__LineNumber__c = '0001', vlocity_cmt__AssetReferenceId__c = 'd0d3c99d-8e9d-fea7-8217-8753a1b99faa');
+        insert new OrderItem(OrderId = subs[0].Id, PricebookEntryId = pbe.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__LineNumber__c = '0001.0004', vlocity_cmt__ParentItemId__c = 'd0d3c99d-8e9d-fea7-8217-8753a1b99faa');
+        Map<String, Object> pre = call('GET', 'suborder', null, new Map<String, String>{ 'orderId' => subs[0].Id });
+        System.assertEquals(null, pre.get('error'), pre);
+        System.assertEquals(1, ((List<Object>) ((Map<String, Object>) ((List<Object>) pre.get('products'))[0]).get('items')).size(), pre);
+        Test.startTest();
+        // one suborder: ESM's Submit Order (the stand-in submits nothing, so it reports that)
+        Map<String, Object> one = call('POST', 'submitsuborders', new Map<String, Object>{ 'quoteId' => q.Id, 'orderIds' => new List<Object>{ String.valueOf(subs[0].Id) } }, null);
+        System.assertEquals(1, one.get('total'), one);
+        // all ready ones: ESM's background job
+        EsmQuoteSetup.mockAsyncStart = new Map<String, Object>{ 'asyncProcessId' => 'a0T000000000001' };
+        Map<String, Object> all = call('POST', 'submitsuborders', new Map<String, Object>{ 'quoteId' => q.Id }, null);
+        System.assertEquals(2, all.get('total'), all);
+        System.assertEquals('a0T000000000001', all.get('jobId'), all);
+        Map<String, Object> none = call('POST', 'submitsuborders', new Map<String, Object>{ 'quoteId' => q.Id, 'orderIds' => new List<Object>{ 'x' } }, null);
+        System.assert(none.get('error') != null, none);
+        Map<String, Object> st = call('GET', 'submitstatus', null, new Map<String, String>{ 'jobId' => String.valueOf(m.Id) });
+        System.assert(st.get('error') != null, st);
+        Test.stopTest();
+    }
+    @IsTest
     static void customerViewQuotesInstalledOrders() {
         Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
         Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());

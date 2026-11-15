@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, Loader2, MapPin, Package, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, MapPin, Package, Search, Send } from 'lucide-react';
 import { setup, type SubProduct, type SuborderDetail } from '@/api/quoteSetup';
 import { Hl, words } from './Filters';
 
@@ -43,11 +43,22 @@ function ProductCard({ p, depth, ws }: { p: SubProduct; depth: number; ws: strin
 }
 
 /** The selected suborder, beside the list: its facts, then each product with all its settings. Nothing to open. */
-export default function SuborderPane({ orderId, position }: { orderId: string | null; position?: string }) {
+export default function SuborderPane({ orderId, position, quoteId, onSubmitted }: { orderId: string | null; position?: string; quoteId?: string; onSubmitted?: () => void }) {
   const [d, setD] = useState<SuborderDetail | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const submit = async () => {
+    if (!d || !quoteId) return;
+    setSubmitting(true); setNote(null); setError(null);
+    try {
+      const r = await setup.submitSuborders(quoteId, [d.id]);
+      if (r.submitted) { setNote(`ESM submitted order ${d.number}: ${r.status}.`); onSubmitted?.(); setD(await setup.suborder(d.id)); }
+      else setError(r.message ?? `ESM did not submit order ${d.number}.`);
+    } catch (e) { setError(String((e as Error).message ?? e)); } finally { setSubmitting(false); }
+  };
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  useEffect(() => { if (!orderId) return; setD(null); setError(null); setup.suborder(orderId).then(setD).catch((e) => setError(String(e.message ?? e))); }, [orderId]);
+  useEffect(() => { if (!orderId) return; setD(null); setError(null); setNote(null); setup.suborder(orderId).then(setD).catch((e) => setError(String(e.message ?? e))); }, [orderId]);
   if (!orderId) return <aside className="grid place-items-center rounded-xl border border-dashed border-gray-300 p-10 text-sm text-gray-500">Select a suborder to see what it holds.</aside>;
   const ws = words(q);
   const matches = (p: SubProduct): boolean => !ws.length || ws.every((w) => `${p.name} ${p.code ?? ''} ${p.attributes.map((a) => `${a.label} ${a.value}`).join(' ')}`.toLowerCase().includes(w.toLowerCase())) || p.items.some(matches);
@@ -67,8 +78,12 @@ export default function SuborderPane({ orderId, position }: { orderId: string | 
               <h3 className="truncate text-lg font-bold text-gray-900">{d.location ?? 'Suborder'}</h3>
               {d.address && <p className="truncate text-xs text-gray-600">{d.address}</p>}
             </div>
-            <a href={recordUrl(d.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">Open in ESM<ExternalLink className="size-3" /></a>
+            <div className="grid justify-items-end gap-1.5">
+              {d.status === 'Ready To Submit' && quoteId && <button disabled={submitting} onClick={submit} title="Submits this suborder with ESM's own Submit Order" className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">{submitting ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}{submitting ? 'Submitting…' : 'Submit order'}</button>}
+              <a href={recordUrl(d.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">Open in ESM<ExternalLink className="size-3" /></a>
+            </div>
           </div>
+          {note && <p className="rounded border border-green-200 bg-green-50 p-2 text-sm text-green-800">{note}</p>}
           <div className="grid grid-cols-2 gap-3 rounded-xl bg-white p-3 shadow-sm sm:grid-cols-4">
             {fact('Order status', <span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + (STATUS_STYLE[d.status] ?? 'bg-gray-100 text-gray-700')}>{d.status}</span>)}
             {fact('Fulfilment', d.fulfilment ?? '–')}
