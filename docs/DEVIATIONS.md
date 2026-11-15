@@ -2,7 +2,7 @@
 
 Every place the code deviates from standard ESM / CME APIs, integration procedures and actions. Generated with the Word document “ESM_Custom_Deviation_Register.docx”. Mark deviating code with `ESM-DEVIATION <ID>`.
 
-| ID | Deviation | Category | Reason | Decision | Status after the 14 Nov build | Where |
+| ID | Deviation | Category | Reason | Decision | Status on 15 November | Where |
 |---|---|---|---|---|---|---|
 | D-01 | Custom quote discounts – created directly and held until approved | DW + EX | F, B | Accepted | Accepted custom solution (15 Nov): the approval hold stays custom and documented; ESM cannot hold a discount unpriced (it prices a discount as soon as it exists, tested 14 Nov). Without the hold, all-items custom discounts are created by ESM (15 Nov). | EsmCartApi.createDiscount, activateApproved, submitForApproval, decideDiscount; approval process ESM_Custom_Discount_Approval, queue ESM_Discount_Approvals, workflow field updates on ApprovalStatus |
 | D-02 | Discounts inside the working cart | EX | U | Extension | Kept (required functionality); all writes through ESM handler methods. | Discounts panel in the working cart (UI); EsmCartApi.addDiscount (redirect of custom discounts to the Enterprise Quote), syncDiscounts on Apply |
@@ -19,7 +19,7 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | R-04 | Discount preview (“would take off”) | CL + EX | F, U | Extension | Kept. | EsmCartApi.previewDiscount; coworker EsmCw_DraftDiscount, EsmCw_QuoteDiscounts, EsmCoworkerApplyJob |
 | R-05 | Summary lines, facets and totals | CR | P, F | Keep | Kept. | EsmCartApi.getSummaryLines, getSummaryFacets, getRootItems; coworker EsmCw_ExplainPrice, EsmCw_QuoteCheck |
 | R-06 | Settings search and display on the Summary tab | CR + EX | U | Keep | Kept. | EsmCartApi.settingIndex, settingText, settingMatches, summarySearch; UI LineSettings |
-| R-07 | Location list, filters and select all | CR | U, P | Keep | Kept. | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
+| R-07 | Location list, filters and select all | CR | U, P | Keep | Kept (read only). Since 15 Nov the name shown, searched and matched is the customer's site name kept by ESM in Title, else Name. | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
 | R-08 | Bundle tree | CR | U, P | Replace | Done (15 Nov): structure from ESM getCartsItems (same 11 entries, limits and prices as before), fetched once per bundle per session; auto-add/exclude reasons and Relies On definitions stay catalog reads (no ESM read returns them). | EsmCartApi.getLineTree; coworker EsmCw_PrepareCart |
 | R-09 | Applied promotions | CR | B | Replace | Done (15 Nov): CPQ_GetPromotionsAppliedToCart for the cart, the quote context and estimates; promotion definition from the catalog; template contents still read their own promotions. Also fixed the context list, which was always empty. | EsmCartApi.getAppliedPromotions |
 | R-10 | Repricing large quotes from the screen | CL | P | Replace | Done (15 Nov): ESM background bulk pricing (VOIAsyncProcess with ESM_ExecuteBulkPriceLineItems, items = root asset reference ids); 170 lines in 3.5 min, followed in the screen; carts of up to 20 lines in one priceCart call. | EsmCartApi.repriceStep; UI loop; coworker EsmCwEsm |
@@ -34,7 +34,7 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | R-19 | Generic wording matcher for documents | CL | F | Keep | Done (new): generic test pack and regression set pass. | Coworker EsmCwMatch, EsmCwDocument; ESM_Coworker_Wording__mdt |
 | N-01 | React UI bundles | NC | U | Keep | Kept. | esmWorkingCart, esmWorkingCartCoworker (Salesforce Multi-Framework) |
 | N-02 | Apex REST services | NC | F, P | Keep | Kept. | EsmCartApi (/esmcart), EsmQuoteSetup (/esmquote/v1), EsmCoworkerApi (/esmcoworker/v1) |
-| N-03 | Coworker agent and actions | NC | F | Keep | Kept. | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
+| N-03 | Coworker agent and actions | NC | F | Keep | Kept. 15 Nov: location questions about access checks go to Find Locations, and quote-check figures are attached to questions about attention, readiness and totals, so answers carry the screens' figures (they had said three and twelve where the screens show 34). | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
 | N-04 | Coworker runtime | NC | F | Keep | Kept. | ESM_Coworker_Request__c; turn, document, apply and plan jobs; nightly clean-up; ESM_Coworker_Check__mdt |
 | N-05 | Document reading | NC | F | Keep | Made generic: any catalog, country and columns; wording as configuration. | Prompt template ESM_Parse_Site_Document; EsmCwDocument; browser Excel/CSV/PDF reading |
 

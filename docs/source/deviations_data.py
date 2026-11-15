@@ -240,6 +240,8 @@ REG = [
 
 # build status after the 14 November build (deployed to esm264, tests passing)
 STATUS = {
+ 'N-03': 'Kept. 15 Nov: location questions about access checks go to Find Locations, and quote-check figures are attached to questions about attention, readiness and totals, so answers carry the screens\' figures (they had said three and twelve where the screens show 34).',
+ 'R-07': 'Kept (read only). Since 15 Nov the name shown, searched and matched is the customer\'s site name kept by ESM in Title, else Name.',
  'D-01': 'Accepted custom solution (15 Nov): the approval hold stays custom and documented; ESM cannot hold a discount unpriced (it prices a discount as soon as it exists, tested 14 Nov). Without the hold, all-items custom discounts are created by ESM (15 Nov).',
  'D-02': 'Kept (required functionality); all writes through ESM handler methods.',
  'D-03': 'Done: B2BCmexCreateQuoteInvocable; error output and the quote\'s existence checked. Live test: 23 s (about 2 s before).',

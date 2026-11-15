@@ -39,7 +39,7 @@ G = [
    ('step', 'Group by and Displaying change the view; tick locations to act on them (Add Products, Save as quote group).'),
    ('h', 'Add sites'),
    ('step', 'Click Add sites. From a file: drop the customer\'s Excel or CSV site list (columns are found by their headings: site name, address, town, postcode, site type). One by one: type each site.'),
-   ('step', 'ESM creates the locations and skips any address already on the quote. Sites go into the quote group of their type through ESM\'s group procedures, which also keep the member counts; ESM checks the addresses in the background.'),
+   ('step', 'ESM creates the locations and skips any address already on the quote. ESM names a new location after its street; the site name you gave is kept by ESM alongside it, and the screens show and search that name. Sites go into the quote group of their type through ESM\'s group procedures, which also keep the member counts; ESM checks the addresses in the background.'),
    ('img', '03b-add-sites', 'Add sites')]),
  ('Add products', 'Select the locations first, then add products for them.', [
    ('img', '03c-selected', 'Locations selected'),
@@ -54,6 +54,7 @@ G = [
    ('img', '04c-preview-cart', 'Preview cart')]),
  ('Working cart', 'ESM creates the working cart, adds the products and templates and prices it, with the quote discounts already included.', [
    ('img', '05-working-cart', 'Working cart'),
+   ('step', 'Bundles: the bundle\'s lines are shown by level; Add-ons lists the products ESM allows in the bundle that are not added yet, with their price, limits and any rule that blocks them (for example not available when another setting has a value).'),
    ('step', 'Configure: change the offer\'s settings; settings with a rule symbol apply ESM\'s rules straight away and show what else changed; everything is saved and priced once on Save.'),
    ('img', '05b-configure', 'Configure'),
    ('step', 'Adjust: lower or raise this line\'s price by percentage or amount (monthly or one-time); each adjustment becomes its own price step and can be removed. Price shows the line\'s price steps.'),
@@ -71,7 +72,9 @@ G = [
    ('img', '07-discounts', 'Discounts'),
    ('step', 'Click Discounts in the header. Existing discounts show their status (for example Pre-approved (template)); Remove deletes one through ESM and reprices.'),
    ('step', 'New discount: start from a template or a new discount, give the name the customer sees, what it takes off (% or amount, monthly or one-time), what it applies to, and why it is needed (for the approver).'),
-   ('step', 'Send for approval: the discount goes to the deal desk (ESM Discount Approvals) and changes no price until it is approved; once approved you apply it and the quote and its lines are repriced.'),
+   ('step', 'Send for approval: the discount goes to the deal desk (ESM Discount Approvals) and changes no price until it is approved; once approved you apply it and the quote and its lines are repriced. This hold is a custom part of the new experience: ESM itself prices a discount as soon as it exists.'),
+   ('step', 'Where no approval is needed, a custom discount on every eligible line is created by ESM itself, exactly as ESM\'s own Create Custom Discount does.'),
+   ('step', 'Repricing: after a discount change the quote is repriced by ESM. Large quotes (more than 20 lines) are priced in the background by ESM; the panel shows how many lines are done, and pricing carries on if you close the screen.'),
    ('img', '07b-new-discount', 'New discount')]),
  ('Orders', 'Create final orders with ESM\'s standard final-order procedure.', [
    ('step', 'Click Create Final Orders. The panel checks readiness (lines on the quote, discounts awaiting approval, existing orders, locations without a valid address check, open slots) and shows what ESM will create: one primary order and a suborder per location.'),
@@ -84,7 +87,7 @@ G = [
    ('step', 'On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.'),
    ('step', 'On a quote: ask in your own words, for example "What needs attention on this quote?", "Which Leeds stores can take Full Fibre 500?", "Add BT Net 1G with dual resilience to the Leeds distribution centres", "Why is this price what it is?".'),
    ('step', 'To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them. These items are worth a look but do not stop you ordering. Answers about what needs attention, readiness and totals use the same figures as the screens.'),
-   ('step', 'Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card\'s button, and every applied card can be undone. New conversation starts fresh.'),
+   ('step', 'Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card\'s button, and every applied card can be undone through ESM. If a promotion on the lines being undone also covers other lines, ESM removes it and applies it again, so it goes back on the remaining eligible lines. New conversation starts fresh.'),
    ('img', '10b-coworker-answer', 'Coworker on a quote')]),
  ('Quote from a document (RFP, spreadsheet, CSV)', 'Works for any customer, catalog and country.', [
    ('step', 'Click the paperclip (Attach a site list or RFP) or drop the file on the panel: Excel, CSV (comma, semicolon or tab) or a text PDF. Scanned PDFs are refused with a clear message.'),
@@ -100,7 +103,7 @@ G = [
    ('step', 'Coworker checks: Custom Metadata Type ESM Coworker Check defines the To check list without code.'),
    ('step', 'Eligibility rules come from ESM\'s product eligibility matrix (CPQ setting B2BCmexEligibilityMatrixName); a contract test fails in the pipeline if the matrix gets a rule form the screens cannot evaluate.'),
    ('step', 'Optional org cache partition EsmCache (1 MB) speeds up catalog and eligibility.'),
-   ('step', 'Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code; the pipeline fails on any unexplained direct write to ESM data.')]),
+   ('step', 'Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code. The check tools/check_esm_writes.py runs on every pull request (.github/workflows/esm-governance.yml) and fails on any unexplained write to ESM data; the only remaining direct write is the approval hold for custom discounts.')]),
 ]
 
 # ---------------- HTML (artifact)

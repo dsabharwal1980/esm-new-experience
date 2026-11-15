@@ -53,7 +53,7 @@ def table(headers, rows, widths, font=8.5, first_bold=True, header=True):
 # ================================================================== cover
 p('BT BUSINESS × SALESFORCE', bold=True, size=9.5, color=BLUE, after=1)
 p('ESM New Experience – register of custom components and deviations from standard ESM', bold=True, size=20, color=NAVY, after=1)
-p('Every place where the prototype uses its own code instead of, or in addition to, the standard ESM / CME APIs, integration procedures, DataRaptors and packaged actions. For each one: what was built, the standard alternative, the detailed reasoning for the choice, the evidence, the risk and the decision. Section 4 designs the recommended changes, including the Bulk Eligibility API.', size=10.5, color=GREY, after=6)
+p('Every place where the prototype uses its own code instead of, or in addition to, the standard ESM / CME APIs, integration procedures, DataRaptors and packaged actions. For each one: what was built, the standard alternative, the detailed reasoning for the choice, the evidence, the risk and the decision. Section 4 designs the changes, including the Bulk Eligibility API; section 3b records what the build of 14–15 November did. Revised 15 November 2026: every Replace, Redesign and Remove item is done, and the approval hold for custom discounts is an accepted custom solution.', size=10.5, color=GREY, after=6)
 p('Sources: the esm-new-experience repository (all non-test Apex, UI and metadata were scanned for direct writes, own queries and own logic) and the esm264 org (Vlocity CMT 900.665). Measurements were taken in esm264. Companion document: “ESM New Experience – what it reuses from ESM” (every procedure, Cart API and action used). November 2026.', italic=True, size=9, color=GREY, after=8)
 
 # ================================================================== 1 how to read
@@ -68,21 +68,24 @@ doc.add_heading('2. Summary', 1)
 by_dec = collections.Counter(r['decision'] for r in REG)
 dw = [r for r in REG if r['id'].startswith('D')]; rr = [r for r in REG if r['id'].startswith('R')]; nn = [r for r in REG if r['id'].startswith('N')]
 table(['Measure', 'Count', 'Items'], [
-    ['Direct writes to ESM data', str(len(dw)), ', '.join(r['id'] for r in dw) + ' – 7 of 9 are to be replaced by the standard route; D-01 (hold until approved) and D-02 (discounts in the cart) are kept as documented extensions on ESM routes.'],
+    ['Direct writes to ESM data', str(len(dw)), ', '.join(r['id'] for r in dw) + ' – D-03 to D-09 now go through ESM; D-02 (discounts in the cart) works through ESM handler methods; only D-01 (custom discounts held for approval) still writes ESM records directly, as an accepted custom solution. The pipeline check counts 27 writes: 13 on the app’s own records, 9 in unit-test stand-ins, 5 in D-01.'],
     ['Custom reads and logic', str(len(rr)), ', '.join(r['id'] for r in rr)],
     ['New components (no ESM equivalent)', str(len(nn)), ', '.join(r['id'] for r in nn)],
     ['Decision: Replace', str(by_dec['Replace']), ', '.join(r['id'] for r in REG if r['decision'] == 'Replace')],
     ['Decision: Redesign', str(by_dec['Redesign']), ', '.join(r['id'] for r in REG if r['decision'] == 'Redesign') + ' – catalog and eligibility (section 4)'],
     ['Decision: Extension', str(by_dec['Extension']), ', '.join(r['id'] for r in REG if r['decision'] == 'Extension')],
+    ['Decision: Accepted', str(by_dec['Accepted']), ', '.join(r['id'] for r in REG if r['decision'] == 'Accepted') + ' – the custom approval hold, agreed on 15 November'],
+    ['Status on 15 November', str(sum(1 for r in REG if STATUS.get(r['id'], '').startswith('Done'))) + ' done', 'Every item marked Replace, Redesign or Remove is done and tested in esm264; Keep and Extension items are kept as documented; no item is open.'],
     ['Decision: Keep', str(by_dec['Keep']), ', '.join(r['id'] for r in REG if r['decision'] == 'Keep')],
     ['Decision: Remove', str(by_dec['Remove']), ', '.join(r['id'] for r in REG if r['decision'] == 'Remove')],
 ], [5.0, 1.6, 18.1], font=9)
 p('What the reasons show: only three choices were driven by a real gap in ESM: holding a discount unpriced until approval (D-01), line-scoped promotion removal (D-08) and whole-quote eligibility (R-02). Two were driven by measured performance: the catalog (R-01, 9.5 s through the standard route) and repricing (R-10). Most direct writes were build-speed shortcuts with a working standard route, which is why they are marked Replace. Pricing, rules, apply-to-locations and order creation are standard ESM throughout.', bold=True, size=10, color=NAVY)
+p('Outcome of the build: four gaps in ESM were confirmed or found and are handled on ESM routes or documented: the hold until approval (accepted custom solution, D-01); promotions removable only as a whole (handled by removing and applying again through ESM, D-08); no supported bulk eligibility read (Bulk Eligibility API on ESM’s matrix, R-02); and ESM’s standard apply not checking the eligibility matrix (gate before apply, R-18). Two ESM behaviours were handled inside ESM’s own routes: new locations are named after the street (the site name goes in Title, D-05) and the member delete removes only the first member (one call per location, D-07).', bold=True, size=10, color=NAVY)
 p('New since the reuse document: three direct writes in the coworker that were not listed before (D-06 location tidy-up in document plans, D-07 Undo removing locations, D-08 promotion items deleted before line removal), and a latent defect in the custom eligibility engine (R-02: the address-status context points to a field that does not exist).', size=9.5)
 
 # ================================================================== 3 register
 doc.add_heading('3. Register', 1)
-table(['ID', 'Deviation', 'Category', 'Reason', 'Standard ESM / CME alternative', 'Decision', 'Status after the 14 Nov build'],
+table(['ID', 'Deviation', 'Category', 'Reason', 'Standard ESM / CME alternative', 'Decision', 'Status on 15 November'],
       [[r['id'], r['title'], r['cat'], r['reason'], r['esm'], r['decision'], STATUS.get(r['id'], 'Kept.')] for r in REG],
       [1.1, 4.0, 1.5, 1.3, 8.4, 1.8, 6.6], font=7)
 
@@ -105,7 +108,7 @@ table(['Area', 'Result'], [
 ], [4.0, 20.7], font=8.5)
 
 doc.add_heading('4. Design of the recommended changes', 1)
-p('Status: built and deployed on 14 November (see 3b). The designs below are kept as written, with the findings of the build in 3b.', italic=True, size=9.5, color=GREY)
+p('Status: built and deployed on 14–15 November (see 3b). The designs below are kept as written; where the build differed (for example the gate at apply, which turned out to be needed), 3b and section 5 record it.', italic=True, size=9.5, color=GREY)
 
 doc.add_heading('4.1 Catalog through the standard offers route (R-01)', 2)
 table(['Topic', 'Design'], [
@@ -155,17 +158,20 @@ table(['Where', 'Label'], [
     ['Coworker cards', 'Each figure names its source (ESM price, ESM eligibility, estimate)'],
 ], [5.0, 19.7], font=9)
 
-doc.add_heading('4.5 Performance – today, standard and target', 2)
-table(['Operation', 'New UI today', 'Standard ESM route (measured)', 'Target after the change', 'How'], [
-    ['Catalog, first page', 'about 1–2 s (own query)', 'getCartsProducts 9.5 s for 50 products', '1.5 s or less (warm cache)', 'Cache, pre-warm, background pages'],
-    ['Catalog search / filters', 'instant', '3.5 s per search', 'instant', 'Filter the cached list in the browser'],
-    ['Eligibility, 1,240 locations', 'one grouped query (baseline to re-measure before the change)', 'per cart / member: 1,240 evaluations', '2 s or less for up to 25 contexts', 'Evaluate distinct contexts only; cache'],
-    ['Summary page', 'about 2.5 s', '—', 'unchanged', 'Not affected'],
-    ['Setting change without a rule', 'no call', 'one call per change', 'unchanged', 'Not affected'],
-    ['Create custom discount', 'direct insert', 'postCartsDiscounts', 'no more than 1 s slower', 'One handler call'],
-    ['Add sites to a group', 'one transaction', 'AddMem_ToQG per group', 'same for up to 200; background with progress above', 'Standard procedures, batch path'],
-], [4.0, 4.4, 5.2, 5.0, 6.1], font=8.5)
-p('All targets are measured on the 1,240-location Northgate quote and the 1,670-site load-test quote, before and after the change, and recorded in this document.', size=9.5)
+doc.add_heading('4.5 Performance – before, target and measured after the build', 2)
+table(['Operation', 'Before', 'Standard ESM route (measured)', 'Target', 'Measured after the build (esm264)'], [
+    ['Catalog, first page', 'about 1–2 s (own query)', 'getCartsProducts 9.5 s for 50 products', '1.5 s or less (warm cache)', 'CpqCartGetOffers about 3.4 s, loaded in parallel with the quote context (also 3.4 s), so opening a quote is not slower; cached 15 min in the browser'],
+    ['Catalog search / filters', 'instant', '3.5 s per search', 'instant', 'instant (filters the cached list in the browser)'],
+    ['Eligibility, 1,240 locations', 'one grouped query', 'per cart / member: 1,240 evaluations', '2 s or less for up to 25 contexts', '0.1–0.3 s server time for 20 contexts; about 1.5 s with the network; 1,670 locations (1 context) 0.07 s'],
+    ['Summary page', 'about 2.5 s', '—', 'unchanged', 'unchanged'],
+    ['Setting change without a rule', 'no call', 'one call per change', 'unchanged', 'unchanged'],
+    ['Create custom discount', 'direct insert', 'postCartsDiscounts', 'no more than 1 s slower', 'postCartsDiscounts 1.2 s where no hold applies; held discounts unchanged'],
+    ['Create Enterprise Quote', 'about 2 s (direct insert)', 'B2BCmexCreateQuoteInvocable', '—', 'about 23 s (ESM’s cart set-up)'],
+    ['Reprice a large quote', 'priceCart in chunks from the screen', 'ESM background bulk pricing', 'no screen loop', '170 root lines in 1 min 40 s to 3.5 min (ESM’s queue), progress shown; up to 20 lines in one call'],
+    ['Open a bundle', 'about 1.1 s server (own catalog read)', 'getCartsItems', '—', '2.4 s warm (13.5 s cold), once per bundle and session'],
+    ['Add sites to a group', 'one transaction', 'AddMem_ToQG per group', 'same for up to 200; background above', 'through AddMem_ToQG / create_NewGroupAssignMembers; live tested'],
+], [3.6, 3.8, 4.4, 3.6, 9.3], font=8)
+p('Measured on the Northgate quotes (1,240 and 1,242 locations), the 170-line and 1,670-site load-test quotes and a scratch quote, from this sandbox (timings with the network include about 1.3 s of tool overhead).', size=9.5)
 
 doc.add_heading('4.6 Test plan', 2)
 table(['Test', 'What it proves', 'Pass when'], [
@@ -204,14 +210,15 @@ doc.add_heading('6. Keeping every deviation documented (governance)', 1)
 table(['Control', 'How it works'], [
     ['One register', 'docs/DEVIATIONS.md in the repository is the source of truth, generated from the same data as this document. No deviation without an ID.'],
     ['Marked in the code', 'Each deviating method carries a comment “ESM-DEVIATION D-nn / R-nn” so a reviewer finds the reasoning from the code and the code from the register.'],
-    ['Pipeline check', 'The build fails on insert, update or delete of ESM objects (vlocity_cmt objects, Quote, QuoteLineItem, quote members, discounts, promotions) outside an allow-list of register IDs, and flags new queries on ESM objects without an ID.'],
+    ['Pipeline check', 'tools/check_esm_writes.py runs on every pull request (.github/workflows/esm-governance.yml) and fails when non-test Apex writes records without an ESM-DEVIATION marker, unless the write is on the app’s own records or inside a unit-test stand-in. Today: 27 writes, all explained.'],
     ['Pull request template', 'Every change answers: does it deviate from standard ESM? If yes: register ID, the standard alternative, the reasoning, evidence (measurement or test), and an ESM solution architect as reviewer.'],
     ['Upgrade review', 'At each ESM upgrade the register is re-checked: contract tests for custom reads, and each Extension or gap item re-tested against the new release (for example whether ESM now holds a discount until approval).'],
-    ['Product feedback', 'Gaps go to ESM Product: hold-until-approved discounts, line-scoped promotion removal, bulk eligibility, a whole-quote query API, location duplicate and naming behaviour.'],
+    ['Product feedback', 'Gaps go to ESM Product: hold-until-approved discounts, line-scoped promotion removal, bulk eligibility (and the matrix check at apply), a whole-quote query API, locations named after the street, the member delete removing only the first member.'],
 ], [4.0, 20.7], font=9)
 
 # ================================================================== 7 sequence
-doc.add_heading('7. Order of work', 1)
+doc.add_heading('7. Order of work – all done', 1)
+p('Every step below was built, deployed to esm264 and tested on 14–15 November.', size=9.5, color=GREY)
 table(['#', 'Change', 'Register IDs', 'Effort'], [
     ['1', 'Bulk Eligibility API: DataRaptor spike, API, Add products, Apply, coworker; labels', 'R-02', '3–4 days'],
     ['2', 'Catalog through the standard offers route with cache and pre-warm', 'R-01, N-05', '3 days'],
@@ -219,7 +226,7 @@ table(['#', 'Change', 'Register IDs', 'Effort'], [
     ['4', 'Quote groups and members through ESM procedures', 'D-04', '2–3 days'],
     ['5', 'Location tidy-up and Undo through ESM member procedures', 'D-05, D-06, D-07', '1–2 days'],
     ['6', 'Promotion removal through the standard route', 'D-08', '1 day'],
-    ['7', 'Custom discount creation through postCartsDiscounts; hold on ESM extension points', 'D-01', '3–5 days'],
+    ['7', 'Custom discount creation through postCartsDiscounts where no hold applies; the hold kept as an accepted custom solution', 'D-01', '3–5 days'],
     ['8', 'Create Enterprise Quote through ESM', 'D-03', '1–2 days'],
     ['9', 'Edit fallback, applied promotions, bulk repricing, bundle tree; remove unused code', 'D-09, R-08, R-09, R-10, R-16, R-17', '2–3 days'],
     ['10', 'Pipeline check, code markers, pull request template', '6', '0.5–1 day'],
@@ -229,7 +236,7 @@ doc.save(HERE + 'ESM_Custom_Deviation_Register.docx')
 
 # ================================================================== markdown register for the repository
 md = ['# ESM deviation register', '', 'Every place the code deviates from standard ESM / CME APIs, integration procedures and actions. Generated with the Word document “ESM_Custom_Deviation_Register.docx”. Mark deviating code with `ESM-DEVIATION <ID>`.', '']
-md += ['| ID | Deviation | Category | Reason | Decision | Status after the 14 Nov build | Where |', '|---|---|---|---|---|---|---|']
+md += ['| ID | Deviation | Category | Reason | Decision | Status on 15 November | Where |', '|---|---|---|---|---|---|---|']
 md += [f"| {r['id']} | {r['title']} | {r['cat']} | {r['reason']} | {r['decision']} | {STATUS.get(r['id'], 'Kept.')} | {r['where']} |" for r in REG]
 md += ['', '## Reasoning', '']
 for r in REG:

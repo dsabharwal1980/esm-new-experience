@@ -48,7 +48,7 @@ The Location tab lists every location with its group, address, access type and a
 ### Add sites
 
 1. Click Add sites. From a file: drop the customer's Excel or CSV site list (columns are found by their headings: site name, address, town, postcode, site type). One by one: type each site.
-2. ESM creates the locations and skips any address already on the quote. Sites go into the quote group of their type through ESM's group procedures, which also keep the member counts; ESM checks the addresses in the background.
+2. ESM creates the locations and skips any address already on the quote. ESM names a new location after its street; the site name you gave is kept by ESM alongside it, and the screens show and search that name. Sites go into the quote group of their type through ESM's group procedures, which also keep the member counts; ESM checks the addresses in the background.
 
 ![Add sites](user-guide/03b-add-sites.png)
 
@@ -83,16 +83,17 @@ ESM creates the working cart, adds the products and templates and prices it, wit
 
 ![Working cart](user-guide/05-working-cart.png)
 
-1. Configure: change the offer's settings; settings with a rule symbol apply ESM's rules straight away and show what else changed; everything is saved and priced once on Save.
+1. Bundles: the bundle's lines are shown by level; Add-ons lists the products ESM allows in the bundle that are not added yet, with their price, limits and any rule that blocks them (for example not available when another setting has a value).
+2. Configure: change the offer's settings; settings with a rule symbol apply ESM's rules straight away and show what else changed; everything is saved and priced once on Save.
 
 ![Configure](user-guide/05b-configure.png)
 
-2. Adjust: lower or raise this line's price by percentage or amount (monthly or one-time); each adjustment becomes its own price step and can be removed. Price shows the line's price steps.
+3. Adjust: lower or raise this line's price by percentage or amount (monthly or one-time); each adjustment becomes its own price step and can be removed. Price shows the line's price steps.
 
 ![Adjust price](user-guide/05c-adjust.png)
 
-3. Apply to N locations: first the eligibility check runs; locations ESM's eligibility matrix rejects for these products are left out and the result says how many and why (ESM's own apply does not check this). More than 200 locations are applied in the background.
-4. Cancel discards the working cart; nothing is added to the quote.
+4. Apply to N locations: first the eligibility check runs; locations ESM's eligibility matrix rejects for these products are left out and the result says how many and why (ESM's own apply does not check this). More than 200 locations are applied in the background.
+5. Cancel discards the working cart; nothing is added to the quote.
 
 ## 7. Summary tab
 
@@ -120,7 +121,9 @@ Quote discounts apply to every eligible line, or only to the products they name,
 
 1. Click Discounts in the header. Existing discounts show their status (for example Pre-approved (template)); Remove deletes one through ESM and reprices.
 2. New discount: start from a template or a new discount, give the name the customer sees, what it takes off (% or amount, monthly or one-time), what it applies to, and why it is needed (for the approver).
-3. Send for approval: the discount goes to the deal desk (ESM Discount Approvals) and changes no price until it is approved; once approved you apply it and the quote and its lines are repriced.
+3. Send for approval: the discount goes to the deal desk (ESM Discount Approvals) and changes no price until it is approved; once approved you apply it and the quote and its lines are repriced. This hold is a custom part of the new experience: ESM itself prices a discount as soon as it exists.
+4. Where no approval is needed, a custom discount on every eligible line is created by ESM itself, exactly as ESM's own Create Custom Discount does.
+5. Repricing: after a discount change the quote is repriced by ESM. Large quotes (more than 20 lines) are priced in the background by ESM; the panel shows how many lines are done, and pricing carries on if you close the screen.
 
 ![New discount](user-guide/07b-new-discount.png)
 
@@ -149,7 +152,7 @@ In ESM New Experience + Coworker (Preview) the coworker panel sits next to the s
 1. On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.
 2. On a quote: ask in your own words, for example "What needs attention on this quote?", "Which Leeds stores can take Full Fibre 500?", "Add BT Net 1G with dual resilience to the Leeds distribution centres", "Why is this price what it is?".
 3. To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them. These items are worth a look but do not stop you ordering. Answers about what needs attention, readiness and totals use the same figures as the screens.
-4. Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card's button, and every applied card can be undone. New conversation starts fresh.
+4. Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card's button, and every applied card can be undone through ESM. If a promotion on the lines being undone also covers other lines, ESM removes it and applies it again, so it goes back on the remaining eligible lines. New conversation starts fresh.
 
 ![Coworker on a quote](user-guide/10b-coworker-answer.png)
 
@@ -177,4 +180,4 @@ Works for any customer, catalog and country.
 2. Coworker checks: Custom Metadata Type ESM Coworker Check defines the To check list without code.
 3. Eligibility rules come from ESM's product eligibility matrix (CPQ setting B2BCmexEligibilityMatrixName); a contract test fails in the pipeline if the matrix gets a rule form the screens cannot evaluate.
 4. Optional org cache partition EsmCache (1 MB) speeds up catalog and eligibility.
-5. Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code; the pipeline fails on any unexplained direct write to ESM data.
+5. Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code. The check tools/check_esm_writes.py runs on every pull request (.github/workflows/esm-governance.yml) and fails on any unexplained write to ESM data; the only remaining direct write is the approval hold for custom discounts.

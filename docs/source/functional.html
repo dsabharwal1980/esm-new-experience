@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{overflow:hidden}body{width:1600px;height:1000px;background:#fff;font-family:"DejaVu Sans",Arial,sans-serif;color:#181818;padding:28px 32px}
+h1{font-size:26px;color:#001E5B;letter-spacing:-.3px}
+.sub{font-size:14px;color:#5C5C5C;margin:4px 0 18px}
+.band{display:flex;gap:14px;align-items:stretch;margin-bottom:12px}
+.lbl{width:150px;flex:none;border-radius:10px;padding:12px;font-size:13px;font-weight:700;color:#fff;display:flex;align-items:center}
+.row{flex:1;display:flex;gap:10px}
+.box{flex:1;border-radius:10px;border:1.5px solid #c9d7ee;background:#f4f8fe;padding:10px 12px;font-size:12.5px;line-height:1.35}
+.box b{display:block;font-size:13.5px;color:#001E5B;margin-bottom:4px}
+.step{position:relative}
+.step:not(:last-child)::after{content:"›";position:absolute;right:-9px;top:38%;font-size:22px;color:#0176D3;font-weight:700}
+.cw .box{background:#f2fbf9;border-color:#a7ded6}
+.cw .box b{color:#05675f}
+.esm .box{background:#fff8e8;border-color:#ecd08f}
+.esm .box b{color:#7a5300}
+.users .box{background:#f7f7f7;border-color:#ddd}
+.rules{display:flex;gap:10px;margin-top:6px}
+.rule{flex:1;border-radius:999px;background:#001E5B;color:#fff;font-size:12.5px;padding:8px 14px;text-align:center}
+.arrowdown{text-align:center;color:#0176D3;font-size:12px;margin:-4px 0 6px;font-weight:600}
+</style></head><body>
+<h1>ESM New Experience – functional architecture</h1>
+<div class="sub">What the seller can do, what the coworker does for them, and the ESM capabilities everything runs on. Prototype in the esm264 demo org (Release 264).</div>
+
+<div class="band users"><div class="lbl" style="background:#5C5C5C">People</div><div class="row">
+ <div class="box"><b>Seller (sales user)</b>Builds Enterprise Quotes for multi-site customers; reviews and applies everything.</div>
+ <div class="box"><b>Deal desk approver</b>Approves or rejects custom quote discounts with a reason (queue ESM Discount Approvals).</div>
+ <div class="box"><b>Two apps, one experience</b>ESM New Experience (Preview) – screens only. ESM New Experience + Coworker (Preview) – the same screens plus the Agentforce coworker.</div>
+</div></div>
+
+<div class="band"><div class="lbl" style="background:#0176D3">Seller journey<br>(the screens keep the control)</div><div class="row">
+ <div class="box step"><b>1 Start a deal</b>Start page: Create Enterprise Quote for a customer on an open or new opportunity; recent quotes.</div>
+ <div class="box step"><b>2 Locations</b>Add sites one by one or from Excel/CSV/PDF; quote groups by site type; filters, paste a list; address and access checks.</div>
+ <div class="box step"><b>3 Add products</b>The offers ESM shows, with list prices up front, filters, eligibility per location from ESM’s matrix with reasons, cart templates.</div>
+ <div class="box step"><b>4 Working cart</b>Bundles by level, settings with rules, promotions, price adjustments, quote discounts; Apply to the locations.</div>
+ <div class="box step"><b>5 Summary</b>One row per root line, totals across locations, price trail, key settings, settings search and filters, export.</div>
+ <div class="box step"><b>6 Discounts</b>Template or custom quote discounts; custom ones go to the deal desk for approval.</div>
+ <div class="box"><b>7 Orders</b>Create Final Orders: primary order and one suborder per location; filters, suborder detail with settings.</div>
+</div></div>
+
+<div class="arrowdown">the coworker works inside these screens and sees what the seller has open ▼▲ its proposals open in the same screens</div>
+
+<div class="band cw"><div class="lbl" style="background:#06A59A">Agentforce coworker<br>(removes the effort)</div><div class="row">
+ <div class="box"><b>Understand</b>Plain-language requests; RFPs, site schedules and emails read into sites and requirements, with exact page, section and row references.</div>
+ <div class="box"><b>Find and check</b>Locations by words, lists, city, access type or group; eligibility with exact counts; the customer's other quotes, installed products and orders.</div>
+ <div class="box"><b>Prepare (proposals)</b>Priced working carts (with promotions), cart templates, discount drafts with a reason, new quote groups, whole document plans, a new deal.</div>
+ <div class="box"><b>Explain</b>How a price was reached, discounts and their impact, what needs attention, what Create Final Orders will create.</div>
+ <div class="box"><b>Seller decides</b>Every proposal is a card: Review in the normal screen, Apply, Undo, Discard. Nothing changes until Apply.</div>
+</div></div>
+
+<div class="band esm"><div class="lbl" style="background:#B07A00">ESM / Communications Cloud<br>(system of record)</div><div class="row">
+ <div class="box"><b>Enterprise Quote</b>Quote members (locations), quote groups, working carts, quote lines.</div>
+ <div class="box"><b>Catalog and pricing</b>BT catalog, B2B price list, pricing plan, promotions, compiled configuration rules.</div>
+ <div class="box"><b>Eligibility</b>Product eligibility matrix (read in bulk, enforced before apply) and site qualification (access checks).</div>
+ <div class="box"><b>Discounts and approvals</b>Quote discounts and the custom-discount approval process.</div>
+ <div class="box"><b>Orders</b>Final orders: primary order and suborders from the quote.</div>
+</div></div>
+
+<div class="rules">
+ <div class="rule">Every price, total and eligibility comes from ESM – never from the AI</div>
+ <div class="rule">Runs as the signed-in user: same access, sharing and approvals</div>
+ <div class="rule">Standard ESM operations only – no custom pricing logic</div>
+ <div class="rule">Separate preview apps – today's ESM app unchanged</div>
+</div>
+</body></html>
