@@ -99,7 +99,8 @@ table(['Area', 'Result'], [
     ['Promotion removal', 'ESM_DeleteAppliedPromotions ignores lineItemIds (tested twice): removing a promotion from some lines of a shared applied promotion is still done directly (D-08).'],
     ['Documents', 'Northgate regression set matches the demo guide; generic files (US, Ireland, Netherlands, list without names, hotel RFP) planned correctly in the live screen.'],
     ['15 November', 'R-09, R-16 and R-17 done (see the register). Coworker counts fixed: location questions about access checks go to Find Locations, and questions about what needs attention, readiness or totals carry the quote-check figures with the message (instructions alone still let the agent answer without looking; it said three and twelve where the screens show 34). Live: 34 locations, 33,792.00 a month, 40,140.00 one-time; checks described as not blocking ordering.'],
-    ['Open items', 'D-01 creation payload; R-08 bundle tree; R-10 background bulk repricing; D-05, D-06, D-08 reduced but not removed.'],
+    ['15 November, later', 'R-10: ESM background bulk pricing; 170-line load-test quote priced 170/170 in 3.5 min (ESM queue; the first run 1 min 40 s); a deliberately wrong line was restored to its price; items must be the root lines\' asset reference ids (line ids run but price nothing). R-08: bundle structure from ESM getCartsItems, the same 11 entries and prices for BT Net Managed; 2.4 s warm (13.5 s cold), fetched once per bundle per session. D-01: the custom discount request captured from ESM\'s own screen and reproduced; used when no approval hold applies.'],
+    ['Open items', 'D-01: held discounts and discounts on chosen products still direct; D-05, D-06, D-08 reduced but not removed.'],
 ], [4.0, 20.7], font=8.5)
 
 doc.add_heading('4. Design of the recommended changes', 1)
