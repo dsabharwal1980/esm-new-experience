@@ -232,6 +232,7 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
             if (!todo.isEmpty()) {
                 EsmCoworkerStore.status(r.Id, 'Removing ' + todo.size() + ' existing lines to replace them with ' + l.get('productName') + '…');
                 EsmCwEsm.deleteLines(quoteId, todo);
+                EsmCwEsm.rememberShared(res);
                 gone.addAll(todo);
                 res.put('replacedIds', new List<String>(gone));
                 EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null);
@@ -272,6 +273,7 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
     /** Waits for ESM's background jobs, records the lines added (for Undo), removes the working carts. */
     void finish(ESM_Coworker_Request__c r, String quoteId, Map<String, Object> pl, Map<String, Object> res) {
         if (i < 30 && EsmCwEsm.asyncRunning(quoteId)) { EsmCoworkerStore.status(r.Id, 'ESM is applying in the background… (' + (i + 1) + ' min)'); next(new EsmCoworkerPlanJob(requestId, pid, 'finish', i + 1), 1); return; }
+        if (EsmCwEsm.reapplyNext(quoteId, res)) { EsmCoworkerStore.status(r.Id, 'ESM is applying a promotion again to the other lines…'); EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null); next(new EsmCoworkerPlanJob(requestId, pid, 'finish', i), 0); return; }
         EsmCoworkerStore.status(r.Id, 'Finishing…');
         Datetime cutoff = Datetime.newInstance((Long) res.get('cutoff'));
         Set<Id> products = new Set<Id>();
@@ -304,7 +306,7 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
 
     void undoLines(ESM_Coworker_Request__c r, String quoteId, Map<String, Object> res) {
         List<String> roots = EsmCoworkerStore.strs(res.get('rootIds'));
-        if (!roots.isEmpty()) { EsmCoworkerStore.status(r.Id, 'ESM is removing ' + roots.size() + ' lines…'); EsmCwEsm.deleteLines(quoteId, roots); }
+        if (!roots.isEmpty()) { EsmCoworkerStore.status(r.Id, 'ESM is removing ' + roots.size() + ' lines…'); EsmCwEsm.deleteLines(quoteId, roots); EsmCwEsm.rememberShared(res); EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null); }
         next(new EsmCoworkerPlanJob(requestId, pid, 'undowait', 0), roots.isEmpty() ? 0 : 1);
     }
 
@@ -314,6 +316,8 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         Integer still = roots.isEmpty() ? 0 : [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :roots];
         if (still > 0 && i < 15) { EsmCoworkerStore.status(r.Id, 'ESM is removing ' + still + ' lines…'); next(new EsmCoworkerPlanJob(requestId, pid, 'undowait', i + 1), 1); return; }
         if (still > 0) throw new EsmCwEsm.EsmCallException(still + ' lines are still on the quote; try Undo again.');
+        // a promotion these lines shared with others goes back on the remaining lines through ESM, one per run
+        if (EsmCwEsm.reapplyNext(r.Quote__c, res)) { EsmCoworkerStore.status(r.Id, 'ESM is applying the promotion again to the other lines…'); EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null); next(new EsmCoworkerPlanJob(requestId, pid, 'undowait', i), 0); return; }
         Map<String, Object> created = res.get('createdMembers') == null ? new Map<String, Object>() : (Map<String, Object>) res.get('createdMembers');
         if (!created.isEmpty()) {
             List<Id> ids = new List<Id>();

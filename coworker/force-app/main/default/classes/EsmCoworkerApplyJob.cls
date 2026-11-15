@@ -105,7 +105,7 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
         if (kind == 'cart') {
             List<String> roots = EsmCoworkerStore.strs(res.get('rootIds'));
             EsmCoworkerStore.status(r.Id, 'Removing ' + roots.size() + ' lines…');
-            if (!roots.isEmpty()) EsmCwEsm.deleteLines(quoteId, roots);
+            if (!roots.isEmpty()) { EsmCwEsm.deleteLines(quoteId, roots); EsmCwEsm.rememberShared(res); EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, null); }
             EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => roots.isEmpty() ? 'Undone' : 'Undoing' }, roots.isEmpty() ? null : 'ESM is removing ' + roots.size() + ' lines…');
             if (!roots.isEmpty()) next(new EsmCoworkerApplyJob(requestId, pid, 'undocheck', 0), 0);
         } else if (kind == 'discount') {
@@ -128,6 +128,10 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
     void undoCheck(ESM_Coworker_Request__c r, Map<String, Object> res) {
         List<String> roots = EsmCoworkerStore.strs(res.get('rootIds'));
         Integer still = [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :roots];
+        if (still == 0 && EsmCwEsm.reapplyNext(r.Quote__c, res)) {   // a shared promotion goes back on the other lines through ESM, one per run
+            EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'result' => res }, 'ESM is applying the promotion again to the other lines…');
+            next(new EsmCoworkerApplyJob(requestId, pid, 'undocheck', attempt), 0); return;
+        }
         if (still == 0) { EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => 'Undone' }, null); return; }
         if (attempt >= 15) { EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => 'Applied', 'error' => still + ' lines are still on the quote; ESM may still be working. Try Undo again.' }, null); return; }
         next(new EsmCoworkerApplyJob(requestId, pid, 'undocheck', attempt + 1), 1);

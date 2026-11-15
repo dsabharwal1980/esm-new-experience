@@ -85,6 +85,28 @@ public with sharing class EsmCwEsm {
      * ESM will not delete a line that still has an active promotion ("delete the promotion(s) first"). Before the coworker removes
      * lines it added, it removes the promotion entries of exactly those lines (and their child lines). Quote discounts are not touched.
      */
+    /** Promotions removed whole because they also covered other lines: to apply again once these lines are gone. */
+    public static List<String> sharedRemoved = new List<String>();
+
+    /** Remembers the shared promotions just removed on the card's result, for reapplyNext. */
+    public static void rememberShared(Map<String, Object> res) {
+        if (sharedRemoved.isEmpty()) return;
+        Set<String> all = new Set<String>(EsmCoworkerStore.strs(res.get('reapplyPromotions')));
+        all.addAll(sharedRemoved);
+        res.put('reapplyPromotions', new List<String>(all));
+        sharedRemoved = new List<String>();
+    }
+
+    /** Applies the next remembered shared promotion again through ESM (one per run, within ESM's limits). True when one was applied. */
+    public static Boolean reapplyNext(String quoteId, Map<String, Object> res) {
+        List<String> todo = EsmCoworkerStore.strs(res.get('reapplyPromotions'));
+        if (todo.isEmpty()) return false;
+        String promo = todo.remove(0);
+        res.put('reapplyPromotions', todo);
+        applyPromotion(quoteId, promo);
+        return true;
+    }
+
     public static Integer clearPromotions(String quoteId, List<String> rootIds) {
         List<String> valid = new List<String>();
         if (rootIds != null) for (String r : rootIds) if (r != null && Pattern.matches('[a-zA-Z0-9]{15}|[a-zA-Z0-9]{18}', r)) valid.add(r);
@@ -99,20 +121,20 @@ public with sharing class EsmCwEsm {
             WHERE vlocity_cmt__QuoteAppliedPromotionId__r.vlocity_cmt__QuoteId__c = :quoteId
               AND vlocity_cmt__QuoteAppliedPromotionId__r.vlocity_cmt__PromotionId__r.RecordType.DeveloperName = 'Promotion'
               AND vlocity_cmt__QuoteLineItemId__c IN :lineIds LIMIT 9000];
-        // an applied promotion that covers only these lines is removed with ESM's standard procedure (it also reprices and
-        // reverses the promotion's attribute changes). ESM has no removal for some lines of a shared applied promotion: its
-        // lineItemIds input is not honoured (tested in esm264), so only then are these lines' own items removed
-        // (ESM-DEVIATION D-08, reduced to the shared case).
+        // ESM removes an applied promotion only as a whole (ESM_DeleteAppliedPromotions and deleteAppliedPromoItems both ignore
+        // which lines are named, tested 15 Nov), and will not delete a line that still has one. So every applied promotion on
+        // these lines is removed through ESM; one that also covers other lines is applied again through ESM once these lines
+        // are gone (reapplyNext), so ESM puts it back on the remaining eligible lines. Nothing is deleted directly (D-08 resolved).
         Set<Id> applied = new Set<Id>();
         for (vlocity_cmt__QuoteAppliedPromotionItem__c it : items) applied.add(it.vlocity_cmt__QuoteAppliedPromotionId__c);
         Set<Id> shared = new Set<Id>();
         for (AggregateResult ar : [SELECT vlocity_cmt__QuoteAppliedPromotionId__c a FROM vlocity_cmt__QuoteAppliedPromotionItem__c
                                    WHERE vlocity_cmt__QuoteAppliedPromotionId__c IN :applied AND vlocity_cmt__QuoteLineItemId__c NOT IN :lineIds GROUP BY vlocity_cmt__QuoteAppliedPromotionId__c])
             shared.add((Id) ar.get('a'));
-        List<vlocity_cmt__QuoteAppliedPromotionItem__c> own = new List<vlocity_cmt__QuoteAppliedPromotionItem__c>();
-        for (Id a : applied) if (!shared.contains(a)) ip('ESM_DeleteAppliedPromotions', new Map<String, Object>{ 'cartId' => quoteId, 'id' => a, 'isAsync' => false });
-        for (vlocity_cmt__QuoteAppliedPromotionItem__c it : items) if (shared.contains(it.vlocity_cmt__QuoteAppliedPromotionId__c)) own.add(it);
-        if (!own.isEmpty()) delete own;
+        if (!shared.isEmpty())
+            for (vlocity_cmt__QuoteAppliedPromotion__c ap : [SELECT vlocity_cmt__PromotionId__c FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE Id IN :shared AND vlocity_cmt__PromotionId__c != null])
+                sharedRemoved.add(String.valueOf(ap.vlocity_cmt__PromotionId__c));
+        for (Id a : applied) ip('ESM_DeleteAppliedPromotions', new Map<String, Object>{ 'cartId' => quoteId, 'id' => a, 'isAsync' => false });
         return items.size();
     }
 
