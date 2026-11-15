@@ -14,7 +14,7 @@ URL = {'01-start': 'f05229b8-f339-4d67-a0f3-4dfa09d36cb7', '02-create-quote': '4
        '05b-configure': '48ca6dff-fd1e-4fa0-a9e4-7cdb6bec6e8a', '05c-adjust': '78c0ba71-d2eb-48a4-b0e3-33f742b62e49', '06-summary': 'd84230c6-90f9-45d7-a19c-291ee336afbc',
        '06b-price-steps': 'c601f79c-8fca-48f2-a46c-937ce71ce694', '06c-settings': '4debb8af-9646-4fa2-9aa8-dd83084f8bda', '07-discounts': 'ed678c37-6820-48ef-834a-35572c2a66f0',
        '07b-new-discount': '4fe79a76-abf6-4b4b-8e5e-918616d80ffc', '08-final-orders': '052758e9-577e-4788-a93d-011c5bc9f041', '08b-orders': '9d0c0f5a-c621-4964-932a-5f001acaf6fd',
-       '10-coworker-start': '3cb3af49-fb1d-4507-b1d9-de77292a3b5d', '10b-coworker-answer': '3a9edfc3-8e57-44b2-83b7-7f41b0d1646e', '11-document-plan': '2464bef2-5687-44e1-9397-0980a2ce74a6',
+       '10-coworker-start': 'cded53f5-0d2b-4a15-b953-c839b54469de', '10b-coworker-answer': '3a9edfc3-8e57-44b2-83b7-7f41b0d1646e', '11-document-plan': '2464bef2-5687-44e1-9397-0980a2ce74a6',
        '11b-review-plan': '2a18ff48-e6a5-4f09-bb89-1eeb407aa535'}
 
 # (title, intro, [items]); item = ('step', text) | ('img', key, caption) | ('note', text) | ('h', subheading)
@@ -83,7 +83,7 @@ G = [
    ('img', '10-coworker-start', 'Coworker on the start page'),
    ('step', 'On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.'),
    ('step', 'On a quote: ask in your own words, for example "What needs attention on this quote?", "Which Leeds stores can take Full Fibre 500?", "Add BT Net 1G with dual resilience to the Leeds distribution centres", "Why is this price what it is?".'),
-   ('step', 'To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them.'),
+   ('step', 'To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them. These items are worth a look but do not stop you ordering. Answers about what needs attention, readiness and totals use the same figures as the screens.'),
    ('step', 'Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card\'s button, and every applied card can be undone. New conversation starts fresh.'),
    ('img', '10b-coworker-answer', 'Coworker on a quote')]),
  ('Quote from a document (RFP, spreadsheet, CSV)', 'Works for any customer, catalog and country.', [

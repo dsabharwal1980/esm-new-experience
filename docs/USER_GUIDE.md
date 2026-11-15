@@ -148,7 +148,7 @@ In ESM New Experience + Coworker (Preview) the coworker panel sits next to the s
 
 1. On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.
 2. On a quote: ask in your own words, for example "What needs attention on this quote?", "Which Leeds stores can take Full Fibre 500?", "Add BT Net 1G with dual resilience to the Leeds distribution centres", "Why is this price what it is?".
-3. To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them.
+3. To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them. These items are worth a look but do not stop you ordering. Answers about what needs attention, readiness and totals use the same figures as the screens.
 4. Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card's button, and every applied card can be undone. New conversation starts fresh.
 
 ![Coworker on a quote](user-guide/10b-coworker-answer.png)
