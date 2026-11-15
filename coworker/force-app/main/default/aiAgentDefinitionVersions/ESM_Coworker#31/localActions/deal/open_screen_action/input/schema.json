@@ -1,0 +1,28 @@
+{
+  "required" : [ "requestId", "screen" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "note" : {
+      "title" : "Note",
+      "description" : "One short sentence for the card. Leave empty when not needed.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "screen" : {
+      "title" : "Screen",
+      "description" : "finalOrders, orders, addSites, discounts or newDeal.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

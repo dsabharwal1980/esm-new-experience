@@ -1,0 +1,21 @@
+{
+  "required" : [ "requestId" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "groupName" : {
+      "title" : "Group Name",
+      "description" : "Name for the new group if the user gave one. Leave empty otherwise.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

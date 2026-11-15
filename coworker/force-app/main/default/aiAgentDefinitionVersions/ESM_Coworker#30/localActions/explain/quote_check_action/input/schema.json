@@ -1,0 +1,14 @@
+{
+  "required" : [ "requestId" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

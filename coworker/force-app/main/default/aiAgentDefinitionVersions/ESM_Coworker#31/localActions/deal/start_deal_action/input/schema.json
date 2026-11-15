@@ -1,0 +1,42 @@
+{
+  "required" : [ "requestId" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "accountName" : {
+      "title" : "Account Name",
+      "description" : "Customer name or words of it. Leave empty for the customer of the open quote.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "newOpportunityName" : {
+      "title" : "New Opportunity Name",
+      "description" : "Name for a new opportunity when the user wants one. Leave empty otherwise.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "opportunityName" : {
+      "title" : "Opportunity Name",
+      "description" : "Words of an existing opportunity to use. Leave empty when not given.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "quoteName" : {
+      "title" : "Quote Name",
+      "description" : "Quote name when the user gave one. Leave empty otherwise.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

@@ -1,0 +1,21 @@
+{
+  "required" : [ "requestId" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "discountName" : {
+      "title" : "Discount Name",
+      "description" : "Discount name or words if the user names one, for example 10% or BT Net. Leave empty otherwise.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

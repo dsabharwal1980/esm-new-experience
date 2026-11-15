@@ -1,0 +1,49 @@
+{
+  "required" : [ "requestId", "value" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "charge" : {
+      "title" : "Charge",
+      "description" : "recurring (monthly) or oneTime.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "method" : {
+      "title" : "Method",
+      "description" : "percent or amount.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "productNames" : {
+      "title" : "Product Names",
+      "description" : "Offer names or words it applies to, comma separated; empty for all lines.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "reason" : {
+      "title" : "Reason",
+      "description" : "The customer's reason in the user's words, for the approver; empty if not given.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "value" : {
+      "title" : "Value",
+      "description" : "The discount size as a number, for example 8 for 8%.",
+      "lightning:type" : "lightning__numberType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

@@ -14,15 +14,20 @@ public with sharing class EsmCw_QuoteCheck {
             try {
                 ESM_Coworker_Request__c r = EsmCoworkerStore.load(i.requestId);
                 EsmCoworkerStore.status(r.Id, 'Checking the quote…');
-                Map<String, Object> ins = EsmCoworkerApi.insights(r.Quote__c);
-                Map<String, Object> sum = EsmCartApi.getSummaryLines(r.Quote__c, '1', '1', null, null);
-                List<String> lines = new List<String>{ 'Quote totals: ' + EsmCoworkerStore.money(sum.get('recurringTotal')) + ' a month, ' + EsmCoworkerStore.money(sum.get('oneTimeTotal')) + ' one-time, ' + sum.get('total') + ' quote lines.' };
-                for (Object x : (List<Object>) ins.get('items')) lines.add('- ' + ((Map<String, Object>) x).get('title'));
-                if (((List<Object>) ins.get('items')).isEmpty()) lines.add('Nothing needs attention.');
-                o.check = String.join(lines, '\n');
+                o.check = describe(r.Quote__c);
             } catch (Exception e) { o.check = 'Could not check the quote: ' + e.getMessage(); }
             outs.add(o);
         }
         return outs;
+    }
+
+    /** Totals and the items that need attention (the same checks as the To check list in the panel). */
+    public static String describe(Id quoteId) {
+        Map<String, Object> ins = EsmCoworkerApi.insights(quoteId);
+        Map<String, Object> sum = EsmCartApi.getSummaryLines(quoteId, '1', '1', null, null);
+        List<String> lines = new List<String>{ 'Quote totals: ' + EsmCoworkerStore.money(sum.get('recurringTotal')) + ' a month, ' + EsmCoworkerStore.money(sum.get('oneTimeTotal')) + ' one-time, ' + sum.get('total') + ' quote lines.' };
+        for (Object x : (List<Object>) ins.get('items')) lines.add('- ' + ((Map<String, Object>) x).get('title'));
+        if (((List<Object>) ins.get('items')).isEmpty()) lines.add('Nothing needs attention.');
+        return String.join(lines, '\n');
     }
 }

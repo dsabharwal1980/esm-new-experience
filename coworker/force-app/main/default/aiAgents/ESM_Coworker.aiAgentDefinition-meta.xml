@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AiAgentDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
+    <agentDSLEnabled>true</agentDSLEnabled>
+    <agentDescription>Coworker inside the ESM New Experience screens: starts deals, finds and checks quote locations and offers, prepares working carts, discount drafts and quote groups as proposals the user applies, explains prices and what needs attention, knows the customer&apos;s other quotes, installed products and orders, and says what Create Final Orders will create.</agentDescription>
+    <agentType>AgentforceEmployeeAgent</agentType>
+    <logPrivateConversationData>false</logPrivateConversationData>
+    <richContentEnabled>true</richContentEnabled>
+    <type>InternalCopilot</type>
+</AiAgentDefinition>

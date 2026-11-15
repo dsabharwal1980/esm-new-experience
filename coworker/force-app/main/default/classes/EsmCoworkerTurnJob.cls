@@ -55,6 +55,14 @@ public with sharing class EsmCoworkerTurnJob implements Queueable, Database.Allo
             } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
             finally { EsmCoworkerStore.quiet = false; }
         }
+        // questions about what needs attention, readiness or totals: the checks run here, so the answer always has the real figures
+        if (r.Quote__c != null && Pattern.compile('(?i)attention|to check|needs? (checking|looking)|issues?|problems?|ready|totals?|wrong|missing').matcher(r.Request_Text__c == null ? '' : r.Request_Text__c).find()) {
+            try {
+                EsmCoworkerStore.quiet = true;
+                facts += '\nQuote check facts for this quote (quote these figures exactly; they are current):\n' + EsmCw_QuoteCheck.describe(r.Quote__c);
+            } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
+            finally { EsmCoworkerStore.quiet = false; }
+        }
         return '[request ' + r.Name + '] ' + String.join(parts, ' · ') + facts + '\nUser: ' + r.Request_Text__c;
     }
 }
