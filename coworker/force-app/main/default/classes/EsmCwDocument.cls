@@ -214,8 +214,8 @@ public with sharing class EsmCwDocument {
         for (Integer i = 0; i < names.size(); i += 800) {
             List<String> chunk = new List<String>();
             for (Integer k = i; k < Math.min(names.size(), i + 800); k++) chunk.add(names[k]);
-            for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name IN :chunk])
-                byName.put(m.Name.toLowerCase(), m);
+            for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND (Name IN :chunk OR vlocity_cmt__Title__c IN :chunk)])
+                byName.put(EsmCartApi.siteName(m).toLowerCase(), m);
         }
         Map<Integer, String> matched = new Map<Integer, String>();
         List<Row> rest = new List<Row>();

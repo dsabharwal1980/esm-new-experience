@@ -65,7 +65,8 @@ private class EsmCoworkerDocTest {
             if (key == 'b2bExpress_DeleteMembers') {
                 List<Id> ids = new List<Id>();
                 for (Object o : (List<Object>) input.get('MemberIds')) ids.add((Id) String.valueOf(((Map<String, Object>) o).get('Id')));
-                delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids];
+                // as ESM: its delete step takes only the first member (MemberIds|1)
+                if (!ids.isEmpty()) delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id = :ids[0]];
             }
             if (key == 'AddMem_ToQG') {
                 List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
@@ -80,7 +81,7 @@ private class EsmCoworkerDocTest {
                 List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
                 for (Object o : (List<Object>) JSON.deserializeUntyped(String.valueOf(params.get('members')))) {
                     Map<String, Object> m = (Map<String, Object>) o;
-                    ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__QuoteId__c = String.valueOf(params.get('quoteId')),
+                    ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__Title__c = (String) m.get('vlocity_cmt__Title__c'), vlocity_cmt__QuoteId__c = String.valueOf(params.get('quoteId')),
                         vlocity_cmt__StreetAddress__c = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
                 }
                 insert ms;
@@ -206,7 +207,7 @@ private class EsmCoworkerDocTest {
             f.finish(null);
             p = EsmCoworkerStore.proposal(EsmCoworkerStore.load(rid), 'p1');
             System.assertEquals('Applied', p.get('state'), JSON.serialize(p.get('result')));
-            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York'], 'renamed to the customer site name');
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__Title__c = 'Store 1301 York'], 'the customer site name is kept by ESM in Title');
             System.assert(fake.calls.contains('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable'));
             System.assert(fake.calls.contains('AddMem_ToQG'), 'the retail store goes into the Retail stores group through ESM');
             // undo: lines first, then the locations it created (its own limits, as each step runs as its own job in the org)
@@ -222,7 +223,7 @@ private class EsmCoworkerDocTest {
             w.finish(null);
             Test.stopTest();
             System.assertEquals('Undone', EsmCoworkerStore.proposal(EsmCoworkerStore.load(rid), 'p1').get('state'));
-            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Store 1301 York']);
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__Title__c = 'Store 1301 York']);
             System.assert(fake.calls.contains('b2bExpress_DeleteMembers'), 'undo removes the locations through ESM');
         }
     }

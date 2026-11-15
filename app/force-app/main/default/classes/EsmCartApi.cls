@@ -1182,7 +1182,7 @@ global with sharing class EsmCartApi {
             Id pid = (Id) pa.get('pid');
             Map<String, Map<String, Object>> buckets = new Map<String, Map<String, Object>>();
             // a line on a quote group stands for every location in the group; a member line for one location
-            for (QuoteLineItem l : Database.query('SELECT Id, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :pid AND vlocity_cmt__ParentItemId__c = null' + priced + mw + ' LIMIT 5000')) {
+            for (QuoteLineItem l : Database.query('SELECT Id, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :pid AND vlocity_cmt__ParentItemId__c = null' + priced + mw + ' LIMIT 5000')) {
                 String grp = l.vlocity_cmt__QuoteGroupId__c == null ? '' : String.valueOf(l.vlocity_cmt__QuoteGroupId__c);
                 // in a working cart every root line is its own line (clones, separate configurations); on the quote, identical lines are summarised
                 String k = isCart ? String.valueOf(l.Id) : String.valueOf(l.vlocity_cmt__RecurringCalculatedPrice__c) + '|' + String.valueOf(l.vlocity_cmt__OneTimeCalculatedPrice__c) + '|' + grp;
@@ -1190,7 +1190,7 @@ global with sharing class EsmCartApi {
                 if (!buckets.containsKey(k)) buckets.put(k, new Map<String, Object>{ 'pid' => pid, 'pname' => pa.get('pname'), 'r' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'o' => l.vlocity_cmt__OneTimeCalculatedPrice__c, 'c' => 0, 'rep' => l.Id,
                     'member' => l.vlocity_cmt__QuoteGroupId__c != null ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
                     'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => new List<Object>(),
-                    'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null });
+                    'site' => siteName(l.vlocity_cmt__QuoteMemberId__r) });
                 Map<String, Object> bk = buckets.get(k); bk.put('c', (Integer) bk.get('c') + n);
                 if (l.vlocity_cmt__QuoteGroupId__c == null && l.vlocity_cmt__QuoteMemberId__c != null && ((List<Object>) bk.get('memberIds')).size() < 2000) ((List<Object>) bk.get('memberIds')).add(l.vlocity_cmt__QuoteMemberId__c);
             }
@@ -1296,10 +1296,10 @@ global with sharing class EsmCartApi {
         for (String t : ts) {
             String lt = likeLit(t);
             Set<Id> viaGroup = new Set<Id>();
-            for (AggregateResult ar : Database.query('SELECT vlocity_cmt__QuoteGroupId__c g FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null AND (Name LIKE ' + lt +
+            for (AggregateResult ar : Database.query('SELECT vlocity_cmt__QuoteGroupId__c g FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null AND (Name LIKE ' + lt + ' OR vlocity_cmt__Title__c LIKE ' + lt +
                     ' OR vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__PostalCode__c LIKE ' + lt + ' OR vlocity_cmt__StreetAddress__c LIKE ' + lt + ') GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 500'))
                 viaGroup.add((Id) ar.get('g'));
-            out += ' AND (Product2.Name LIKE ' + lt + ' OR Product2.ProductCode LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.Name LIKE ' + lt +
+            out += ' AND (Product2.Name LIKE ' + lt + ' OR Product2.ProductCode LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.Name LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c LIKE ' + lt +
                 ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__PostalCode__c LIKE ' + lt +
                 ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__StreetAddress__c LIKE ' + lt + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE ' + lt +
                 (viaGroup.isEmpty() ? '' : ' OR vlocity_cmt__QuoteGroupId__c IN ' + idList(viaGroup)) + ')';
@@ -1488,11 +1488,11 @@ global with sharing class EsmCartApi {
         Integer ti = 0;
         for (String t : terms(search)) {
             String b = 'term' + ti++; binds.put(b, '%' + t + '%');
-            w += ' AND (Name LIKE :' + b + ' OR vlocity_cmt__StreetAddress__c LIKE :' + b + ' OR vlocity_cmt__City__c LIKE :' + b + ' OR vlocity_cmt__PostalCode__c LIKE :' + b + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE :' + b + ')';
+            w += ' AND (Name LIKE :' + b + ' OR vlocity_cmt__Title__c LIKE :' + b + ' OR vlocity_cmt__StreetAddress__c LIKE :' + b + ' OR vlocity_cmt__City__c LIKE :' + b + ' OR vlocity_cmt__PostalCode__c LIKE :' + b + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE :' + b + ')';
         }
         // a pasted list (from Excel): exact location names, postcodes or street addresses
         List<String> pasted = strList(f, 'list');
-        if (!pasted.isEmpty()) { binds.put('pasted', pasted); w += ' AND (Name IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted)'; }
+        if (!pasted.isEmpty()) { binds.put('pasted', pasted); w += ' AND (Name IN :pasted OR vlocity_cmt__Title__c IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted)'; }
         // specific locations (for example the ones a coworker card covers): these locations and every location of these quote groups
         List<String> onlyIds = strList(f, 'ids'), idGroups = strList(f, 'idGroups');
         if (!onlyIds.isEmpty() || !idGroups.isEmpty()) {
@@ -1549,6 +1549,12 @@ global with sharing class EsmCartApi {
         return ' ORDER BY Name';
     }
 
+    /** A location's name as the customer gave it: ESM names a location after its street and keeps the customer's site name in Title. */
+    public static String siteName(vlocity_cmt__QuoteMember__c m) {
+        if (m == null) return null;
+        return String.isNotBlank(m.vlocity_cmt__Title__c) ? m.vlocity_cmt__Title__c : m.Name;
+    }
+
     /** Location tab: locations of the quote with search, filters (added date, group, city, access, address status, with or without products) and sorting. */
     global static Map<String, Object> getMemberList(String quoteId, String pageS, String sizeS, String search, String filters) {
         Map<String, Object> f = parseFilters(filters), binds = new Map<String, Object>();
@@ -1559,11 +1565,11 @@ global with sharing class EsmCartApi {
         binds.put('pageSize', pageSize); binds.put('offsetRows', Math.min(2000, (page - 1) * pageSize));
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
         for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds(
-            'SELECT Id, Name, CreatedDate, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'SELECT Id, Name, vlocity_cmt__Title__c, CreatedDate, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
             'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ' +
             'FROM vlocity_cmt__QuoteMember__c WHERE ' + w + memberOrder(str(f, 'sort')) + ' LIMIT :pageSize OFFSET :offsetRows', binds, AccessLevel.SYSTEM_MODE)) {
             rows.add(new Map<String, Object>{
-                'id' => m.Id, 'name' => m.Name, 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'id' => m.Id, 'name' => siteName(m), 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
                 'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c, 'country' => m.vlocity_cmt__Country__c,
                 'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c, 'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c,
                 'addressStatus' => m.vlocity_cmt__AddressValidationResult__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name, 'groupId' => m.vlocity_cmt__QuoteGroupId__c,
@@ -1583,9 +1589,9 @@ global with sharing class EsmCartApi {
         Map<String, Integer> inGroups = new Map<String, Integer>();
         Integer ungrouped = 0;
         List<String> ungroupedIds = new List<String>();
-        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__PostalCode__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 10000', binds, AccessLevel.SYSTEM_MODE)) {
+        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__PostalCode__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 10000', binds, AccessLevel.SYSTEM_MODE)) {
             ids.add(m.Id);
-            for (String v : new List<String>{ m.Name, m.vlocity_cmt__PostalCode__c, m.vlocity_cmt__StreetAddress__c }) if (v != null) seen.add(v.toLowerCase());
+            for (String v : new List<String>{ m.Name, m.vlocity_cmt__Title__c, m.vlocity_cmt__PostalCode__c, m.vlocity_cmt__StreetAddress__c }) if (v != null) seen.add(v.toLowerCase());
             String g = m.vlocity_cmt__QuoteGroupId__r.Name;
             if (g == null) { ungrouped++; ungroupedIds.add(m.Id); } else inGroups.put(g, (inGroups.containsKey(g) ? inGroups.get(g) : 0) + 1);
         }
@@ -1688,7 +1694,7 @@ global with sharing class EsmCartApi {
         List<QuoteLineItem> ls = Database.query('SELECT Id, Product2Id, Product2.Name, Quantity, vlocity_cmt__Action__c, vlocity_cmt__LineNumber__c, vlocity_cmt__RootItemId__c, ' +
             'vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, ' +
             'vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c, ' +
-            'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name, ' +
+            'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, ' +
             'CreatedDate, Product2.ProductCode FROM QuoteLineItem' + filterSoql + orderBy + ' LIMIT :size OFFSET :offsetRows');
         Set<String> rootRefs = new Set<String>();
         for (QuoteLineItem l : ls) if (l.vlocity_cmt__RootItemId__c != null) rootRefs.add(l.vlocity_cmt__RootItemId__c);
@@ -1718,7 +1724,7 @@ global with sharing class EsmCartApi {
                     'count' => n, 'lineId' => l.Id, 'lineNumber' => l.vlocity_cmt__LineNumber__c, 'action' => l.vlocity_cmt__Action__c, 'createdDate' => toIso(l.CreatedDate),
                     'expected' => isGroup ? l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c : null,
                     'member' => isGroup ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
-                    'site' => l.vlocity_cmt__QuoteMemberId__c != null ? l.vlocity_cmt__QuoteMemberId__r.Name : null,
+                    'site' => siteName(l.vlocity_cmt__QuoteMemberId__r),
                     'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => l.vlocity_cmt__QuoteMemberId__c == null ? new List<Object>() : new List<Object>{ l.vlocity_cmt__QuoteMemberId__c },
                     'quantity' => l.Quantity,
                     'settings' => l.vlocity_cmt__RootItemId__c != null && pageIdx.containsKey(l.vlocity_cmt__RootItemId__c) ? pageIdx.get(l.vlocity_cmt__RootItemId__c) : new List<Object>(),
@@ -1880,7 +1886,7 @@ global with sharing class EsmCartApi {
         Integer page = String.isBlank(pageStr) ? 1 : Math.max(1, Integer.valueOf(pageStr));
         String w = scopeWhere(groupIds, memberIds);
         String term = String.isBlank(search) ? null : '%' + search + '%';
-        if (term != null) w += ' AND (Name LIKE :term OR vlocity_cmt__City__c LIKE :term OR vlocity_cmt__PostalCode__c LIKE :term)';
+        if (term != null) w += ' AND (Name LIKE :term OR vlocity_cmt__Title__c LIKE :term OR vlocity_cmt__City__c LIKE :term OR vlocity_cmt__PostalCode__c LIKE :term)';
         Id gid = String.isBlank(groupId) ? null : (Id) groupId;
         if (gid != null) w += ' AND vlocity_cmt__QuoteGroupId__c = :gid';
         // configuration target: a subset of the scope (quote groups, access technology, city)
@@ -1892,12 +1898,12 @@ global with sharing class EsmCartApi {
         Integer offsetRows = Math.min(2000, (page - 1) * pageSize);
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
         for (vlocity_cmt__QuoteMember__c m : Database.query(
-            'SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
             'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, ' +
             'vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w +
             ' ORDER BY Name LIMIT :pageSize OFFSET :offsetRows')) {
             rows.add(new Map<String, Object>{
-                'id' => m.Id, 'name' => m.Name, 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'id' => m.Id, 'name' => siteName(m), 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
                 'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c,
                 'country' => m.vlocity_cmt__Country__c, 'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c,
                 'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c, 'addressStatus' => m.vlocity_cmt__AddressValidationResult__c,
@@ -1969,7 +1975,7 @@ global with sharing class EsmCartApi {
         if (offered != null) { Set<Id> keep = new Set<Id>(); for (Id x : pids) if (offered.contains(x)) keep.add(x); pids = keep; }
         String soql = 'SELECT Id, Name, ProductCode, Family, Description, vlocity_cmt__IsOrderable__c, vlocity_cmt__JSONAttribute__c, vlocity_cmt__SpecificationType__c ' +
                       'FROM Product2 WHERE IsActive = true AND vlocity_cmt__IsOrderable__c = true AND Id IN :pids';
-        if (searchTerm != null) soql += ' AND Name LIKE :searchTerm';
+        if (searchTerm != null) soql += ' AND (Name LIKE :searchTerm OR vlocity_cmt__Title__c LIKE :searchTerm)';
         soql += ' ORDER BY Family, Name LIMIT 300';
         List<Product2> prods = Database.query(soql);
         Id pbId = [SELECT Pricebook2Id FROM Quote WHERE Id = :quoteId].Pricebook2Id;

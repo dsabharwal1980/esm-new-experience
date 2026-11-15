@@ -70,7 +70,7 @@ public with sharing class EsmCw_FindQuoteLines {
         Set<String> offersOnQuote = new Set<String>();
         Integer scanned = 0;
         for (QuoteLineItem l : [SELECT Product2.Name, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteMemberId__c,
-                                       vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__r.Name,
+                                       vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__r.Name,
                                        vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
                                 FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null ORDER BY vlocity_cmt__LineNumber__c LIMIT 20000]) {
             scanned++;
@@ -79,7 +79,7 @@ public with sharing class EsmCw_FindQuoteLines {
             if (offer != null && !name.containsIgnoreCase(offer)) continue;
             Boolean isGroup = l.vlocity_cmt__QuoteGroupId__c != null;
             String groupName = isGroup ? l.vlocity_cmt__QuoteGroupId__r.Name : l.vlocity_cmt__QuoteMemberId__r?.vlocity_cmt__QuoteGroupId__r?.Name;
-            String site = l.vlocity_cmt__QuoteMemberId__r?.Name;
+            String site = EsmCartApi.siteName(l.vlocity_cmt__QuoteMemberId__r);
             if (place != null && !(groupName != null && groupName.containsIgnoreCase(place)) && !(site != null && site.containsIgnoreCase(place))) continue;
             if (scopeMembers != null) {
                 if (isGroup && !scopeGroups.contains(l.vlocity_cmt__QuoteGroupId__c)) continue;

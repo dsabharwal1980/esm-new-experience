@@ -126,13 +126,14 @@ public with sharing class EsmCw_FindLocations {
                 String pc = e.toUpperCase().deleteWhitespace();
                 if (pc.length() >= 5 && pc.length() <= 8) { codes.add(pc); codes.add(pc.left(pc.length() - 3) + ' ' + pc.right(3)); }
             }
-            List<vlocity_cmt__QuoteMember__c> cands = [SELECT Id, Name, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
-                WHERE vlocity_cmt__QuoteId__c = :quoteId AND (Name LIKE :patterns OR vlocity_cmt__PostalCode__c IN :codes) LIMIT 5000];
+            List<vlocity_cmt__QuoteMember__c> cands = [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
+                WHERE vlocity_cmt__QuoteId__c = :quoteId AND (Name LIKE :patterns OR vlocity_cmt__Title__c LIKE :patterns OR vlocity_cmt__PostalCode__c IN :codes) LIMIT 5000];
             for (String e : chunk) {
                 String el = e.toLowerCase(), pc = e.toUpperCase().deleteWhitespace();
                 List<Id> hit = new List<Id>();
                 for (vlocity_cmt__QuoteMember__c m : cands) {
-                    Boolean byName = m.Name != null && m.Name.toLowerCase().startsWith(el) && (m.Name.length() == e.length() || !m.Name.substring(e.length(), e.length() + 1).isAlphanumeric());
+                    String nm = EsmCartApi.siteName(m);
+                    Boolean byName = nm != null && nm.toLowerCase().startsWith(el) && (nm.length() == e.length() || !nm.substring(e.length(), e.length() + 1).isAlphanumeric());
                     Boolean byCode = m.vlocity_cmt__PostalCode__c != null && m.vlocity_cmt__PostalCode__c.toUpperCase().deleteWhitespace() == pc;
                     if (byName || byCode) hit.add(m.Id);
                 }
