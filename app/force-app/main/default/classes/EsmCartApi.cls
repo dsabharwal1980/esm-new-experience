@@ -59,7 +59,8 @@ global with sharing class EsmCartApi {
             else if (a == 'memberfacets') out = getMemberFacets(p.get('quoteId'));
             else if (a == 'appliedpromotions') out = getAppliedPromotions(p.get('cartId'));
             else if (a == 'repricestatus') out = repriceStatus(p.get('jobId'));
-            else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'));
+            else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'), p.get('products'), String.isBlank(p.get('products')));
+            else if (a == 'bundlestructure') out = bundleStructure(p.get('cartId'), p.get('lineId'));
             else if (a == 'templates') out = getTemplates(p.get('quoteId'));
             else if (a == 'discounts') out = getDiscounts(p.get('cartId'));
             else if (a == 'eligibility') out = getEligibility(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'), p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
@@ -77,7 +78,9 @@ global with sharing class EsmCartApi {
      * message; the bundle's catalog structure (included and optional children with limits and list prices) so the UI can offer add-ons;
      * rules that auto-add or exclude products in this bundle; and Relies On relationships with the current links.
      */
-    public static Map<String, Object> getLineTree(String cartId, String lineId) {
+    public static Map<String, Object> getLineTree(String cartId, String lineId) { return getLineTree(cartId, lineId, null, true); }
+    /** productsCsv: the bundle's products as returned by bundlestructure (the screen keeps it per session); withStructure: also return the structure. */
+    public static Map<String, Object> getLineTree(String cartId, String lineId, String productsCsv, Boolean withStructure) {
         QuoteLineItem root = [SELECT Id, Product2Id, vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id = :lineId];
         String rootRef = root.vlocity_cmt__RootItemId__c;
         List<QuoteLineItem> lines = [SELECT Id, Product2Id, Product2.Name, Product2.ProductCode, Quantity, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__ParentItemId__c,
@@ -103,36 +106,16 @@ global with sharing class EsmCartApi {
         }
         Set<Id> productIds = new Set<Id>();
         for (QuoteLineItem l : lines) productIds.add(l.Product2Id);
-        // catalog structure, walked from the root product down (max 4 levels)
+        // the bundle's structure (every child the catalog allows, with limits and list prices) comes from ESM: bundleStructure
+        Set<Id> structProducts = new Set<Id>(productIds); structProducts.add(root.Product2Id);
         List<Object> structure = new List<Object>();
-        Set<Id> level = new Set<Id>{ root.Product2Id }; Set<Id> structProducts = new Set<Id>{ root.Product2Id };
-        for (Integer depth = 0; depth < 4 && !level.isEmpty(); depth++) {
-            Set<Id> next = new Set<Id>();
-            for (vlocity_cmt__ProductChildItem__c c : [SELECT vlocity_cmt__ParentProductId__c, vlocity_cmt__ChildProductId__c, vlocity_cmt__ChildProductId__r.Name,
-                                                       vlocity_cmt__MinQuantity__c, vlocity_cmt__MaxQuantity__c, vlocity_cmt__Quantity__c, vlocity_cmt__ChildLineNumber__c
-                                                       FROM vlocity_cmt__ProductChildItem__c WHERE vlocity_cmt__ParentProductId__c IN :level AND vlocity_cmt__ChildProductId__c != null
-                                                       ORDER BY vlocity_cmt__ChildLineNumber__c]) {
-                structure.add(new Map<String, Object>{ 'parentProductId' => c.vlocity_cmt__ParentProductId__c, 'productId' => c.vlocity_cmt__ChildProductId__c,
-                    'name' => c.vlocity_cmt__ChildProductId__r.Name, 'min' => c.vlocity_cmt__MinQuantity__c, 'max' => c.vlocity_cmt__MaxQuantity__c,
-                    'defaultQty' => c.vlocity_cmt__Quantity__c, 'depth' => depth + 1 });
-                next.add(c.vlocity_cmt__ChildProductId__c); structProducts.add(c.vlocity_cmt__ChildProductId__c);
-            }
-            level = next;
+        if (withStructure == true) {
+            Map<String, Object> bs = bundleStructure(cartId, lineId);
+            structure = (List<Object>) bs.get('structure');
+            for (Object o : (List<Object>) bs.get('productIds')) structProducts.add((Id) String.valueOf(o));
+        } else if (String.isNotBlank(productsCsv)) {
+            for (String x : productsCsv.split(',')) if (x.trim() instanceof Id) structProducts.add((Id) x.trim());
         }
-        // list prices for every product in the structure (from the cart's price list), so add-ons show a price before they are added
-        Map<Id, Map<String, Object>> price = new Map<Id, Map<String, Object>>();
-        Id priceList = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :cartId].vlocity_cmt__PriceListId__c;
-        for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c
-                                                 FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__ProductId__c IN :structProducts AND vlocity_cmt__PriceListId__c = :priceList
-                                                 AND vlocity_cmt__IsBasePrice__c = true AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__c = null]) {
-            if (!price.containsKey(e.vlocity_cmt__ProductId__c)) price.put(e.vlocity_cmt__ProductId__c, new Map<String, Object>{ 'recurring' => 0, 'oneTime' => 0 });
-            String code = e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
-            price.get(e.vlocity_cmt__ProductId__c).put(code == 'OT_STD_PRC' ? 'oneTime' : 'recurring', e.vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c);
-        }
-        Id pricebook = [SELECT Pricebook2Id FROM Quote WHERE Id = :cartId].Pricebook2Id;
-        Map<Id, Id> pbeOf = new Map<Id, Id>();
-        for (PricebookEntry e : [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2Id IN :structProducts AND Pricebook2Id = :pricebook AND IsActive = true]) pbeOf.put(e.Product2Id, e.Id);
-        for (Object o : structure) { Map<String, Object> m = (Map<String, Object>) o; m.put('price', price.get((Id) m.get('productId'))); m.put('pricebookEntryId', pbeOf.get((Id) m.get('productId'))); }
         // rules in this bundle: products that a rule adds automatically, and products a rule excludes (with the rule name as the reason)
         List<Object> autoAdds = new List<Object>(); List<Object> excludes = new List<Object>();
         List<vlocity_cmt__ProductRelationship__c> rels = [SELECT Id, Name, vlocity_cmt__Product2Id__c, vlocity_cmt__RelatedProductId__c, vlocity_cmt__RelatedProductId__r.Name, vlocity_cmt__RelationshipType__c
@@ -201,6 +184,60 @@ global with sharing class EsmCartApi {
         if (!codes.isEmpty()) for (vlocity_cmt__Attribute__c a : [SELECT Name, vlocity_cmt__Code__c FROM vlocity_cmt__Attribute__c WHERE vlocity_cmt__Code__c IN :codes]) label.put(a.vlocity_cmt__Code__c, a.Name);
         return new Map<String, Object>{ 'rootLineId' => root.Id, 'rootProductId' => root.Product2Id, 'items' => items, 'structure' => structure, 'autoAdds' => autoAdds,
             'excludes' => excludes, 'reliesOn' => reliesOn, 'links' => links, 'labels' => label };
+    }
+
+    /**
+     * The bundle's structure from ESM's getCartsItems (the same read ESM's cart uses): the lines already in the bundle and the
+     * child products the catalog allows but are not added yet, each with its parent, min/max quantity and price book entry.
+     * List prices come from the cart's price list, because ESM gives no monthly price for children not yet added.
+     */
+    @TestVisible static Map<String, Object> mockCartsItems;
+    public static Map<String, Object> bundleStructure(String cartId, String lineId) {
+        QuoteLineItem root = [SELECT Id, Product2Id FROM QuoteLineItem WHERE Id = :lineId];
+        Map<String, Object> res = mockCartsItems != null ? mockCartsItems
+            : cpqJson('getCartsItems', new Map<String, Object>{ 'cartId' => cartId, 'id' => lineId, 'hierarchy' => -1, 'includeAttachment' => false, 'validate' => false, 'price' => false });
+        List<Object> structure = new List<Object>();
+        Set<String> seen = new Set<String>();
+        Set<Id> structProducts = new Set<Id>{ root.Product2Id };
+        walkStructure((List<Object>) res.get('records'), null, 0, structure, seen, structProducts);
+        Map<Id, Map<String, Object>> price = new Map<Id, Map<String, Object>>();
+        Id priceList = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :cartId].vlocity_cmt__PriceListId__c;
+        for (vlocity_cmt__PriceListEntry__c e : [SELECT vlocity_cmt__ProductId__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c, vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c
+                                                 FROM vlocity_cmt__PriceListEntry__c WHERE vlocity_cmt__ProductId__c IN :structProducts AND vlocity_cmt__PriceListId__c = :priceList
+                                                 AND vlocity_cmt__IsBasePrice__c = true AND vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__c = null]) {
+            if (!price.containsKey(e.vlocity_cmt__ProductId__c)) price.put(e.vlocity_cmt__ProductId__c, new Map<String, Object>{ 'recurring' => 0, 'oneTime' => 0 });
+            String code = e.vlocity_cmt__PricingElementId__r.vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c;
+            price.get(e.vlocity_cmt__ProductId__c).put(code == 'OT_STD_PRC' ? 'oneTime' : 'recurring', e.vlocity_cmt__PricingElementId__r.vlocity_cmt__Amount__c);
+        }
+        for (Object o : structure) { Map<String, Object> m = (Map<String, Object>) o; m.put('price', price.get((Id) String.valueOf(m.get('productId')))); }
+        List<String> ids = new List<String>(); for (Id x : structProducts) ids.add(x);
+        return new Map<String, Object>{ 'structure' => structure, 'productIds' => ids };
+    }
+    static Object esmValue(Map<String, Object> f, String k) {
+        Object x = f.get(k);
+        if (x instanceof Map<String, Object> && ((Map<String, Object>) x).containsKey('value')) return ((Map<String, Object>) x).get('value');
+        return x;
+    }
+    static void walkStructure(List<Object> recs, Object parentProductId, Integer depth, List<Object> out, Set<String> seen, Set<Id> products) {
+        if (recs == null) return;
+        for (Object o : recs) {
+            if (!(o instanceof Map<String, Object>)) continue;
+            Map<String, Object> r = (Map<String, Object>) o;
+            Map<String, Object> f = r.get('fields') instanceof Map<String, Object> ? (Map<String, Object>) r.get('fields') : r;
+            Map<String, Object> nr = r.get('nameResult') instanceof Map<String, Object> ? (Map<String, Object>) r.get('nameResult') : new Map<String, Object>();
+            Object pid = esmValue(f, 'Product2Id');
+            if (pid == null) continue;
+            if (depth > 0 && parentProductId != null && seen.add(String.valueOf(parentProductId) + '|' + String.valueOf(pid))) {
+                out.add(new Map<String, Object>{ 'parentProductId' => parentProductId, 'productId' => pid, 'name' => esmValue(f, 'Name'),
+                    'min' => esmValue(f, 'minQuantity'), 'max' => esmValue(f, 'maxQuantity'), 'defaultQty' => esmValue(f, 'defaultQuantity'),
+                    'depth' => depth, 'pricebookEntryId' => esmValue(f, 'PricebookEntryId') });
+                products.add((Id) String.valueOf(pid));
+            }
+            for (String k : new List<String>{ 'lineItems', 'childProducts' }) {
+                Object c = nr.get(k);
+                if (c instanceof Map<String, Object>) walkStructure((List<Object>) ((Map<String, Object>) c).get('records'), pid, depth + 1, out, seen, products);
+            }
+        }
     }
 
     /**

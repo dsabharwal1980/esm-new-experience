@@ -300,8 +300,19 @@ private class EsmCartApiTest {
             vlocity_cmt__FieldName__c = 'Cat:CAT.Service resilience:ATTR', vlocity_cmt__Operator__c = '=', vlocity_cmt__Value__c = 'Dual', vlocity_cmt__Index__c = 0);
         insert new vlocity_cmt__RuleFilter__c(vlocity_cmt__RuleId__c = rule.Id, vlocity_cmt__EntityFilterId__c = ef.Id, vlocity_cmt__Sequence__c = 10);
         insert new vlocity_cmt__RuleAction__c(vlocity_cmt__RuleId__c = rule.Id, vlocity_cmt__ProductRelationshipId__c = rel.Id, vlocity_cmt__Index__c = 1);
+        // ESM getCartsItems: the root line, with the backup router as a child product not added yet (shape as returned in esm264)
+        EsmCartApi.mockCartsItems = new Map<String, Object>{ 'records' => new List<Object>{ new Map<String, Object>{
+            'fields' => new Map<String, Object>{ 'Product2Id' => String.valueOf(root.Product2Id), 'Name' => 'Root' },
+            'nameResult' => new Map<String, Object>{ 'childProducts' => new Map<String, Object>{ 'records' => new List<Object>{ new Map<String, Object>{
+                'fields' => new Map<String, Object>{ 'Product2Id' => String.valueOf(child.Id), 'Name' => 'Backup Router', 'minQuantity' => 0, 'maxQuantity' => 1, 'defaultQuantity' => 0,
+                    'PricebookEntryId' => new Map<String, Object>{ 'value' => 'x' } } } } } } } } };
         Test.startTest();
         Map<String, Object> t = callGet('linetree', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => root.Id });
+        Map<String, Object> bs = callGet('bundlestructure', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => root.Id });
+        System.assertEquals(1, ((List<Object>) bs.get('structure')).size());
+        System.assertEquals('x', ((Map<String, Object>) ((List<Object>) bs.get('structure'))[0]).get('pricebookEntryId'));
+        Map<String, Object> t2 = callGet('linetree', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => root.Id, 'products' => String.valueOf(child.Id) });
+        System.assertEquals(1, ((List<Object>) t2.get('autoAdds')).size(), 'rules found from the products the screen passes');
         Test.stopTest();
         List<Object> autos = (List<Object>) t.get('autoAdds');
         System.assertEquals(1, autos.size());

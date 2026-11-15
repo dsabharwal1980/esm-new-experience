@@ -186,6 +186,9 @@ export type DiscountList = { discounts: QuoteDiscountInfo[]; templates: Discount
   activated?: number };
 export type DiscountPreview = { lines: number; rootLines: number; locations: number; total: number; perLocation: number; charge: 'recurring' | 'oneTime' };
 
+/** Bundle structure per bundle line for this session: ESM's catalog read is the slow part and does not change while you edit. */
+const structureMemo = new Map<string, Promise<{ structure: StructNode[]; productIds: string[] }>>();
+
 export const api = {
   /* ---------- read model ---------- */
   quotes: () => get<{ quotes: QuoteSummary[] }>(`${BASE}/quotes`),
@@ -330,7 +333,16 @@ export const api = {
     return get<any>(`${CART}/${cartId}/price?price=true`);
   },
   /* ---------- bundles ---------- */
-  lineTree: (cartId: string, lineId: string) => get<LineTree>(`${BASE}/linetree?cartId=${cartId}&lineId=${lineId}`),
+  /** A bundle line with its structure. The structure comes from ESM (bundlestructure) once per bundle line and session. */
+  lineTree: async (cartId: string, lineId: string): Promise<LineTree> => {
+    const key = `${cartId}:${lineId}`;
+    let st = structureMemo.get(key);
+    if (!st) { st = get<{ structure: StructNode[]; productIds: string[] }>(`${BASE}/bundlestructure?cartId=${cartId}&lineId=${lineId}`); structureMemo.set(key, st); }
+    let s: { structure: StructNode[]; productIds: string[] };
+    try { s = await st; } catch (e) { structureMemo.delete(key); throw e; }
+    const t = await get<LineTree>(`${BASE}/linetree?cartId=${cartId}&lineId=${lineId}&products=${s.productIds.join(',')}`);
+    return { ...t, structure: s.structure };
+  },
   bundleRecord: async (cartId: string, rootLineId: string) => (await get<any>(`${CART}/${cartId}/items?id=${rootLineId}&includeAttachment=false`)).records?.[0],
   /** Adds an add-on (optional child) under its parent in the bundle: one call, then the cart prices once. */
   addChild: async (cartId: string, rootLineId: string, pricebookEntryId: string) => {

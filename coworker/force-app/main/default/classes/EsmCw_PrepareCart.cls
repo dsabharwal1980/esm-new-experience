@@ -100,7 +100,7 @@ public with sharing class EsmCw_PrepareCart {
             Integer n = memberIds.size() + groupMemberCount(groupIds);
             String trail = '';
             try {
-                Map<String, Object> tree = EsmCartApi.getLineTree(cartId, root.Id);
+                Map<String, Object> tree = EsmCartApi.getLineTree(cartId, root.Id, null, false);   // lines and price steps only
                 Map<String, Object> item = (Map<String, Object>) ((List<Object>) tree.get('items'))[0];
                 trail = EsmCw_ExplainPrice.trail((List<Object>) item.get('recurringTrail'));
             } catch (Exception e) { trail = ''; }
