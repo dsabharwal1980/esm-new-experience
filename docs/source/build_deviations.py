@@ -87,7 +87,7 @@ table(['ID', 'Deviation', 'Category', 'Reason', 'Standard ESM / CME alternative'
       [1.1, 4.0, 1.5, 1.3, 8.4, 1.8, 6.6], font=7)
 
 # ================================================================== 4 designs
-doc.add_heading('3b. Build results (14 November, esm264)', 1)
+doc.add_heading('3b. Build results (14–15 November, esm264)', 1)
 table(['Area', 'Result'], [
     ['Tests', 'App Apex tests 22/22, coworker Apex tests 37/37 (including the contract test against the org\'s eligibility matrix), file-reader tests 16/16; pipeline write check: 30 writes, all explained.'],
     ['Bulk Eligibility API', '1,240 locations in 0.1–0.3 s server time (20 distinct contexts); 1,670 locations in 0.07 s (1 context); about 1.5 s including the network.'],
@@ -98,7 +98,8 @@ table(['Area', 'Result'], [
     ['Locations and groups', 'Duplicate check moved to street and postcode (ESM always names a new location after its street); groups and counts through ESM procedures.'],
     ['Promotion removal', 'ESM_DeleteAppliedPromotions ignores lineItemIds (tested twice): removing a promotion from some lines of a shared applied promotion is still done directly (D-08).'],
     ['Documents', 'Northgate regression set matches the demo guide; generic files (US, Ireland, Netherlands, list without names, hotel RFP) planned correctly in the live screen.'],
-    ['Open items', 'D-01 creation payload, R-08, R-09, R-10, R-16, R-17; a coworker answer on access checks disagreed with its own To check count (to investigate).'],
+    ['15 November', 'R-09, R-16 and R-17 done (see the register). Coworker counts fixed: location questions about access checks go to Find Locations, and questions about what needs attention, readiness or totals carry the quote-check figures with the message (instructions alone still let the agent answer without looking; it said three and twelve where the screens show 34). Live: 34 locations, 33,792.00 a month, 40,140.00 one-time; checks described as not blocking ordering.'],
+    ['Open items', 'D-01 creation payload; R-08 bundle tree; R-10 background bulk repricing; D-05, D-06, D-08 reduced but not removed.'],
 ], [4.0, 20.7], font=8.5)
 
 doc.add_heading('4. Design of the recommended changes', 1)

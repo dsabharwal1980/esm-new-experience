@@ -21,15 +21,15 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | R-06 | Settings search and display on the Summary tab | CR + EX | U | Keep | Kept. | EsmCartApi.settingIndex, settingText, settingMatches, summarySearch; UI LineSettings |
 | R-07 | Location list, filters and select all | CR | U, P | Keep | Kept. | EsmCartApi.getMemberList, getMemberListIds, getMemberFacets, getMembers, getMemberIds; coworker EsmCw_FindLocations |
 | R-08 | Bundle tree | CR | U, P | Replace | Open. | EsmCartApi.getLineTree; coworker EsmCw_PrepareCart |
-| R-09 | Applied promotions | CR | B | Replace | Open. | EsmCartApi.getAppliedPromotions |
+| R-09 | Applied promotions | CR | B | Replace | Done (15 Nov): CPQ_GetPromotionsAppliedToCart for the cart, the quote context and estimates; promotion definition from the catalog; template contents still read their own promotions. Also fixed the context list, which was always empty. | EsmCartApi.getAppliedPromotions |
 | R-10 | Repricing large quotes from the screen | CL | P | Replace | Open (ESM background bulk pricing). | EsmCartApi.repriceStep; UI loop; coworker EsmCwEsm |
 | R-11 | Rules run in up to three passes; settings staged until Save | CL | F, P | Keep | Kept. | UI CartTree; esmCart.ts applyBundleRules, setAttributes |
 | R-12 | Cart templates list | CR | F | Keep | Kept. | EsmCartApi.getTemplates; coworker EsmCwTemplates |
 | R-13 | Orders, suborders and order preview | CR | U | Keep | Kept. | EsmQuoteSetup.orders, suborder, orderPreview; coworker EsmCw_OrderReadiness |
 | R-14 | Customer view | CR | F | Keep | Kept. | EsmQuoteSetup.account; coworker EsmCw_Customer |
 | R-15 | Address and access check | CL (dependency) | F | Keep | Kept. | EsmQuoteSetup.addMembers; coworker checks and plans |
-| R-16 | BT-specific code | CL | B | Remove | Open. | UI warning (Internet, Broadband, BT Net families); unused “needs fibre” rule |
-| R-17 | Unused price estimates and old bundle editor | CL | B | Remove | Open. | UI estimateTrail; old bundle editor |
+| R-16 | BT-specific code | CL | B | Remove | Done (15 Nov): overlap warning by product family, icons by generic words, no demo customer in the coworker. | UI warning (Internet, Broadband, BT Net families); unused “needs fibre” rule |
+| R-17 | Unused price estimates and old bundle editor | CL | B | Remove | Done (15 Nov): unused estimate, needs-fibre rule and old bundle editor removed. | UI estimateTrail; old bundle editor |
 | R-18 | Eligibility gate before applying a working cart | EX | F | Extension | Done (new): both apps. | Both apps: WorkingCart applyConfig; EsmEligibility (bulkeligibility) |
 | R-19 | Generic wording matcher for documents | CL | F | Keep | Done (new): generic test pack and regression set pass. | Coworker EsmCwMatch, EsmCwDocument; ESM_Coworker_Wording__mdt |
 | N-01 | React UI bundles | NC | U | Keep | Kept. | esmWorkingCart, esmWorkingCartCoworker (Salesforce Multi-Framework) |

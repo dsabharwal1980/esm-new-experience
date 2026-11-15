@@ -250,7 +250,7 @@ STATUS = {
  'D-09': 'Done: ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart. Live tested.',
  'R-01': 'Done: products from CpqCartGetOffersInvocable (60 offered, 1 price-list product hidden by ESM); list prices added; cached 15 min in the browser.',
  'R-02': 'Done: Bulk Eligibility API; 1,240 locations = 20 contexts, 0.1–0.3 s server time; contract test against the org matrix.',
- 'R-08': 'Open.', 'R-09': 'Open.', 'R-10': 'Open (ESM background bulk pricing).', 'R-16': 'Open.', 'R-17': 'Open.',
+ 'R-08': 'Open.', 'R-09': 'Done (15 Nov): CPQ_GetPromotionsAppliedToCart for the cart, the quote context and estimates; promotion definition from the catalog; template contents still read their own promotions. Also fixed the context list, which was always empty.', 'R-10': 'Open (ESM background bulk pricing).', 'R-16': 'Done (15 Nov): overlap warning by product family, icons by generic words, no demo customer in the coworker.', 'R-17': 'Done (15 Nov): unused estimate, needs-fibre rule and old bundle editor removed.',
  'R-18': 'Done (new): both apps.', 'R-19': 'Done (new): generic test pack and regression set pass.',
  'N-05': 'Made generic: any catalog, country and columns; wording as configuration.',
 }
