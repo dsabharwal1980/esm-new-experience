@@ -245,6 +245,10 @@ private class EsmCartApiTest {
             + '{"LogSequence":3,"LogType":"ADJUSTMENT","AdjustmentType":"Discount","AdjustmentMethod":"Absolute","AdjustmentValue":-2,"StartValue":55.81,"EndValue":53.81,"DisplayText":"Discount applied by Admin","Source":"Agent","AppliedBy":"Admin","PricingAdjustmentId":"y"}]}}';
         update l;
         insert new vlocity_cmt__QuoteAppliedPromotion__c(vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__PromotionId__c = pr.Id);
+        // ESM's CPQ_GetPromotionsAppliedToCart record, as returned in esm264 (field objects with a value)
+        EsmCartApi.mockAppliedPromotions = new List<Object>{ new Map<String, Object>{ 'Id' => new Map<String, Object>{ 'value' => 'a4a000000000001AAA' },
+            'vlocity_cmt__PromotionId__c' => new Map<String, Object>{ 'value' => String.valueOf(pr.Id) }, 'name' => 'Launch 15% off',
+            'Description' => new Map<String, Object>{ 'value' => '15% off' } } };
         Test.startTest();
         Map<String, Object> lines = callGet('quotelines', new Map<String, String>{ 'quoteId' => q.Id });
         Map<String, Object> v = (Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) lines.get('products'))[0]).get('variants'))[0];
@@ -255,7 +259,10 @@ private class EsmCartApiTest {
         System.assertNotEquals(null, ((Map<String, Object>) trail[3]).get('adjustmentId'));
         callGet('context', new Map<String, String>{ 'quoteId' => q.Id });
         System.assertNotEquals(null, callGet('linetree', new Map<String, String>{ 'cartId' => q.Id, 'lineId' => l.Id }).get('items'));
-        System.assertEquals(1, ((List<Object>) callGet('appliedpromotions', new Map<String, String>{ 'cartId' => q.Id }).get('promotions')).size());
+        List<Object> ap = (List<Object>) callGet('appliedpromotions', new Map<String, String>{ 'cartId' => q.Id }).get('promotions');
+        System.assertEquals(1, ap.size());
+        System.assertEquals('TEST_PROMO', ((Map<String, Object>) ap[0]).get('code'), 'the promotion definition is added from the catalog');
+        System.assertEquals('15% off', ((Map<String, Object>) ap[0]).get('description'));
         Test.stopTest();
     }
 

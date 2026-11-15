@@ -202,24 +202,52 @@ global with sharing class EsmCartApi {
             'excludes' => excludes, 'reliesOn' => reliesOn, 'links' => links, 'labels' => label };
     }
 
-    /** Applied promotions on a cart (working cart or quote): record id per promotion, needed to remove a promotion from its line. */
+    /**
+     * Applied promotions on a cart (working cart or quote), from ESM's CPQ_GetPromotionsAppliedToCart: the applied-promotion record per
+     * promotion (the id ESM's own remove action uses), its promotion, name and description. ESM leaves out applied records whose promotion
+     * no longer exists. The promotion's definition (code, validity, duration, combining) is catalog data and is read from the promotion.
+     */
+    @TestVisible static List<Object> mockAppliedPromotions;
     public static Map<String, Object> getAppliedPromotions(String cartId) {
-        List<Object> rows = new List<Object>();
-        for (vlocity_cmt__QuoteAppliedPromotion__c a : [SELECT Id, vlocity_cmt__PromotionId__c, vlocity_cmt__PromotionId__r.Name, vlocity_cmt__QuoteLineItemId__c,
-                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__Code__c, vlocity_cmt__PromotionId__r.vlocity_cmt__Description__c,
-                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__PromotionId__r.vlocity_cmt__EffectiveEndDate__c,
-                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__Duration__c, vlocity_cmt__PromotionId__r.vlocity_cmt__DurationUnitOfMeasure__c,
-                                                               vlocity_cmt__PromotionId__r.vlocity_cmt__CannotBeCombined__c
-                                                        FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :cartId]) {
-            vlocity_cmt__Promotion__c pr = a.vlocity_cmt__PromotionId__r;
-            rows.add(new Map<String, Object>{ 'id' => a.Id, 'promotionId' => a.vlocity_cmt__PromotionId__c, 'name' => pr == null ? null : pr.Name, 'lineId' => a.vlocity_cmt__QuoteLineItemId__c,
-                'code' => pr == null ? null : pr.vlocity_cmt__Code__c, 'description' => pr == null ? null : pr.vlocity_cmt__Description__c,
-                'startDate' => pr == null ? null : pr.vlocity_cmt__EffectiveStartDate__c, 'endDate' => pr == null ? null : pr.vlocity_cmt__EffectiveEndDate__c,
-                'duration' => pr == null ? null : pr.vlocity_cmt__Duration__c, 'durationUnit' => pr == null ? null : pr.vlocity_cmt__DurationUnitOfMeasure__c,
-                'cannotBeCombined' => pr == null ? false : pr.vlocity_cmt__CannotBeCombined__c });
+        List<Object> recs;
+        if (mockAppliedPromotions != null) recs = mockAppliedPromotions;
+        else {
+            Object out = vlocity_cmt.IntegrationProcedureService.runIntegrationService('CPQ_GetPromotionsAppliedToCart', new Map<String, Object>{ 'cartId' => cartId }, new Map<String, Object>());
+            Object resp = out instanceof Map<String, Object> ? ((Map<String, Object>) out).get('response') : null;
+            recs = resp instanceof Map<String, Object> && ((Map<String, Object>) resp).get('records') instanceof List<Object> ? (List<Object>) ((Map<String, Object>) resp).get('records') : new List<Object>();
+        }
+        List<Map<String, Object>> rows = new List<Map<String, Object>>();
+        Set<Id> promoIds = new Set<Id>();
+        for (Object o : recs) {
+            if (!(o instanceof Map<String, Object>)) continue;
+            Map<String, Object> r = (Map<String, Object>) o;
+            String pid = fieldValue(r, 'vlocity_cmt__PromotionId__c');
+            if (pid != null) promoIds.add((Id) pid);
+            rows.add(new Map<String, Object>{ 'id' => fieldValue(r, 'Id'), 'promotionId' => pid, 'name' => firstNonBlank(fieldValue(r, 'name'), fieldValue(r, 'Name')),
+                'lineId' => fieldValue(r, 'vlocity_cmt__QuoteLineItemId__c'), 'description' => fieldValue(r, 'Description'), 'cannotBeCombined' => false });
+        }
+        if (!promoIds.isEmpty()) {
+            Map<Id, vlocity_cmt__Promotion__c> defs = new Map<Id, vlocity_cmt__Promotion__c>([SELECT Id, vlocity_cmt__Code__c, vlocity_cmt__Description__c, vlocity_cmt__EffectiveStartDate__c,
+                vlocity_cmt__EffectiveEndDate__c, vlocity_cmt__Duration__c, vlocity_cmt__DurationUnitOfMeasure__c, vlocity_cmt__CannotBeCombined__c FROM vlocity_cmt__Promotion__c WHERE Id IN :promoIds]);
+            for (Map<String, Object> row : rows) {
+                vlocity_cmt__Promotion__c pr = row.get('promotionId') == null ? null : defs.get((Id) (String) row.get('promotionId'));
+                if (pr == null) continue;
+                row.put('code', pr.vlocity_cmt__Code__c);
+                if (row.get('description') == null) row.put('description', pr.vlocity_cmt__Description__c);
+                row.put('startDate', pr.vlocity_cmt__EffectiveStartDate__c); row.put('endDate', pr.vlocity_cmt__EffectiveEndDate__c);
+                row.put('duration', pr.vlocity_cmt__Duration__c); row.put('durationUnit', pr.vlocity_cmt__DurationUnitOfMeasure__c);
+                row.put('cannotBeCombined', pr.vlocity_cmt__CannotBeCombined__c == true);
+            }
         }
         return new Map<String, Object>{ 'promotions' => rows };
     }
+    /** A field of an ESM cart record: either the plain value or ESM's field object with a "value". */
+    static String fieldValue(Map<String, Object> r, String f) {
+        Object v = r.get(f);
+        if (v instanceof Map<String, Object>) v = ((Map<String, Object>) v).get('value');
+        return v == null || String.valueOf(v) == '' ? null : String.valueOf(v);
+    }
+    static String firstNonBlank(String a, String b) { return String.isNotBlank(a) ? a : b; }
 
     // ================= cart templates (ESM "Cart Templates" tab) =================
     /** Calls the standard CPQ handler; isolated so tests can run without the managed implementation. */
@@ -471,18 +499,14 @@ global with sharing class EsmCartApi {
             'byAddressStatus' => buckets(quoteId, groupIds, memberIds, 'vlocity_cmt__AddressValidationResult__c', 10)
         };
         List<Map<String, Object>> members = new List<Map<String, Object>>(); // kept for compatibility; use /members for paging
-        // promotions already applied on the quote
+        // promotions already applied on the quote, from ESM
         List<Map<String, Object>> promos = new List<Map<String, Object>>();
         try {
-            for (SObject r : Database.query(
-                'SELECT Id, Name, vlocity_cmt__PromotionId__r.Name, vlocity_cmt__Status__c ' +
-                'FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 100')) {
-                promos.add(new Map<String, Object>{
-                    'id' => r.Id, 'name' => r.getSObject('vlocity_cmt__PromotionId__r') == null ? null : (String) r.getSObject('vlocity_cmt__PromotionId__r').get('Name'),
-                    'status' => (String) r.get('vlocity_cmt__Status__c')
-                });
+            for (Object o : (List<Object>) getAppliedPromotions(quoteId).get('promotions')) {
+                Map<String, Object> a = (Map<String, Object>) o;
+                promos.add(new Map<String, Object>{ 'id' => a.get('id'), 'name' => a.get('name'), 'status' => 'Applied' });
             }
-        } catch (Exception e) { /* object not present in this org version */ }
+        } catch (Exception e) { System.debug(LoggingLevel.WARN, 'Applied promotions: ' + e.getMessage()); }
 
         return new Map<String, Object>{
             'quote' => new Map<String, Object>{
@@ -981,8 +1005,10 @@ global with sharing class EsmCartApi {
         } catch (Exception e) { /* discounts not available in this org */ }
         try {
             Set<Id> applied = new Set<Id>();
-            for (SObject ap : Database.query('SELECT vlocity_cmt__PromotionId__c FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__PromotionId__c != null LIMIT 200'))
-                applied.add((Id) ap.get('vlocity_cmt__PromotionId__c'));
+            for (Object o : (List<Object>) getAppliedPromotions(quoteId).get('promotions')) {   // from ESM
+                Object pid = ((Map<String, Object>) o).get('promotionId');
+                if (pid != null) applied.add((Id) String.valueOf(pid));
+            }
             // promotions available on the quote's price list (eligible), so new lines can be estimated before they are applied
             Id plId = [SELECT vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId].vlocity_cmt__PriceListId__c;
             Set<Id> promoIds = new Set<Id>(applied);
