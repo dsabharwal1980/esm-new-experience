@@ -459,4 +459,24 @@ private class EsmCartApiTest {
         List<Object> settings = (List<Object>) ((Map<String, Object>) ((List<Object>) ((Map<String, Object>) ((List<Object>) filtered.get('rows'))[0]).get('variants'))[0]).get('settings');
         System.assertEquals('10 Gbps', ((Map<String, Object>) settings[0]).get('value'));
     }
+
+    @IsTest
+    static void groupLinesCarryOneUnitPerLocation() {
+        Quote q = [SELECT Id FROM Quote WHERE Name = 'Test EQ' LIMIT 1];
+        vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = 'Sites', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberCount__c = 3);
+        insert g;
+        insert new List<vlocity_cmt__QuoteMember__c>{
+            new vlocity_cmt__QuoteMember__c(Name = 'A', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id),
+            new vlocity_cmt__QuoteMember__c(Name = 'B', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id),
+            new vlocity_cmt__QuoteMember__c(Name = 'C', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id) };
+        System.assertEquals(3, EsmCartApi.groupSizes(q.Id, String.valueOf(g.Id)).get(String.valueOf(g.Id)));
+        // ESM's group line: quantity 3 (one per location), totals for the whole group
+        QuoteLineItem esmLine = new QuoteLineItem(Quantity = 3, vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__EffectiveRecurringTotal__c = 300);
+        System.assertEquals(100, EsmCartApi.perLocation(esmLine.vlocity_cmt__EffectiveRecurringTotal__c, esmLine));
+        // a group line added before ESM's quantity step: one location's configuration
+        QuoteLineItem oldLine = new QuoteLineItem(Quantity = 1, vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__EffectiveRecurringTotal__c = 100);
+        System.assertEquals(100, EsmCartApi.perLocation(oldLine.vlocity_cmt__EffectiveRecurringTotal__c, oldLine));
+        // a location line keeps its own quantity
+        System.assertEquals(1, EsmCartApi.groupQty(new QuoteLineItem(Quantity = 2)));
+    }
 }

@@ -68,11 +68,11 @@ public with sharing class EsmCw_QuoteDiscounts {
             Decimal n = rootN.containsKey(root) ? rootN.get(root) : 1;
             if (l.vlocity_cmt__ParentItemId__c == null) {
                 rootLines++;
-                totRec += (l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c) * n;
-                totOt += (l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c) * n;
+                totRec += (l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : EsmCartApi.perLocation(l.vlocity_cmt__EffectiveRecurringTotal__c, l)) * n;
+                totOt += (l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : EsmCartApi.perLocation(l.vlocity_cmt__EffectiveOneTimeTotal__c, l)) * n;
             }
             if (String.isBlank(l.vlocity_cmt__PricingLogData__c) || !l.vlocity_cmt__PricingLogData__c.contains('ADJUSTMENT')) continue;
-            Decimal q = l.Quantity == null ? 1 : l.Quantity;
+            Decimal q = (l.Quantity == null ? 1 : l.Quantity) / EsmCartApi.groupQty(l);   // a group line's quantity is its locations, counted by n
             try {
                 Map<String, Object> log = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(l.vlocity_cmt__PricingLogData__c)).get('LogData');
                 if (log == null) continue;

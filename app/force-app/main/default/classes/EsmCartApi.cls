@@ -50,6 +50,7 @@ global with sharing class EsmCartApi {
                                                       p.get('targetGroupIds'), p.get('connectionType'), p.get('city'));
             else if (a == 'catalog') out = getCatalog(p.get('quoteId'), p.get('search'));
             else if (a == 'cart')    out = getCart(p.get('cartId'));
+            else if (a == 'groupsizes') out = groupSizes(p.get('quoteId'), p.get('groupIds'));
             else if (a == 'quotelines') out = getQuoteLines(p.get('quoteId'), p.get('groupIds'), p.get('memberIds'));
             else if (a == 'summarylines') out = getSummaryLines(p.get('quoteId'), p.get('page'), p.get('pageSize'), p.get('search'), p.get('filters'));
             else if (a == 'rootitems') out = getRootItems(p.get('quoteId'), p.get('lineId'));
@@ -674,7 +675,7 @@ global with sharing class EsmCartApi {
             if (base == null) base = charge == 'oneTime' ? l.vlocity_cmt__OneTimeCalculatedPrice__c : l.vlocity_cmt__RecurringCalculatedPrice__c;
             if (base == null || base <= 0) continue;
             Decimal off = pct ? base * value / 100 : Math.min(value, base);
-            Decimal q = l.Quantity == null ? 1 : l.Quantity;
+            Decimal q = (l.Quantity == null ? 1 : l.Quantity) / groupQty(l);
             String root = l.vlocity_cmt__RootItemId__c == null ? l.vlocity_cmt__AssetReferenceId__c : l.vlocity_cmt__RootItemId__c;
             Decimal n = rootN.containsKey(root) ? rootN.get(root) : 1;
             total += off * q * n; perSet += off * q; lines++; roots.add(root);
@@ -1199,7 +1200,7 @@ global with sharing class EsmCartApi {
         }
         Set<Id> repIds = new Set<Id>();
         for (Map<String, Object> g : groups) repIds.add((Id) g.get('rep'));
-        List<QuoteLineItem> reps = [SELECT Id, Product2Id, Quantity, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c,
+        List<QuoteLineItem> reps = [SELECT Id, Product2Id, Quantity, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__ParentItemId__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c,
                                     vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RootItemId__c,
                                     vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c
                                     FROM QuoteLineItem WHERE Id IN :repIds];
@@ -1248,11 +1249,11 @@ global with sharing class EsmCartApi {
             Map<String, Object> ld = rep == null ? new Map<String, Object>() : logs.get(rep.Id);
             ((List<Object>) prod.get('variants')).add(new Map<String, Object>{
                 'count' => c, 'lineId' => rep == null ? null : rep.Id, 'member' => memberLabel, 'site' => siteLabel,
-                'quantity' => rep == null ? 1 : rep.Quantity, 'groupId' => g.get('groupId'), 'memberIds' => g.get('memberIds'),
+                'quantity' => rep == null ? 1 : (rep.Quantity == null ? 1 : rep.Quantity / groupQty(rep)), 'groupId' => g.get('groupId'), 'memberIds' => g.get('memberIds'),
                 'components' => rep == null || !componentCount.containsKey(rep.vlocity_cmt__RootItemId__c) ? 0 : componentCount.get(rep.vlocity_cmt__RootItemId__c),
                 'recurringNet' => g.get('r'), 'oneTimeNet' => g.get('o'),
                 // bundle totals (the offer with all its components and add-ons), from the root line's effective totals
-                'bundleRecurring' => rep == null ? null : rep.vlocity_cmt__EffectiveRecurringTotal__c, 'bundleOneTime' => rep == null ? null : rep.vlocity_cmt__EffectiveOneTimeTotal__c,
+                'bundleRecurring' => rep == null ? null : perLocation(rep.vlocity_cmt__EffectiveRecurringTotal__c, rep), 'bundleOneTime' => rep == null ? null : perLocation(rep.vlocity_cmt__EffectiveOneTimeTotal__c, rep),
                 'recurringTrail' => logTrail(ld, 'REC_MNTH_STD_PRC', rep == null ? null : rep.vlocity_cmt__RecurringManualDiscount__c, (Decimal) g.get('r'), promoNames),
                 'oneTimeTrail' => logTrail(ld, 'OT_STD_PRC', rep == null ? null : rep.vlocity_cmt__OneTimeManualDiscount__c, (Decimal) g.get('o'), promoNames)
             });
@@ -1691,7 +1692,7 @@ global with sharing class EsmCartApi {
         }
         Integer total = Database.countQuery('SELECT COUNT() FROM QuoteLineItem' + filterSoql);
         Map<String, Decimal> sums = lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem' + filterSoql + ' LIMIT 20000'));
-        List<QuoteLineItem> ls = Database.query('SELECT Id, Product2Id, Product2.Name, Quantity, vlocity_cmt__Action__c, vlocity_cmt__LineNumber__c, vlocity_cmt__RootItemId__c, ' +
+        List<QuoteLineItem> ls = Database.query('SELECT Id, Product2Id, Product2.Name, Quantity, vlocity_cmt__ParentItemId__c, vlocity_cmt__Action__c, vlocity_cmt__LineNumber__c, vlocity_cmt__RootItemId__c, ' +
             'vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, ' +
             'vlocity_cmt__RecurringManualDiscount__c, vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c, ' +
             'vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, ' +
@@ -1726,11 +1727,11 @@ global with sharing class EsmCartApi {
                     'member' => isGroup ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : null,
                     'site' => siteName(l.vlocity_cmt__QuoteMemberId__r),
                     'groupId' => l.vlocity_cmt__QuoteGroupId__c, 'memberIds' => l.vlocity_cmt__QuoteMemberId__c == null ? new List<Object>() : new List<Object>{ l.vlocity_cmt__QuoteMemberId__c },
-                    'quantity' => l.Quantity,
+                    'quantity' => l.Quantity == null ? null : l.Quantity / groupQty(l),
                     'settings' => l.vlocity_cmt__RootItemId__c != null && pageIdx.containsKey(l.vlocity_cmt__RootItemId__c) ? pageIdx.get(l.vlocity_cmt__RootItemId__c) : new List<Object>(),
                     'components' => l.vlocity_cmt__RootItemId__c != null && componentCount.containsKey(l.vlocity_cmt__RootItemId__c) ? componentCount.get(l.vlocity_cmt__RootItemId__c) : 0,
                     'recurringNet' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'oneTimeNet' => l.vlocity_cmt__OneTimeCalculatedPrice__c,
-                    'bundleRecurring' => l.vlocity_cmt__EffectiveRecurringTotal__c, 'bundleOneTime' => l.vlocity_cmt__EffectiveOneTimeTotal__c,
+                    'bundleRecurring' => perLocation(l.vlocity_cmt__EffectiveRecurringTotal__c, l), 'bundleOneTime' => perLocation(l.vlocity_cmt__EffectiveOneTimeTotal__c, l),
                     'recurringTrail' => logTrail(ld, 'REC_MNTH_STD_PRC', l.vlocity_cmt__RecurringManualDiscount__c, l.vlocity_cmt__RecurringCalculatedPrice__c, promoNames),
                     'oneTimeTrail' => logTrail(ld, 'OT_STD_PRC', l.vlocity_cmt__OneTimeManualDiscount__c, l.vlocity_cmt__OneTimeCalculatedPrice__c, promoNames)
                 } }
@@ -1739,6 +1740,28 @@ global with sharing class EsmCartApi {
         return new Map<String, Object>{ 'total' => total, 'page' => page, 'pageSize' => size, 'rows' => rows,
             'recurringTotal' => sums.get('r'), 'oneTimeTotal' => sums.get('o'), 'recurringExpected' => sums.get('re'), 'oneTimeExpected' => sums.get('oe') };
     }
+
+    /** Locations in each quote group: the quantity ESM gives a group line (one unit per location). */
+    public static Map<String, Integer> groupSizes(String quoteId, String groupCsv) {
+        Map<String, Integer> out = new Map<String, Integer>();
+        List<Id> ids = idList(groupCsv);
+        for (Id g : ids) out.put(String.valueOf(g), 0);
+        for (AggregateResult a : [SELECT vlocity_cmt__QuoteGroupId__c g, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c IN :ids GROUP BY vlocity_cmt__QuoteGroupId__c])
+            out.put(String.valueOf(a.get('g')), (Integer) a.get('n'));
+        return out;
+    }
+
+    /**
+     * Quantity of a line per location. ESM gives a root line on a quote group one unit per location in the group (quantity = group size)
+     * and its totals cover the whole group; a line on a single location is per location already. Root group lines added before
+     * ESM's quantity step (quantity 1) count as one location's configuration, as before.
+     */
+    public static Decimal groupQty(QuoteLineItem l) {
+        if (l.vlocity_cmt__QuoteGroupId__c == null || l.vlocity_cmt__ParentItemId__c != null || l.Quantity == null || l.Quantity <= 0) return 1;
+        return l.Quantity;
+    }
+    /** a root line's total for one location */
+    public static Decimal perLocation(Decimal total, QuoteLineItem l) { return total == null ? null : total / groupQty(l); }
 
     /**
      * Totals of root lines across their locations: each line's offer total (it already includes quantity and the items inside
@@ -1750,13 +1773,13 @@ global with sharing class EsmCartApi {
         for (QuoteLineItem l : ls) {
             Decimal n = l.vlocity_cmt__QuoteGroupId__c == null ? 1 : (l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c == null ? 0 : l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c);
             Decimal ex = l.vlocity_cmt__QuoteGroupId__c == null ? 1 : Math.max(n, l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c == null ? 0 : l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c);
-            Decimal lr = l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c;
-            Decimal lo = l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+            Decimal lr = l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : perLocation(l.vlocity_cmt__EffectiveRecurringTotal__c, l);
+            Decimal lo = l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : perLocation(l.vlocity_cmt__EffectiveOneTimeTotal__c, l);
             r += lr * n; o += lo * n; re += lr * ex; oe += lo * ex;
         }
         return new Map<String, Decimal>{ 'r' => r.setScale(2), 'o' => o.setScale(2), 're' => re.setScale(2), 'oe' => oe.setScale(2) };
     }
-    private static final String TOTAL_FIELDS = 'vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c';
+    private static final String TOTAL_FIELDS = 'vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__ExpectedMemberCount__c, Quantity, vlocity_cmt__ParentItemId__c';
 
     private static Map<String, Decimal> headerTotalsCache;
     private static Map<String, Decimal> headerTotals(String quoteId) {

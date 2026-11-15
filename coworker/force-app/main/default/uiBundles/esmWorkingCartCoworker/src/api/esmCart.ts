@@ -269,6 +269,30 @@ export const api = {
   /** Copies the working cart to quote groups and/or locations on the Enterprise Quote. */
   applyToQuote: (quoteId: string, cartId: string, groupIds: string[], memberIds: string[]) =>
     post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: groupIds.map((Id) => ({ Id })), MemberIds: memberIds.map((Id) => ({ Id })) }),
+  /**
+   * ESM's own sequence for quote groups: a line on a quote group carries one unit per location in the group, so before copying ESM sets
+   * the working cart's quantity to the group's size (b2bExpress_updateQuantityAndReprice) and copies group by group; single locations get
+   * quantity 1. ESM later splits the group line into one suborder per location by dividing that quantity by the group's size.
+   */
+  applyToQuoteGrouped: async (quoteId: string, cartId: string, groupIds: string[], memberIds: string[], batch: boolean, onStep?: (text: string) => void) => {
+    let jobId: string | undefined;
+    if (groupIds.length) {
+      const sizes = await get<Record<string, number>>(`${BASE}/groupsizes?quoteId=${quoteId}&groupIds=${groupIds.join(',')}`);
+      let i = 0;
+      for (const g of groupIds) {
+        i++; onStep?.(groupIds.length > 1 ? `group ${i} of ${groupIds.length}` : 'the group');
+        await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cartId, Quantity: Math.max(1, sizes[g] ?? 1) });
+        await post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [{ Id: g }], MemberIds: [] });
+      }
+      if (memberIds.length) await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cartId, Quantity: 1 });
+    }
+    if (memberIds.length) {
+      onStep?.(`${memberIds.length.toLocaleString()} locations`);
+      if (batch) jobId = (await post<{ AddToMemberJobId?: string }>(`${IP}/AddQMQGToWC_CopyToEQBatch/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })), BatchSize: 20 })).AddToMemberJobId;
+      else await post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })) });
+    }
+    return { jobId };
+  },
   /** Large targets: same copy as a background batch job. */
   applyToQuoteBatch: (quoteId: string, cartId: string, groupIds: string[], memberIds: string[]) =>
     post<{ AddToMemberJobId?: string }>(`${IP}/AddQMQGToWC_CopyToEQBatch/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: groupIds.map((Id) => ({ Id })), MemberIds: memberIds.map((Id) => ({ Id })), BatchSize: 20 }),

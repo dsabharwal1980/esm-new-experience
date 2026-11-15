@@ -52,14 +52,31 @@ public with sharing class EsmCwEsm {
 
     static List<Object> idObjs(List<String> ids) { List<Object> o = new List<Object>(); for (String i : ids) o.add(new Map<String, Object>{ 'Id' => i }); return o; }
 
+    /**
+     * ESM's own sequence: a line on a quote group carries one unit per location in the group, so the working cart's quantity is set to the
+     * group's size (b2bExpress_updateQuantityAndReprice) before each group is copied; single locations are copied with quantity 1.
+     */
     public static Map<String, Object> applyToQuote(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
+        Map<String, Object> out = new Map<String, Object>();
+        if (!groupIds.isEmpty()) {
+            Map<String, Integer> sizes = EsmCartApi.groupSizes(quoteId, String.join(groupIds, ','));
+            for (String g : groupIds) {
+                ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cartId, 'Quantity' => Math.max(1, sizes.containsKey(g) ? sizes.get(g) : 1) });
+                out = copy(quoteId, cartId, new List<String>{ g }, new List<String>(), false);
+            }
+            if (!memberIds.isEmpty()) ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cartId, 'Quantity' => 1 });
+        }
+        if (!memberIds.isEmpty()) out = copy(quoteId, cartId, new List<String>(), memberIds, batch);
+        return out;
+    }
+    static Map<String, Object> copy(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
         Map<String, Object> input = new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'WorkingCartId' => cartId, 'QuoteGroupIds' => idObjs(groupIds), 'MemberIds' => idObjs(memberIds) };
         if (batch) input.put('BatchSize', 20);
         Map<String, Object> out = ip(batch ? 'AddQMQGToWC_CopyToEQBatch' : 'AddQMQGToWC_CopyToEQ', input);
         Object err = out == null ? null : out.get('error');
         if (err != null && String.isNotBlank(String.valueOf(err)) && String.valueOf(err) != 'OK' && String.valueOf(err) != 'false')
             throw new EsmCallException('ESM could not apply the working cart: ' + String.valueOf(err).left(300));
-        return out;
+        return out == null ? new Map<String, Object>() : out;
     }
 
     public static Map<String, Object> createGroup(String quoteId, String name, List<String> memberIds) {

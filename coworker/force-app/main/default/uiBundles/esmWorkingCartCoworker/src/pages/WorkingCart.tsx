@@ -302,11 +302,11 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
       const n = wholeGroups ? (c.count ?? 0) : memberIds.length;
       if (memberIds.length > 200) {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: `${n.toLocaleString()} locations` } }));
-        const r = await api.applyToQuoteBatch(ctx.quote.id, cart.cartId, groupIds, memberIds);
-        setJobs((j) => ({ ...j, [c.id]: { status: 'Background job started', detail: `${n.toLocaleString()} locations · job ${r.AddToMemberJobId ?? ''}${outNote}` } }));
+        const r = await api.applyToQuoteGrouped(ctx.quote.id, cart.cartId, groupIds, memberIds, true, (t) => setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: t } })));
+        setJobs((j) => ({ ...j, [c.id]: { status: 'Background job started', detail: `${n.toLocaleString()} locations · job ${r.jobId ?? ''}${outNote}` } }));
       } else {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying', detail: `${n.toLocaleString()} locations` } }));
-        await api.applyToQuote(ctx.quote.id, cart.cartId, groupIds, memberIds);
+        await api.applyToQuoteGrouped(ctx.quote.id, cart.cartId, groupIds, memberIds, false, (t) => setJobs((j) => ({ ...j, [c.id]: { status: 'Applying', detail: t } })));
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applied', detail: `${wholeGroups ? `to ${groupIds.length === 1 ? 'the group' : `${groupIds.length} groups`}${memberIds.length ? ` and ${memberIds.length.toLocaleString()} locations` : ''}` : `to ${n.toLocaleString()} locations`}${outNote}` } }));
       }
       if (c.proposal) onPreparedApplied?.(c.proposal);

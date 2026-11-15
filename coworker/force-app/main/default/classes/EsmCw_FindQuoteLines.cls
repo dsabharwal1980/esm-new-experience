@@ -71,7 +71,7 @@ public with sharing class EsmCw_FindQuoteLines {
         Integer scanned = 0;
         for (QuoteLineItem l : [SELECT Product2.Name, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteMemberId__c,
                                        vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__QuoteGroupId__r.Name,
-                                       vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
+                                       vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, Quantity, vlocity_cmt__ParentItemId__c
                                 FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null ORDER BY vlocity_cmt__LineNumber__c LIMIT 20000]) {
             scanned++;
             String name = l.Product2.Name;
@@ -90,7 +90,7 @@ public with sharing class EsmCw_FindQuoteLines {
             if (a == null) { a = new Agg(); a.offer = name; a.place = groupName; a.isGroup = isGroup; aggs.put(key, a); }
             Integer n = isGroup ? (groupSize.containsKey(l.vlocity_cmt__QuoteGroupId__c) ? groupSize.get(l.vlocity_cmt__QuoteGroupId__c) : 0) : 1;
             a.locations += n;
-            a.price(l.vlocity_cmt__EffectiveRecurringTotal__c, l.vlocity_cmt__EffectiveOneTimeTotal__c, n);
+            a.price(EsmCartApi.perLocation(l.vlocity_cmt__EffectiveRecurringTotal__c, l), EsmCartApi.perLocation(l.vlocity_cmt__EffectiveOneTimeTotal__c, l), n);   // a group line's totals cover its group
         }
 
         String scopeText = scopeMembers == null ? '' : ' for the ' + scopeMembers.size() + ' location' + (scopeMembers.size() == 1 ? '' : 's') + ' the user means';
