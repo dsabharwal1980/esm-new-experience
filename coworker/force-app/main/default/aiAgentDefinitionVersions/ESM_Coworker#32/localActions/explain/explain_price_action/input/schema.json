@@ -1,0 +1,28 @@
+{
+  "required" : [ "requestId", "offerName" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "groupOrSite" : {
+      "title" : "Group Or Site",
+      "description" : "Quote group or location name to narrow the lines, for example Distribution centres. Leave empty when not given.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "offerName" : {
+      "title" : "Offer Name",
+      "description" : "Offer name on the quote, for example BT Net 1G.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

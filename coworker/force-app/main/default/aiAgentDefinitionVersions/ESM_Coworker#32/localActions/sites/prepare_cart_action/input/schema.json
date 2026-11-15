@@ -1,0 +1,35 @@
+{
+  "required" : [ "requestId", "productName" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "productName" : {
+      "title" : "Product Name",
+      "description" : "Exact offer name, as returned by Find Products.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "promotion" : {
+      "title" : "Promotion",
+      "description" : "The promotion the user asked for, in their words or as returned by Find Promotions. Leave empty when the user did not ask for one.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "settings" : {
+      "title" : "Settings",
+      "description" : "Only the settings the user asked for, as Setting = value separated by ;, for example Resilience = Dual. Leave empty for the defaults.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}

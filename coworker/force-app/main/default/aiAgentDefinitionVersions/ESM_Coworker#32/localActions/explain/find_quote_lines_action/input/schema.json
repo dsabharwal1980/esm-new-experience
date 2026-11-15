@@ -1,0 +1,35 @@
+{
+  "required" : [ "requestId" ],
+  "unevaluatedProperties" : false,
+  "properties" : {
+    "forTheseLocations" : {
+      "title" : "For These Locations",
+      "description" : "True when the user asks about the selected or found locations (these, those sites); otherwise false.",
+      "lightning:type" : "lightning__booleanType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "groupOrSite" : {
+      "title" : "Group Or Site",
+      "description" : "Quote group or location name to narrow the lines, for example Regional offices. Leave empty when not given.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "offerName" : {
+      "title" : "Offer Name",
+      "description" : "Offer name or words, for example BT Net Managed. Leave empty for every offer on the quote.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    },
+    "requestId" : {
+      "title" : "Request Id",
+      "description" : "The value in the [request ...] tag, for example CWR-000012.",
+      "lightning:type" : "lightning__textType",
+      "lightning:isPII" : false,
+      "copilotAction:isUserInput" : false
+    }
+  },
+  "lightning:type" : "lightning__objectType"
+}
