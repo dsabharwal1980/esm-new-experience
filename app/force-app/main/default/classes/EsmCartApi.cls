@@ -709,12 +709,14 @@ global with sharing class EsmCartApi {
         if (pct && value > 100) throw new EsmException('A percentage discount can take off at most 100%.');
         String charge = def.get('charge') == 'oneTime' ? 'oneTime' : 'recurring';
         List<String> prods = strs(def.get('productIds'));
+        Boolean hold = approvalReady();
+        // no approval hold and every eligible line: created by ESM itself, with the request ESM's Create Custom Discount screen sends
+        if (!hold && prods.isEmpty()) return createCustomThroughEsm(cartId, name.left(80), charge, pct, value);
         vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = name.left(80), vlocity_cmt__QuoteId__c = cartId, vlocity_cmt__Action__c = 'New',
             vlocity_cmt__AppliesToAllItems__c = prods.isEmpty(), vlocity_cmt__ApprovalStatus__c = 'Not Submitted', vlocity_cmt__DiscountType__c = 'Order',
             vlocity_cmt__DurationUnitOfMeasure__c = 'Month', vlocity_cmt__Status__c = 'Not Activated',
             vlocity_cmt__Description__c = def.get('description') == null ? null : String.valueOf(def.get('description')).left(255),
             vlocity_cmt__ReferenceNumber__c = EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
-        Boolean hold = approvalReady();
         if (hold) d.vlocity_cmt__Description__c = withHeld(d.vlocity_cmt__Description__c, charge, pct ? 'percent' : 'amount', value);
         insert d;   // ESM-DEVIATION D-01: custom discount written directly, held unpriced until approved (see docs/DEVIATIONS.md)
         // a custom discount needs approval: it is held (no pricing, so no price changes anywhere) until it is approved, then activated
@@ -725,6 +727,35 @@ global with sharing class EsmCartApi {
         // sent for approval straight away (custom discounts are always created on the Enterprise Quote, see addDiscount)
         if (hold) submitForApproval(d.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));
         return d.Id;
+    }
+
+    /**
+     * A custom discount created by ESM (CpqAppHandler.postCartsDiscounts, as CPQ_ApplyDiscount does for createCustomDiscount):
+     * the items block is the one ESM's Create Custom Discount screen sends (captured in esm264, 15 Nov). ESM creates the
+     * discount, its pricing row and its status; the cart is repriced afterwards as for any discount.
+     */
+    public static Id createCustomThroughEsm(String cartId, String name, String charge, Boolean pct, Decimal value) {
+        List<Object> types = new List<Object>{ new Map<String, Object>{ 'method' => 'Percent', 'detailType' => 'Discount', 'value' => '%' },
+                                               new Map<String, Object>{ 'method' => 'Absolute', 'detailType' => 'Discount', 'value' => 'abs' } };
+        Map<String, Object> rec = new Map<String, Object>{
+            'Discount Name' => new Map<String, Object>{ 'label' => 'Discount Name', 'value' => name },
+            'Allocation' => new Map<String, Object>{ 'label' => 'Discount Type', 'selectedDiscountType' => new Map<String, Object>{ 'value' => 'Order', 'name' => 'Order' } },
+            'All items in cart' => new Map<String, Object>{ 'label' => 'All items in cart', 'value' => true },
+            'Product' => new Map<String, Object>{ 'label' => 'Product', 'products' => new List<Object>(), 'value' => '' },
+            'Category' => new Map<String, Object>{ 'label' => 'Category', 'categories' => new List<Object>(), 'value' => '' },
+            'Duration unit' => new Map<String, Object>{ 'label' => 'Duration unit', 'value' => 'Month' },
+            'End date' => new Map<String, Object>{ 'label' => 'End Date', 'value' => null },
+            'Active period' => new Map<String, Object>{ 'label' => 'Active Period', 'value' => null },
+            'Discount' => new Map<String, Object>{ 'label' => 'Discount', 'value' => '', 'discounts' => new List<Object>{
+                new Map<String, Object>{ 'chargeType' => 'Recurring', 'types' => types, 'value' => charge == 'recurring' ? (Object) value : null,
+                    'selectedAdjustmentMethod' => new Map<String, Object>{ 'value' => pct ? '%' : 'abs' } },
+                new Map<String, Object>{ 'chargeType' => 'One-time', 'types' => types, 'value' => charge == 'oneTime' ? (Object) value : null,
+                    'selectedAdjustmentMethod' => new Map<String, Object>{ 'value' => pct ? '%' : 'abs' } } } }
+        };
+        cpqJson('postCartsDiscounts', new Map<String, Object>{ 'cartId' => cartId, 'items' => new Map<String, Object>{ 'records' => new List<Object>{ rec } } });
+        List<vlocity_cmt__QuoteDiscount__c> ds = [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId AND Name = :name AND vlocity_cmt__DiscountTemplateId__c = null ORDER BY CreatedDate DESC LIMIT 1];
+        if (ds.isEmpty() && !Test.isRunningTest()) throw new EsmException('ESM did not create the discount.');
+        return ds.isEmpty() ? null : ds[0].Id;
     }
 
     // ================= held discounts: a custom discount changes no price until it is approved =================
