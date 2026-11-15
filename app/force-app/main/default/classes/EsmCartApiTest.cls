@@ -141,8 +141,20 @@ private class EsmCartApiTest {
         Map<String, Object> sync2 = callPost('syncdiscounts', new Map<String, Object>{ 'quoteId' => q.Id, 'remove' => new List<Object>{ 'One-time 20 off' } });
         System.assertEquals(1, sync2.get('removed'));
         Map<String, Object> rp = callPost('reprice', new Map<String, Object>{ 'cartId' => q.Id });
-        System.assertEquals(null, rp.get('next'));
-        System.assertEquals(1, rp.get('total'));
+        System.assertEquals(true, rp.get('done'), 'a small cart is priced at once by ESM priceCart');
+        // a large quote: ESM's background bulk pricing, followed with repricestatus
+        vlocity_cmt__AsyncProcess__c job = new vlocity_cmt__AsyncProcess__c(Name = 'Bulk price', vlocity_cmt__Status__c = 'InProgress', vlocity_cmt__ItemsToProcessList__c = '["a","b"]');
+        insert job;
+        EsmCartApi.forceBackgroundPricing = true;
+        EsmCartApi.mockAsyncStart = new Map<String, Object>{ 'asyncProcessId' => job.Id, 'code' => 202 };
+        Map<String, Object> bg = callPost('reprice', new Map<String, Object>{ 'cartId' => q.Id });
+        System.assertEquals(false, bg.get('done'));
+        System.assertEquals(job.Id, bg.get('jobId'));
+        Map<String, Object> st = callGet('repricestatus', new Map<String, String>{ 'jobId' => job.Id });
+        System.assertEquals(false, st.get('done'));
+        System.assertEquals(2, st.get('total'));
+        job.vlocity_cmt__Status__c = 'Success'; update job;
+        System.assertEquals(true, callGet('repricestatus', new Map<String, String>{ 'jobId' => job.Id }).get('done'));
         Test.stopTest();
     }
 

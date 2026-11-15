@@ -58,6 +58,7 @@ global with sharing class EsmCartApi {
             else if (a == 'memberlistids') out = getMemberListIds(p.get('quoteId'), p.get('search'), p.get('filters'));
             else if (a == 'memberfacets') out = getMemberFacets(p.get('quoteId'));
             else if (a == 'appliedpromotions') out = getAppliedPromotions(p.get('cartId'));
+            else if (a == 'repricestatus') out = repriceStatus(p.get('jobId'));
             else if (a == 'linetree') out = getLineTree(p.get('cartId'), p.get('lineId'));
             else if (a == 'templates') out = getTemplates(p.get('quoteId'));
             else if (a == 'discounts') out = getDiscounts(p.get('cartId'));
@@ -405,7 +406,7 @@ global with sharing class EsmCartApi {
             else if (a == 'adddiscount') out = addDiscount(b);
             else if (a == 'removediscount') out = removeDiscount(b);
             else if (a == 'syncdiscounts') out = syncDiscounts(b);
-            else if (a == 'reprice') out = repriceStep(b);
+            else if (a == 'reprice') out = startReprice(String.valueOf(b.get('cartId')));
             else if (a == 'decidediscount') out = decideDiscount(b);
             else if (a == 'bulkeligibility') out = bulkEligibility(b);
             else if (a == 'resubmitdiscount') out = resubmitDiscount(b);
@@ -869,6 +870,54 @@ global with sharing class EsmCartApi {
         return new Map<String, Object>{ 'next' => next, 'priced' => priced, 'total' => total };
     }
 
+    /**
+     * Reprices a quote or working cart with ESM. Up to 20 root lines: one call to ESM's priceCart (its page size), done at once.
+     * More: ESM's background bulk pricing (VOIAsyncProcess with ESM_ExecuteBulkPriceLineItems, the step ESM's own bulk
+     * configuration uses), so large quotes are priced on the server and keep going if the screen is closed; the screen follows
+     * it with repricestatus. Items are the root lines' asset reference ids, as ESM_PriceLineItems passes them.
+     */
+    @TestVisible static Boolean forceBackgroundPricing = false;
+    public static Map<String, Object> startReprice(String cartId) {
+        List<String> refs = new List<String>();
+        for (QuoteLineItem l : [SELECT vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 10000])
+            if (l.vlocity_cmt__AssetReferenceId__c != null) refs.add(l.vlocity_cmt__AssetReferenceId__c);
+        if (refs.size() <= 20 && !forceBackgroundPricing) {
+            Map<String, Object> r = repriceStep(new Map<String, Object>{ 'cartId' => cartId });
+            return new Map<String, Object>{ 'done' => true, 'priced' => r.get('priced'), 'total' => refs.size() };
+        }
+        Map<String, Object> input = new Map<String, Object>{
+            'additionalData' => new Map<String, Object>{ 'cartId' => cartId, 'cartType' => 'Quote', 'userId' => UserInfo.getUserId() },
+            'asyncProcessName' => 'Bulk price for ' + cartId, 'itemsToProcessList' => refs,
+            'referenceId' => cartId + '_bulk_price_' + String.valueOf(System.currentTimeMillis()),
+            'asyncProcessSteps' => new List<Object>{ new Map<String, Object>{ 'stepName' => 'Bulk Price', 'asyncJobDetails' => new Map<String, Object>{
+                'executeProcess' => new Map<String, Object>{ 'asyncJobNumberOfRetriesOnFail' => 0, 'executeAsyncJobsInSequence' => true,
+                    'itemsToProcessPerAsyncJob' => 1, 'name' => 'ESM_ExecuteBulkPriceLineItems', 'type' => 'Integration Procedure' } } } }
+        };
+        Map<String, Object> out = new Map<String, Object>();
+        if (mockAsyncStart != null) out = mockAsyncStart;
+        else ((vlocity_cmt.VlocityOpenInterface) Type.forName('vlocity_cmt', 'VOIAsyncProcess').newInstance()).invokeMethod('startAsyncJob', input, out, new Map<String, Object>());
+        if (out.get('asyncProcessId') == null) throw new EsmException('ESM did not start the pricing: ' + String.valueOf(out.get('statusMessage')));
+        return new Map<String, Object>{ 'done' => false, 'jobId' => out.get('asyncProcessId'), 'total' => refs.size() };
+    }
+    @TestVisible static Map<String, Object> mockAsyncStart;
+
+    /** Progress of ESM's background pricing: lines priced so far, and whether it finished (or failed, with ESM's message). */
+    public static Map<String, Object> repriceStatus(String jobId) {
+        List<vlocity_cmt__AsyncProcess__c> ps = [SELECT vlocity_cmt__Status__c, vlocity_cmt__Message__c, vlocity_cmt__ItemsToProcessList__c FROM vlocity_cmt__AsyncProcess__c WHERE Id = :jobId];
+        if (ps.isEmpty()) throw new EsmException('That pricing job no longer exists.');
+        Integer ok = 0, failed = 0;
+        for (AggregateResult ar : [SELECT vlocity_cmt__Status__c s, COUNT(Id) n FROM vlocity_cmt__AsyncProcessJob__c WHERE vlocity_cmt__AsyncProcessId__c = :jobId GROUP BY vlocity_cmt__Status__c]) {
+            String st = String.valueOf(ar.get('s')); Integer n = (Integer) ar.get('n');
+            if (st == 'Success') ok += n; else if (st == 'Failed' || st == 'Error') failed += n;
+        }
+        String status = ps[0].vlocity_cmt__Status__c;
+        Integer total = 0;
+        try { total = ((List<Object>) JSON.deserializeUntyped(ps[0].vlocity_cmt__ItemsToProcessList__c)).size(); } catch (Exception e) { total = ok + failed; }
+        Boolean done = status == 'Success' || status == 'Failed' || status == 'Error' || status == 'Cancelled';
+        return new Map<String, Object>{ 'done' => done, 'status' => status, 'priced' => Math.min(ok, total), 'failed' => failed, 'total' => total,
+            'message' => done && status != 'Success' ? ps[0].vlocity_cmt__Message__c : null };
+    }
+
     /** Adds a discount and reprices the cart; returns the discounts and header totals as they are now. */
     public static Map<String, Object> addDiscount(Map<String, Object> b) {
         String cartId = String.valueOf(b.get('cartId'));
@@ -876,7 +925,7 @@ global with sharing class EsmCartApi {
             List<Quote> wc = [SELECT vlocity_cmt__ParentQuoteId__c FROM Quote WHERE Id = :cartId LIMIT 1];
             if (!wc.isEmpty() && wc[0].vlocity_cmt__ParentQuoteId__c != null) cartId = wc[0].vlocity_cmt__ParentQuoteId__c;
         }
-        Id id = createDiscount(cartId, b);   // the UI then reprices the cart in batches (repriceStep)
+        Id id = createDiscount(cartId, b);   // the UI then reprices the cart (startReprice)
         Map<String, Object> out = getDiscounts(cartId);
         out.put('createdId', id);
         out.put('totals', lineTotals(Database.query('SELECT ' + TOTAL_FIELDS + ' FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 20000')));

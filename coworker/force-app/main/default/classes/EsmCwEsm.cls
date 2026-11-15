@@ -41,15 +41,9 @@ public with sharing class EsmCwEsm {
         if (out.get('success') == false) throw new EsmCallException('ESM could not apply the template: ' + String.valueOf(out.get('messages')).left(300));
     }
 
-    /** Reprices a cart or quote in the standard batches until done (max steps). */
+    /** Reprices a cart or quote with ESM: small carts at once, large quotes with ESM's background bulk pricing (maxSteps kept for callers). */
     public static void reprice(String cartId, Integer maxSteps) {
-        String last = null;
-        for (Integer i = 0; i < maxSteps; i++) {
-            Map<String, Object> r = EsmCartApi.repriceStep(new Map<String, Object>{ 'cartId' => cartId, 'lastRecordId' => last });
-            String next = (String) r.get('next');
-            if (String.isBlank(next) || next == last) return;
-            last = next;
-        }
+        EsmCartApi.startReprice(cartId);
     }
 
     public static Map<String, Object> discardCart(String quoteId, String cartId) {

@@ -237,14 +237,19 @@ export const api = {
   discountPreview: (cartId: string, d: { charge: 'recurring' | 'oneTime'; method: 'percent' | 'amount'; value: number; productIds?: string[] }) => post<DiscountPreview>(`${BASE}/discountpreview`, { cartId, ...d }),
   addDiscount: (cartId: string, d: DiscountDef) => post<DiscountList & { createdId?: string }>(`${BASE}/adddiscount`, { cartId, ...d }),
   removeDiscount: (cartId: string, discountId: string) => post<DiscountList & { removed: DiscountDef }>(`${BASE}/removediscount`, { cartId, discountId }),
-  /** Reprices a quote or cart in batches of 20 root lines (the standard engine's page), reporting progress. */
+  /**
+   * Reprices a quote or cart with ESM: small carts at once; larger quotes with ESM's background bulk pricing, followed here
+   * until it finishes (it carries on on the server if the screen is closed).
+   */
   repriceAll: async (cartId: string, onProgress?: (done: number, total: number) => void) => {
-    let next: string | undefined; let done = 0;
-    for (let i = 0; i < 1000; i++) {
-      const r = await post<{ next?: string | null; priced: number; total: number }>(`${BASE}/reprice`, { cartId, lastRecordId: next });
-      done = Math.min(r.total, done + (r.priced || 0)); onProgress?.(done, r.total);
-      if (!r.next || r.next === next) break;
-      next = r.next;
+    const s = await post<{ done: boolean; jobId?: string; priced?: number; total: number }>(`${BASE}/reprice`, { cartId });
+    if (s.done || !s.jobId) { onProgress?.(s.total, s.total); return; }
+    onProgress?.(0, s.total);
+    for (let i = 0; i < 720; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      const st = await get<{ done: boolean; status: string; priced: number; failed: number; total: number; message?: string }>(`${BASE}/repricestatus?jobId=${s.jobId}`);
+      onProgress?.(st.priced, st.total);
+      if (st.done) { if (st.status !== 'Success') throw new Error(`ESM could not price every line${st.message ? ': ' + st.message : ''}.`); return; }
     }
   },
   /** Approve or reject a discount (the assigned approver or an admin); a rejection needs a reason. */
