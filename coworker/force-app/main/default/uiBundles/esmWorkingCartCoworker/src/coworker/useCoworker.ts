@@ -7,6 +7,11 @@ export type Turn = { id: string; text: string; view?: CoworkerView; error?: stri
 
 const key = (quoteId: string | null) => `esmCoworker:${quoteId ?? 'start'}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/* when a turn was added (its id is a letter and a timestamp) */
+const tsOf = (t: Turn) => Number(t.id.slice(1)) || 0;
+/* what is kept in this tab's storage for a quote; clearedAt marks New conversation, so no copy of the screens can bring older turns back */
+type Saved = { turns?: Turn[]; session?: { agentSessionId?: string | null; lastRequestId?: string | null }; clearedAt?: number };
+const readSaved = (q: string | null): Saved | null => { try { return JSON.parse(sessionStorage.getItem(key(q)) ?? 'null'); } catch { return null; } };
 
 /**
  * One conversation per quote: sends requests with what the user has open, follows the status line,
@@ -26,24 +31,47 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   useEffect(() => () => { alive.current = false; }, []);
 
   const restored = useRef(false);
+  /* New conversation for this quote: turns from before it are never shown or saved again (also when the screens are open twice in this tab) */
+  const clearedAt = useRef(0);
+  const afterClear = (ts: Turn[], at: number) => (at ? ts.filter((t) => tsOf(t) > at) : ts);
   /* restore the conversation for this quote (same browser tab) */
   useEffect(() => {
     try {
-      let saved = JSON.parse(sessionStorage.getItem(key(quoteId)) ?? 'null');
+      let saved = readSaved(quoteId);
       /* the start page always starts fresh: an earlier conversation is kept only while one of its requests is still running */
       if (!quoteId && saved && !(saved.turns ?? []).some((t: Turn) => t.view && (t.view.status === 'Working' || !!t.view.statusText))) { sessionStorage.removeItem(key(null)); saved = null; }
       gen.current++;
-      setConv({ q: quoteId, turns: saved?.turns ?? [] }); session.current = saved?.session ?? {}; restored.current = (saved?.turns ?? []).length > 0;
+      clearedAt.current = saved?.clearedAt ?? 0;
+      const kept = afterClear(saved?.turns ?? [], clearedAt.current);
+      setConv({ q: quoteId, turns: kept }); session.current = kept.length ? saved?.session ?? {} : {}; restored.current = kept.length > 0;
     } catch { setConv({ q: quoteId, turns: [] }); session.current = {}; }
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([])); else setInsights([]);
   }, [quoteId]);
   useEffect(() => {
     if (conv.q !== quoteId) return;
     try {
-      if (conv.turns.length) sessionStorage.setItem(key(conv.q), JSON.stringify({ turns: conv.turns.slice(-20), session: session.current }));
+      /* another copy of the screens in this tab started a new conversation: follow it instead of writing the old turns back */
+      const stored = readSaved(conv.q);
+      if ((stored?.clearedAt ?? 0) > clearedAt.current) {
+        clearedAt.current = stored!.clearedAt!; gen.current++; session.current = {};
+        const kept = afterClear(conv.turns, clearedAt.current);
+        if (kept.length !== conv.turns.length) { setConv({ q: conv.q, turns: kept }); return; }
+      }
+      const turnsToKeep = afterClear(conv.turns, clearedAt.current).slice(-20);
+      if (turnsToKeep.length || clearedAt.current) sessionStorage.setItem(key(conv.q), JSON.stringify({ turns: turnsToKeep, session: session.current, clearedAt: clearedAt.current || undefined }));
       else sessionStorage.removeItem(key(conv.q));
     } catch { /* storage full: keep in memory */ }
   }, [conv, quoteId]);
+  /* the same, straight away, when the other copy clears */
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.storageArea !== sessionStorage || e.key !== key(quoteId)) return;
+      const at = readSaved(quoteId)?.clearedAt ?? 0;
+      if (at > clearedAt.current) { clearedAt.current = at; gen.current++; session.current = {}; setBusy(false); setConv((c) => (c.q === quoteId ? { q: c.q, turns: afterClear(c.turns, at) } : c)); }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [quoteId]);
 
   /* after a refresh the restored cards fetch their latest state (and keep following work ESM is still doing) */
   useEffect(() => {
@@ -159,8 +187,9 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
 
   const clear = useCallback(() => {
     gen.current++; session.current = {}; restored.current = false; setBusy(false);
+    clearedAt.current = Date.now();
     setConv({ q: quoteId, turns: [] });
-    try { sessionStorage.removeItem(key(quoteId)); } catch { /* ignore */ }
+    try { sessionStorage.setItem(key(quoteId), JSON.stringify({ turns: [], clearedAt: clearedAt.current })); } catch { /* ignore */ }
   }, [quoteId]);
   /* a check answered by the screens: shown in the conversation without calling the coworker */
   const note = useCallback((text: string, answer: string, followUp?: string | null) => { setTurns((ts) => [...ts, { id: 'n' + Date.now(), text, note: answer, followUp }]); }, []);
