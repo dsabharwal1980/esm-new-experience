@@ -10,8 +10,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /* when a turn was added (its id is a letter and a timestamp) */
 const tsOf = (t: Turn) => Number(t.id.slice(1)) || 0;
 /* what is kept in this tab's storage for a quote; clearedAt marks New conversation, so no copy of the screens can bring older turns back */
-type Saved = { turns?: Turn[]; session?: { agentSessionId?: string | null; lastRequestId?: string | null }; clearedAt?: number };
-const readSaved = (q: string | null): Saved | null => { try { return JSON.parse(sessionStorage.getItem(key(q)) ?? 'null'); } catch { return null; } };
+type Saved = { v?: number; turns?: Turn[]; session?: { agentSessionId?: string | null; lastRequestId?: string | null }; clearedAt?: number };
+/* conversations saved by an earlier version of the screens are not brought back, nor turns older than 8 hours */
+const VERSION = 2;
+const MAX_AGE = 8 * 3600e3;
+const clearedKey = (q: string | null) => `esmCoworkerCleared:${q ?? 'start'}`;
+/* when New conversation was last used for a quote: kept on its own, so no other copy of the screens can overwrite it */
+const readCleared = (q: string | null) => { try { return Number(sessionStorage.getItem(clearedKey(q)) ?? 0) || 0; } catch { return 0; } };
+const readSaved = (q: string | null): Saved | null => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(key(q)) ?? 'null') as Saved | null;
+    const cleared = Math.max(readCleared(q), s?.clearedAt ?? 0, Date.now() - MAX_AGE);
+    if (!s || s.v !== VERSION) return { turns: [], clearedAt: cleared };
+    return { ...s, clearedAt: cleared };
+  } catch { return null; }
+};
 
 /**
  * One conversation per quote: sends requests with what the user has open, follows the status line,
@@ -41,8 +54,8 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
       /* the start page always starts fresh: an earlier conversation is kept only while one of its requests is still running */
       if (!quoteId && saved && !(saved.turns ?? []).some((t: Turn) => t.view && (t.view.status === 'Working' || !!t.view.statusText))) { sessionStorage.removeItem(key(null)); saved = null; }
       gen.current++;
-      clearedAt.current = saved?.clearedAt ?? 0;
-      const kept = afterClear(saved?.turns ?? [], clearedAt.current);
+      clearedAt.current = readCleared(quoteId);
+      const kept = afterClear(saved?.turns ?? [], Math.max(clearedAt.current, saved?.clearedAt ?? 0));
       setConv({ q: quoteId, turns: kept }); session.current = kept.length ? saved?.session ?? {} : {}; restored.current = kept.length > 0;
     } catch { setConv({ q: quoteId, turns: [] }); session.current = {}; }
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => setInsights([])); else setInsights([]);
@@ -51,22 +64,22 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     if (conv.q !== quoteId) return;
     try {
       /* another copy of the screens in this tab started a new conversation: follow it instead of writing the old turns back */
-      const stored = readSaved(conv.q);
-      if ((stored?.clearedAt ?? 0) > clearedAt.current) {
-        clearedAt.current = stored!.clearedAt!; gen.current++; session.current = {};
+      const explicit = readCleared(conv.q);
+      if (explicit > clearedAt.current) {
+        clearedAt.current = explicit; gen.current++; session.current = {};
         const kept = afterClear(conv.turns, clearedAt.current);
         if (kept.length !== conv.turns.length) { setConv({ q: conv.q, turns: kept }); return; }
       }
       const turnsToKeep = afterClear(conv.turns, clearedAt.current).slice(-20);
-      if (turnsToKeep.length || clearedAt.current) sessionStorage.setItem(key(conv.q), JSON.stringify({ turns: turnsToKeep, session: session.current, clearedAt: clearedAt.current || undefined }));
+      if (turnsToKeep.length) sessionStorage.setItem(key(conv.q), JSON.stringify({ v: VERSION, turns: turnsToKeep, session: session.current, clearedAt: clearedAt.current || undefined }));
       else sessionStorage.removeItem(key(conv.q));
     } catch { /* storage full: keep in memory */ }
   }, [conv, quoteId]);
   /* the same, straight away, when the other copy clears */
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.storageArea !== sessionStorage || e.key !== key(quoteId)) return;
-      const at = readSaved(quoteId)?.clearedAt ?? 0;
+      if (e.storageArea !== sessionStorage || (e.key !== key(quoteId) && e.key !== clearedKey(quoteId))) return;
+      const at = readCleared(quoteId);
       if (at > clearedAt.current) { clearedAt.current = at; gen.current++; session.current = {}; setBusy(false); setConv((c) => (c.q === quoteId ? { q: c.q, turns: afterClear(c.turns, at) } : c)); }
     };
     window.addEventListener('storage', onStorage);
@@ -189,7 +202,7 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
     gen.current++; session.current = {}; restored.current = false; setBusy(false);
     clearedAt.current = Date.now();
     setConv({ q: quoteId, turns: [] });
-    try { sessionStorage.setItem(key(quoteId), JSON.stringify({ turns: [], clearedAt: clearedAt.current })); } catch { /* ignore */ }
+    try { sessionStorage.setItem(clearedKey(quoteId), String(clearedAt.current)); sessionStorage.removeItem(key(quoteId)); } catch { /* ignore */ }
   }, [quoteId]);
   /* a check answered by the screens: shown in the conversation without calling the coworker */
   const note = useCallback((text: string, answer: string, followUp?: string | null) => { setTurns((ts) => [...ts, { id: 'n' + Date.now(), text, note: answer, followUp }]); }, []);
