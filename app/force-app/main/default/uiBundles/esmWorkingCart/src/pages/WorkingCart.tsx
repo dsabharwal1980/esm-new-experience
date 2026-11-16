@@ -330,9 +330,12 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     const cart = carts.edit; if (!cart?.cartId || !edit) return;
     setJobs({ edit: { status: 'Saving to the Enterprise Quote' } });
     try {
-      const r = await api.saveEdit(ctx.quote.id, cart.cartId, edit.variants.map((v) => v.lineId!).filter(Boolean));
+      const r = await api.saveEdit(ctx.quote.id, cart.cartId, edit.variants.map((v) => v.lineId!).filter(Boolean),
+        (d, n) => setJobs({ edit: { status: 'Saving to the Enterprise Quote', detail: `ESM is repricing the quote: ${d.toLocaleString()} of ${n.toLocaleString()} lines` } }));
       await syncDiscounts();
-      setJobs({ edit: { status: 'Saved', detail: r.warning ? 'Saved. The package procedure stopped before its clean-up, so the replaced line and the working cart were removed by the service.' : 'Saved to the Enterprise Quote.' } });
+      const mixed = !!r.warning && r.warning.startsWith('Lines from different');
+      setJobs({ edit: r.removedLines ? { status: 'Saved', detail: 'Saved to the Enterprise Quote.' + (mixed ? ` ${r.warning}` : '') }
+        : { status: 'Not saved', detail: `ESM did not copy the change to the quote, so nothing was replaced${r.warning && !mixed ? ` (${r.warning})` : ''}.`, error: true } });
     } catch (e: any) { setJobs({ edit: { status: 'Failed', detail: String(e.message ?? e), error: true } }); }
   }
   const allApplied = !edit && configs.length > 0 && configs.every((c) => jobs[c.id] && !jobs[c.id].error && jobs[c.id].status !== 'Applying' && jobs[c.id].status !== 'Finding target locations');

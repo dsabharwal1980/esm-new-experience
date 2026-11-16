@@ -12,7 +12,7 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | D-06 | Same location tidy-up in the coworker document plan | DW | W | Replace | Done (15 Nov): as D-05 in the coworker's document plans; no write-back. | EsmCoworkerPlanJob (create-locations step) |
 | D-07 | Coworker Undo removes the locations a plan created | DW | B | Replace | Done; fixed 15 Nov: ESM's b2bExpress_DeleteMembers deletes only the first member it is given (MemberIds|1), so Undo calls it once per location, 100 per run, continuing in a follow-on job. | EsmCoworkerPlanJob.undoWait |
 | D-08 | Coworker clears promotion items directly before removing lines | DW + W | W | Replace | Done (15 Nov): ESM removes an applied promotion only as a whole (ESM_DeleteAppliedPromotions and deleteAppliedPromoItems both ignore the lines named, tested) and will not delete a line that still has one. A shared promotion is now removed whole through ESM, the lines are deleted by ESM, and the promotion is applied again through ESM, which puts it back on the remaining eligible lines (tested: Full Fibre 500 Pro back to 62.01). No direct delete. Note: ESM re-decides which lines qualify. | EsmCwEsm.clearPromotions (called by deleteLines before ESM_BulkDeleteQuoteLineItems) |
-| D-09 | Clean-up after Edit in working cart | DW | B | Replace | Done: ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart. Live tested. | EsmCartApi.finishEdit (after CloneModifyTo_SalesQLIs) |
+| D-09 | Clean-up after Edit in working cart | DW | B | Accepted | Reopened 16 Nov: ESM's copy keeps the original's references, so ESM_BulkDeleteQuoteLineItems (by reference) removed the edited line and its copy (tested). ESM's CloneModifyTo_SalesQLIs deletes the replaced records itself, by record, but stops with an error in this org before that step (tested twice). The same records, captured before the copy, are now deleted by record once the copy is on the quote; the working cart through ESM_DeleteCart. A group line is set back to one unit per location before the copy; the cart's manual adjustments are applied again through ESM and the quote is repriced. | EsmCartApi.prepareEditSave, EsmCartApi.finishEdit |
 | R-01 | Catalog in Add products | CR | P, U | Redesign | Done: products from CpqCartGetOffersInvocable (60 offered, 1 price-list product hidden by ESM); list prices added; cached 15 min in the browser. | EsmCartApi.getCatalog; coworker EsmCw_FindProducts, EsmCw_CheckEligibility, EsmCwDocument |
 | R-02 | Eligibility per location (custom evaluator) | CL | P, F | Redesign | Done: Bulk Eligibility API; 1,240 locations = 20 contexts, 0.1–0.3 s server time; contract test against the org matrix. | EsmCartApi.getEligibility, eligibilityConditions; coworker EsmCw_CheckEligibility, EsmCw_PrepareCart, EsmCoworkerPlanJob |
 | R-03 | Filters in Add products | CL | U | Keep | Kept. | UI (Add products): facets built from each product’s attribute values |
@@ -122,13 +122,12 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 
 ### D-09 Clean-up after Edit in working cart
 
-- **Standard ESM:** ESM_DeleteItemFromCart; ESM_BulkDeleteQuoteLineItems; ESM_DeleteCart / ESM_DeleteGroupCart. CloneModifyTo_SalesQLIs itself deletes on success.
-- **Built:** Only if the standard procedure stopped early: deletes the replaced original root lines (where a replacement exists) and the working cart.
-- **Reasoning:** A safety net for runs where the standard procedure did not finish; a direct delete was the quickest guard.
-- **Evidence:** Code review.
-- **Risk:** Line-item relationships can be left behind; ESM’s delete and async handling are skipped.
-- **Decision:** Replace – Use ESM_DeleteItemFromCart / ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart.
-- **Proof:** No direct delete on QuoteLineItem or Quote outside tests.
+- **Standard ESM:** CloneModifyTo_SalesQLIs copies the edited lines back and then deletes the replaced records itself (step DeleteSalesQRootItem, by record, captured before the copy), merges discounts and deletes the working cart.
+- **Found (16 Nov):** in esm264 the procedure stops with "Invalid conversion from runtime type Set<ANY> to Set<Id>" after the copy and before its delete (tested twice, with both input forms). ESM's copy keeps the original's asset and root references, so ESM_BulkDeleteQuoteLineItems, which deletes by root reference, removed both the original and the copy (tested; the line was restored from the recycle bin). ESM's edit also opens a quote group line with quantity 1, so the copy lost its one unit per location.
+- **Built:** before the copy, the exact records of the edited lines are captured and, for a group line, the cart quantity is set to the group size with ESM's b2bExpress_updateQuantityAndReprice (as ESM's own apply). After the copy, when ESM's copy is on the quote, the captured records (and their promotion links) are deleted by record, the same delete ESM's procedure would have made; the working cart goes through ESM_DeleteCart. ESM's copy also arrives without the cart's manual price adjustments and quote discounts (tested: list price), so the adjustments in the cart are applied again to the copies through ESM's price adjustment and ESM reprices the quote (tested: totals back to the cent).
+- **Risk:** ESM's discount merge and roll-up steps after the delete are skipped while the procedure fails; lines from different quote groups edited together keep quantity 1 (the screens say so).
+- **Decision:** Accepted while ESM's procedure fails in this org. Remove the delete when CloneModifyTo_SalesQLIs completes (raise with Salesforce support).
+- **Proof:** marked ESM-DEVIATION D-09 in EsmCartApi.finishEdit; tools/check_esm_writes.py.
 
 ### R-01 Catalog in Add products
 

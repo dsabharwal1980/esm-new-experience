@@ -85,6 +85,28 @@ private class EsmCartApiTest {
     }
 
     @IsTest
+    static void editSaveReplacesOnlyTheOldRecords() {
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        QuoteLineItem l = [SELECT Id, Product2Id, PricebookEntryId, QuoteId FROM QuoteLineItem LIMIT 1];
+        vlocity_cmt__QuoteGroup__c g = [SELECT Id FROM vlocity_cmt__QuoteGroup__c LIMIT 1];
+        insert new vlocity_cmt__QuoteMember__c(Name = 'M1', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__QuoteGroupId__c = g.Id);
+        update new QuoteLineItem(Id = l.Id, vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__RootItemId__c = 'ref-1', vlocity_cmt__AssetReferenceId__c = 'ref-1');
+        Test.startTest();
+        Map<String, Object> prep = callPost('prepareeditsave', new Map<String, Object>{ 'quoteId' => q.Id, 'oldRootIds' => new List<Object>{ l.Id } });
+        System.assertEquals(1, ((List<Object>) prep.get('oldLineIds')).size(), prep);
+        System.assert(prep.get('groupSize') != null, prep);
+        // ESM's copy: same offer and group, same references, another record
+        QuoteLineItem copy = new QuoteLineItem(QuoteId = q.Id, Product2Id = l.Product2Id, PricebookEntryId = l.PricebookEntryId, Quantity = 1, UnitPrice = 0,
+            vlocity_cmt__QuoteGroupId__c = g.Id, vlocity_cmt__RootItemId__c = 'ref-1', vlocity_cmt__AssetReferenceId__c = 'ref-1');
+        insert copy;
+        Map<String, Object> r = callPost('finishedit', new Map<String, Object>{ 'quoteId' => q.Id, 'oldRootIds' => new List<Object>{ l.Id }, 'oldLineIds' => prep.get('oldLineIds') });
+        Test.stopTest();
+        System.assertEquals(1, (Integer) r.get('removedLines'), r);
+        System.assertEquals(0, [SELECT COUNT() FROM QuoteLineItem WHERE Id = :l.Id], 'the old record is replaced');
+        System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE Id = :copy.Id], 'the copy, sharing the references, stays');
+    }
+
+    @IsTest
     static void quoteDiscountsCreatePreviewRemove() {
         Quote q = [SELECT Id FROM Quote LIMIT 1];
         Group aq = [SELECT Id FROM Group WHERE DeveloperName = 'ESM_Discount_Approvals' AND Type = 'Queue' LIMIT 1];

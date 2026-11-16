@@ -299,11 +299,25 @@ export const api = {
   /** Edit: opens quote lines in a working cart with their discounts and adjustments. */
   openForEdit: (quoteId: string, rootIds: string[]) => post<{ WorkingCartId: string }>(`${IP}/CloneSalesQToWC_Discounts/`, { SalesQuoteId: quoteId, RootItemIds: rootIds.map((Id) => ({ Id })) }),
   /** Edit: copies the modified lines back, then completes the clean-up if the procedure stopped early. */
-  saveEdit: async (quoteId: string, cartId: string, oldRootIds: string[]) => {
+  saveEdit: async (quoteId: string, cartId: string, oldRootIds: string[], onProgress?: (done: number, total: number) => void) => {
     let warning: string | undefined;
+    /* the exact records being replaced, and for a quote group line its size: ESM's edit opens a group line with quantity 1, so the cart
+       quantity goes back to one unit per location before ESM copies it (as ESM's own apply does) */
+    const prep = await post<{ oldLineIds: string[]; groupSize: number | null; mixedGroups: boolean; adjustments: { ref: string; charge: 'monthly' | 'oneTime'; method: 'Percent' | 'Absolute'; value: number }[] }>(`${BASE}/prepareeditsave`, { quoteId, cartId, oldRootIds });
+    if (prep.groupSize) await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cartId, Quantity: prep.groupSize });
+    else if (prep.mixedGroups) warning = 'Lines from different quote groups were edited together; check their quantities on the Summary.';
     try { await post(`${IP}/CloneModifyTo_SalesQLIs/`, { SalesQuoteId: quoteId, GroupCartId: cartId, RootItemIds: oldRootIds.map((Id) => ({ Id })) }); }
-    catch (e: any) { warning = String(e.message ?? e); }
-    const fin = await post<{ removedLines: number; workingCartRemoved: boolean }>(`${BASE}/finishedit`, { quoteId, workingCartId: cartId, oldRootIds });
+    catch (e: any) { warning = warning ?? String(e.message ?? e); }
+    const fin = await post<{ removedLines: number; workingCartRemoved: boolean; newLineByRef: Record<string, string> }>(`${BASE}/finishedit`, { quoteId, workingCartId: cartId, oldRootIds, oldLineIds: prep.oldLineIds });
+    if (fin.removedLines) {
+      /* ESM's copy back does not carry manual price adjustments or quote discounts in this org: the cart's adjustments go back on the
+         copies through ESM's price adjustment, then ESM reprices the quote (which applies the quote discounts) */
+      for (const a of prep.adjustments ?? []) {
+        const line = fin.newLineByRef?.[a.ref];
+        if (line) await api.adjustPrice(quoteId, line, { charge: a.charge, method: a.method, value: Number(a.value) }).catch(() => { warning = warning ?? 'A price adjustment could not be applied again; check the line.'; });
+      }
+      await api.repriceAll(quoteId, onProgress);
+    }
     return { ...fin, warning };
   },
 

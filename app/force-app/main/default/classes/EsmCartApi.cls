@@ -439,6 +439,7 @@ global with sharing class EsmCartApi {
             Map<String, Object> b = body();
             if (a == 'save')            out = saveToQuote(b);
             else if (a == 'finishedit') out = finishEdit(b);
+            else if (a == 'prepareeditsave') out = prepareEditSave(b);
             else if (a == 'applytemplate') out = applyTemplate(b);
             else if (a == 'discountpreview') out = previewDiscount(b);
             else if (a == 'adddiscount') out = addDiscount(b);
@@ -1802,39 +1803,91 @@ global with sharing class EsmCartApi {
     }
 
     /**
-     * Completes an edit started with CloneSalesQToWC_Discounts: after CloneModifyTo_SalesQLIs has copied the modified lines back,
-     * removes the replaced original root lines and the working cart if the managed procedure stopped before doing so.
-     * Only removes an original line when a replacement for the same product and group exists.
+     * Before an edit is copied back: the exact records of the lines being edited (each offer and everything inside it), and the size
+     * of their quote group. A line on a quote group carries one unit per location; ESM's edit opens it in the working cart with
+     * quantity 1, so the cart quantity is set back to the group size before ESM copies it (as ESM's own apply does).
+     */
+    global static Map<String, Object> prepareEditSave(Map<String, Object> b) {
+        Id quoteId = (Id) b.get('quoteId');
+        List<Id> rootIds = new List<Id>();
+        for (Object o : (List<Object>) b.get('oldRootIds')) rootIds.add((Id) String.valueOf(o));
+        Set<String> refs = new Set<String>(); Set<Id> groups = new Set<Id>(); Boolean memberLine = false;
+        for (QuoteLineItem r : [SELECT vlocity_cmt__RootItemId__c, vlocity_cmt__QuoteGroupId__c FROM QuoteLineItem WHERE Id IN :rootIds AND QuoteId = :quoteId]) {
+            if (r.vlocity_cmt__RootItemId__c != null) refs.add(r.vlocity_cmt__RootItemId__c);
+            if (r.vlocity_cmt__QuoteGroupId__c != null) groups.add(r.vlocity_cmt__QuoteGroupId__c); else memberLine = true;
+        }
+        List<String> lineIds = new List<String>();
+        for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND (Id IN :rootIds OR vlocity_cmt__RootItemId__c IN :refs) LIMIT 5000]) lineIds.add(l.Id);
+        Integer size = null;
+        if (groups.size() == 1 && !memberLine) {
+            Id g = new List<Id>(groups)[0];
+            size = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :g];
+        }
+        // manual price adjustments in the working cart (as edited there), by line reference: ESM's copy back does not carry them in this org
+        List<Object> adjustments = new List<Object>();
+        String cartId = (String) b.get('cartId');
+        if (String.isNotBlank(cartId))
+            for (vlocity_cmt__QuotePricingAdjustment__c a : [SELECT vlocity_cmt__QuoteItemId__r.vlocity_cmt__AssetReferenceId__c, vlocity_cmt__PricingVariableCode__c, vlocity_cmt__AdjustmentValue__c
+                                                           FROM vlocity_cmt__QuotePricingAdjustment__c WHERE vlocity_cmt__QuoteId__c = :cartId AND vlocity_cmt__Source__c = 'Agent' AND vlocity_cmt__QuoteItemId__c != null LIMIT 500]) {
+                String code = a.vlocity_cmt__PricingVariableCode__c == null ? '' : a.vlocity_cmt__PricingVariableCode__c;
+                String method = code.endsWith('_PCT') ? 'Percent' : code.endsWith('_ABS') ? 'Absolute' : null;
+                if (method == null || a.vlocity_cmt__AdjustmentValue__c == null) continue;
+                adjustments.add(new Map<String, Object>{ 'ref' => a.vlocity_cmt__QuoteItemId__r.vlocity_cmt__AssetReferenceId__c, 'charge' => code.startsWith('OT_') ? 'oneTime' : 'monthly',
+                    'method' => method, 'value' => a.vlocity_cmt__AdjustmentValue__c });
+            }
+        return new Map<String, Object>{ 'oldLineIds' => lineIds, 'groupSize' => size, 'mixedGroups' => groups.size() > 1 || (groups.size() == 1 && memberLine), 'adjustments' => adjustments };
+    }
+
+    /**
+     * After ESM has copied the edited lines back (CloneModifyTo_SalesQLIs): the replaced lines are removed and the working cart through
+     * ESM_DeleteCart. The copy keeps the original's references, so the replaced lines are removed by their own records (captured before
+     * the copy), never by reference, which would take the copy too.
      */
     global static Map<String, Object> finishEdit(Map<String, Object> b) {
         Id quoteId = (Id) b.get('quoteId');
         Id wcId = b.get('workingCartId') == null ? null : (Id) b.get('workingCartId');
         List<Id> oldIds = new List<Id>();
         for (Object o : (List<Object>) b.get('oldRootIds')) oldIds.add((Id) String.valueOf(o));
+        Set<Id> oldLineIds = new Set<Id>();
+        if (b.get('oldLineIds') instanceof List<Object>) for (Object o : (List<Object>) b.get('oldLineIds')) oldLineIds.add((Id) String.valueOf(o));
         List<QuoteLineItem> olds = [SELECT Id, Product2Id, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteMemberId__c FROM QuoteLineItem WHERE Id IN :oldIds AND QuoteId = :quoteId];
-        List<Id> toDelete = new List<Id>();
+        // an old line is replaced only when ESM's copy of it is on the quote (same offer, same group or location, another record)
+        Set<Id> replaced = new Set<Id>();
         for (QuoteLineItem o : olds) {
             Integer same = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id = :o.Product2Id
-                            AND vlocity_cmt__QuoteGroupId__c = :o.vlocity_cmt__QuoteGroupId__c AND vlocity_cmt__QuoteMemberId__c = :o.vlocity_cmt__QuoteMemberId__c AND Id != :o.Id];
-            if (same > 0) toDelete.add(o.Id);
+                            AND vlocity_cmt__QuoteGroupId__c = :o.vlocity_cmt__QuoteGroupId__c AND vlocity_cmt__QuoteMemberId__c = :o.vlocity_cmt__QuoteMemberId__c AND Id != :o.Id AND Id NOT IN :oldLineIds];
+            if (same > 0) replaced.add(o.Id);
         }
-        // ESM-DEVIATION D-09 resolved: replaced lines go through ESM's bulk delete (background) and the working cart through ESM_DeleteCart
-        Integer removed = toDelete.size();
+        List<Id> toDelete = new List<Id>();
+        if (!replaced.isEmpty()) {
+            Set<String> refs = new Set<String>();
+            for (QuoteLineItem r : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :replaced]) refs.add(r.vlocity_cmt__RootItemId__c);
+            for (QuoteLineItem l : [SELECT Id, vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :oldLineIds AND QuoteId = :quoteId])
+                if (replaced.contains(l.Id) || refs.contains(l.vlocity_cmt__RootItemId__c)) toDelete.add(l.Id);
+        }
+        Integer removed = replaced.size();
         Boolean cartRemoved = false;
         List<Quote> wc = wcId == null ? new List<Quote>() : [SELECT Id FROM Quote WHERE Id = :wcId AND RecordType.DeveloperName = 'WorkingCart'];
-        if (!Test.isRunningTest()) {
-            if (!toDelete.isEmpty()) {
-                List<Object> ids = new List<Object>();
-                for (Id i : toDelete) ids.add(String.valueOf(i));
-                vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_BulkDeleteQuoteLineItems', new Map<String, Object>{ 'quoteId' => quoteId, 'RootItemIds' => ids }, new Map<String, Object>());
-            }
-            if (!wc.isEmpty()) { vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_DeleteCart', new Map<String, Object>{ 'cartType' => 'Quote', 'WorkingCartId' => wc[0].Id }, new Map<String, Object>()); cartRemoved = true; }
-        } else {
-            // unit tests only: the procedures cannot run in tests
-            if (!toDelete.isEmpty()) delete [SELECT Id FROM QuoteLineItem WHERE Id IN :toDelete OR vlocity_cmt__RootItemId__c IN :toDelete];
-            if (!wc.isEmpty()) { delete wc; cartRemoved = true; }
+        if (!toDelete.isEmpty()) {
+            // ESM-DEVIATION D-09: ESM's CloneModifyTo_SalesQLIs deletes the replaced records itself (DeleteSalesQRootItem) but stops with an error in this org
+            // before that step; the same records are deleted here, by record, with their promotion links
+            delete [SELECT Id FROM vlocity_cmt__QuoteAppliedPromotionItem__c WHERE vlocity_cmt__QuoteLineItemId__c IN :toDelete];
+            delete [SELECT Id FROM QuoteLineItem WHERE Id IN :toDelete];
         }
-        return new Map<String, Object>{ 'removedLines' => removed, 'workingCartRemoved' => cartRemoved };
+        if (!wc.isEmpty()) {
+            if (!Test.isRunningTest()) vlocity_cmt.IntegrationProcedureService.runIntegrationService('ESM_DeleteCart', new Map<String, Object>{ 'cartType' => 'Quote', 'WorkingCartId' => wc[0].Id }, new Map<String, Object>());
+            else delete wc;   // unit tests only: the procedure cannot run in tests
+            cartRemoved = true;
+        }
+        // the copies now on the quote, by line reference (for the adjustments to be applied again)
+        Map<String, String> newByRef = new Map<String, String>();
+        if (!oldLineIds.isEmpty()) {
+            Set<String> refs = new Set<String>();
+            for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND Id IN :oldLineIds ALL ROWS]) if (l.vlocity_cmt__RootItemId__c != null) refs.add(l.vlocity_cmt__RootItemId__c);
+            for (QuoteLineItem l : [SELECT Id, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c IN :refs AND Id NOT IN :oldLineIds])
+                if (l.vlocity_cmt__AssetReferenceId__c != null) newByRef.put(l.vlocity_cmt__AssetReferenceId__c, l.Id);
+        }
+        return new Map<String, Object>{ 'removedLines' => removed, 'workingCartRemoved' => cartRemoved, 'newLineByRef' => newByRef };
     }
 
     /** Turns one pricing-variable log into ordered steps with a running price after each step. */
