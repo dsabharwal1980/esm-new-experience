@@ -1406,7 +1406,7 @@ global with sharing class EsmCartApi {
     global static Map<String, Object> getRootItems(String quoteId, String lineId) {
         QuoteLineItem root = [SELECT Id, vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id = :lineId AND QuoteId = :quoteId];
         String rootRef = root.vlocity_cmt__RootItemId__c;
-        List<QuoteLineItem> lines = rootRef == null ? new List<QuoteLineItem>() : [SELECT Id, Product2.Name, Product2.ProductCode, Quantity, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__ParentItemId__c,
+        List<QuoteLineItem> lines = rootRef == null ? new List<QuoteLineItem>() : [SELECT Id, Product2.Name, Product2.ProductCode, Quantity, vlocity_cmt__AssetReferenceId__c, vlocity_cmt__ParentItemId__c, vlocity_cmt__QuoteGroupId__c,
             vlocity_cmt__LineNumber__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c, vlocity_cmt__RecurringManualDiscount__c,
             vlocity_cmt__OneTimeManualDiscount__c, vlocity_cmt__PricingLogData__c
             FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c = :rootRef ORDER BY vlocity_cmt__LineNumber__c LIMIT 500];
@@ -1429,10 +1429,11 @@ global with sharing class EsmCartApi {
         for (QuoteLineItem l : lines) {
             Integer depth = 0; String p = l.vlocity_cmt__ParentItemId__c;
             while (p != null && depth < 10) { depth++; p = parentOf.get(p); }
-            Decimal q = l.Quantity == null ? 1 : l.Quantity;
+            // per location: a group offer's quantity is the number of locations in its group (the Summary multiplies by the locations)
+            Decimal q = (l.Quantity == null ? 1 : l.Quantity) / groupQty(l);
             recurringTotal += (l.vlocity_cmt__RecurringCalculatedPrice__c == null ? 0 : l.vlocity_cmt__RecurringCalculatedPrice__c) * q;
             oneTimeTotal += (l.vlocity_cmt__OneTimeCalculatedPrice__c == null ? 0 : l.vlocity_cmt__OneTimeCalculatedPrice__c) * q;
-            items.add(new Map<String, Object>{ 'lineId' => l.Id, 'name' => l.Product2.Name, 'code' => l.Product2.ProductCode, 'quantity' => l.Quantity, 'depth' => depth,
+            items.add(new Map<String, Object>{ 'lineId' => l.Id, 'name' => l.Product2.Name, 'code' => l.Product2.ProductCode, 'quantity' => q, 'depth' => depth,
                 'root' => l.Id == root.Id, 'recurringNet' => l.vlocity_cmt__RecurringCalculatedPrice__c, 'oneTimeNet' => l.vlocity_cmt__OneTimeCalculatedPrice__c,
                 'recurringTrail' => logTrail(logs.get(l.Id), 'REC_MNTH_STD_PRC', l.vlocity_cmt__RecurringManualDiscount__c, l.vlocity_cmt__RecurringCalculatedPrice__c, promoNames),
                 'oneTimeTrail' => logTrail(logs.get(l.Id), 'OT_STD_PRC', l.vlocity_cmt__OneTimeManualDiscount__c, l.vlocity_cmt__OneTimeCalculatedPrice__c, promoNames) });
