@@ -287,8 +287,11 @@ def estate_lines():
                 write('POST', f'{CART}/{wc}/promotions', {'items': [{'itemId': promotion(C['promotionCode'])}], 'price': True, 'validate': True})
             if s['adjust']:
                 adjust(wc, s['code'], *s['adjust'])
+            # as ESM's own apply: a group line carries one unit per location in the group, so the cart quantity is set to the group size first
+            size = count(f"SELECT COUNT() FROM {NS}QuoteMember__c WHERE {NS}QuoteGroupId__c = '{groups[s['group']]}'") or 1
+            ip('b2bExpress_updateQuantityAndReprice', {'QuoteId': wc, 'Quantity': size})
             ip('AddQMQGToWC_CopyToEQ', {'SalesQuoteId': qid, 'WorkingCartId': wc, 'QuoteGroupIds': [{'Id': groups[s['group']]}], 'MemberIds': []})
-            print(f"   {s['code']} on {s['group']}")
+            print(f"   {s['code']} on {s['group']} (quantity {size}, one per location)")
         finally:
             remove(f'{V}/sobjects/Quote/{wc}')
 
