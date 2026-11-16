@@ -59,6 +59,7 @@ G = [
    ('img', '05b-configure', 'Configure'),
    ('step', 'Adjust: lower or raise this line\'s price by percentage or amount (monthly or one-time); each adjustment becomes its own price step and can be removed. Price shows the line\'s price steps.'),
    ('img', '05c-adjust', 'Adjust price'),
+   ('step', 'Applied to a quote group, the line carries one unit per location in the group, as with ESM\'s own apply: the working cart\'s quantity is set to the group\'s size before it is copied, and totals cover the whole group.'),
    ('step', 'Apply to N locations: first the eligibility check runs; locations ESM\'s eligibility matrix rejects for these products are left out and the result says how many and why (ESM\'s own apply does not check this). More than 200 locations are applied in the background.'),
    ('step', 'Cancel discards the working cart; nothing is added to the quote.')]),
  ('Summary tab', 'All quote lines, grouped or not, with totals across their locations.', [
@@ -80,8 +81,12 @@ G = [
    ('step', 'Click Create Final Orders. The panel checks readiness (lines on the quote, discounts awaiting approval, existing orders, locations without a valid address check, open slots) and shows what ESM will create: one primary order and a suborder per location.'),
    ('step', 'Click Create N orders to run it, or Cancel.'),
    ('img', '08-final-orders', 'Create final orders'),
-   ('step', 'The Orders tab shows the orders of the quote, or what ordering would create.'),
-   ('img', '08b-orders', 'Orders tab')]),
+   ('step', 'The Orders tab shows the orders of the quote, or what ordering would create. Click a suborder to see its products, items and settings beside the list.'),
+   ('img', '08b-orders', 'Orders tab'),
+   ('h', 'Submit suborders'),
+   ('step', 'ESM submits only suborders that are Ready To Submit. Submit N ready on the Orders tab submits all of them with ESM\'s own bulk submit, in the background; the bar shows how many are done or failed and you can leave the screen.'),
+   ('step', 'To submit one suborder, select it and click Submit order: ESM\'s own Submit Order runs for that suborder only. If ESM refuses, its own message is shown.'),
+   ('step', 'A suborder for a location in a quote group gets quantity 1 and the full price per location: ESM gives a group line one unit per location in the group and splits it into one suborder per location.')]),
  ('The coworker', 'In ESM New Experience + Coworker (Preview) the coworker panel sits next to the screens. It prepares; you apply.', [
    ('img', '10-coworker-start', 'Coworker on the start page'),
    ('step', 'On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.'),

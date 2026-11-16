@@ -92,8 +92,9 @@ ESM creates the working cart, adds the products and templates and prices it, wit
 
 ![Adjust price](user-guide/05c-adjust.png)
 
-4. Apply to N locations: first the eligibility check runs; locations ESM's eligibility matrix rejects for these products are left out and the result says how many and why (ESM's own apply does not check this). More than 200 locations are applied in the background.
-5. Cancel discards the working cart; nothing is added to the quote.
+4. Applied to a quote group, the line carries one unit per location in the group, as with ESM's own apply: the working cart's quantity is set to the group's size before it is copied, and totals cover the whole group.
+5. Apply to N locations: first the eligibility check runs; locations ESM's eligibility matrix rejects for these products are left out and the result says how many and why (ESM's own apply does not check this). More than 200 locations are applied in the background.
+6. Cancel discards the working cart; nothing is added to the quote.
 
 ## 7. Summary tab
 
@@ -137,10 +138,16 @@ Create final orders with ESM's standard final-order procedure.
 
 ![Create final orders](user-guide/08-final-orders.png)
 
-3. The Orders tab shows the orders of the quote, or what ordering would create.
+3. The Orders tab shows the orders of the quote, or what ordering would create. Click a suborder to see its products, items and settings beside the list.
 
 ![Orders tab](user-guide/08b-orders.png)
 
+
+### Submit suborders
+
+1. ESM submits only suborders that are Ready To Submit. Submit N ready on the Orders tab submits all of them with ESM's own bulk submit, in the background; the bar shows how many are done or failed and you can leave the screen.
+2. To submit one suborder, select it and click Submit order: ESM's own Submit Order runs for that suborder only. If ESM refuses, its own message is shown.
+3. A suborder for a location in a quote group gets quantity 1 and the full price per location: ESM gives a group line one unit per location in the group and splits it into one suborder per location.
 
 ## 10. The coworker
 
