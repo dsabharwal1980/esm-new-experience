@@ -145,10 +145,13 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
     }
   }
   /* ---- approval ---- */
-  async function decide(d: QuoteDiscountInfo, kind: 'Approve' | 'Reject' | 'Resubmit', text: string) {
+  /* onQuote: a quote discount awaiting approval shown in a working cart; the decision is made on the quote's discount */
+  async function decide(d: QuoteDiscountInfo, kind: 'Approve' | 'Reject' | 'Resubmit', text: string, onQuote = false) {
     await run(kind === 'Resubmit' ? `Sending ${d.name} for approval` : `${kind === 'Approve' ? 'Approving' : 'Rejecting'} ${d.name}`, async () => {
-      const r = kind === 'Resubmit' ? await api.resubmitDiscount(listCart!, d.id, text) : await api.decideDiscount(listCart!, d.id, kind, text);
-      setData(r); setAct(null);
+      const target = onQuote ? quoteId : listCart!;
+      const r = kind === 'Resubmit' ? await api.resubmitDiscount(target, d.id, text) : await api.decideDiscount(target, d.id, kind, text);
+      if (onQuote) load(); else setData(r);
+      setAct(null);
       onChanged();
       setToast({ text: kind === 'Approve' ? `${d.name} approved. It is not applied yet: use Apply to the quote when you are ready.` : kind === 'Reject' ? `${d.name} rejected. The sales user sees your reason.` : `${d.name} sent for approval again.` });
     });
@@ -264,6 +267,20 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
                   <p className="text-gray-700">{h.pricing.map(describePricing).join(' · ')} · {appliesText(h)}</p>
                   <p className="text-[11px] text-amber-900"><ApprovalBadge d={h} /> {h.approvalStatus === 'Approved' ? 'Approved on the quote, not applied yet.' : 'On the quote, waiting for approval.'} Not applied to this working cart or the quote.</p>
                   {h.approvalStatus === 'Approved' && <button disabled={!!busy} onClick={() => applyApproved(h)} className="inline-flex w-fit items-center gap-1 rounded border border-brand px-2 py-0.5 text-xs font-medium text-brand hover:bg-blue-50"><Check className="size-3" />Apply to the quote</button>}
+                  {h.approvalStatus === 'Pending' && h.canDecide && act?.id !== h.id && (
+                    <div className="flex flex-wrap gap-2">
+                      <button disabled={!!busy} onClick={() => setAct({ id: h.id, kind: 'Approve', text: '' })} className="inline-flex items-center gap-1 rounded border border-green-300 bg-green-50 px-2 py-0.5 font-medium text-green-800 hover:bg-green-100"><Check className="size-3" />Approve</button>
+                      <button disabled={!!busy} onClick={() => setAct({ id: h.id, kind: 'Reject', text: '' })} className="inline-flex items-center gap-1 rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-50"><X className="size-3" />Reject</button>
+                    </div>)}
+                  {act?.id === h.id && (
+                    <div className="grid gap-1.5 rounded border border-gray-200 bg-white p-2">
+                      <label className="grid gap-1 text-gray-600">{act.kind === 'Reject' ? 'Why is it rejected? The sales user sees this.' : 'Comment (optional)'}
+                        <textarea value={act.text} onChange={(e) => setAct({ ...act, text: e.target.value })} rows={2} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900" /></label>
+                      <div className="flex gap-2">
+                        <button disabled={!!busy || (act.kind === 'Reject' && !act.text.trim())} onClick={() => decide(h, act.kind, act.text.trim(), true)} className={btn.brand + ' px-2 py-1 text-xs'}>{act.kind === 'Approve' ? 'Approve' : 'Reject'}</button>
+                        <button onClick={() => setAct(null)} className={btn.neutral + ' px-2 py-1 text-xs'}>Cancel</button>
+                      </div>
+                    </div>)}
                 </div>
               ))}
               {mode === 'cart' && pending.remove.map((d) => (
