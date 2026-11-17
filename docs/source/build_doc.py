@@ -84,7 +84,7 @@ def portrait():
 p('BT BUSINESS × SALESFORCE', bold=True, size=10, color=BLUE, after=2)
 p('ESM New Experience – what was built', bold=True, size=24, color=NAVY, after=2)
 p('Code base, architecture and how it fits together: screens, services, the Agentforce coworker, its actions and the ESM operations underneath', size=12, color=GREY, after=10)
-p('Prototype in the esm264 demo org (Release 264). Source: the esm-new-experience Git repository, which installs everything described here. Revised 15 November 2026 after the remediation build (every write to ESM data through ESM, with one accepted exception).', size=9.5, italic=True, color=GREY, after=12)
+p('Prototype in the esm264 demo org (Release 264). Source: the esm-new-experience Git repository, which installs everything described here. Revised 17 November 2026: suborder submit, group lines with one unit per location, edit save, apply to several targets and discount approval inside the working cart (every write to ESM data through ESM, with two accepted exceptions, D-01 and D-09).', size=9.5, italic=True, color=GREY, after=12)
 
 doc.add_heading('1. In one paragraph', 1)
 p('The ESM New Experience is a working prototype of enterprise quoting rebuilt around the seller. It is two React apps on Salesforce Multi-Framework: one with the screens only, and one with the same screens plus an Agentforce coworker. The apps talk to three Apex REST services that run as the signed-in user and change ESM data only through standard ESM operations: working carts, the standard Cart APIs, ESM procedures and actions for quotes, locations, quote groups, promotions, background pricing and final orders. Eligibility is read from ESM’s own eligibility matrix through one bulk read and enforced before a working cart is applied. The one agreed exception is the approval hold for custom discounts. The coworker is an Agent Script agent with four subagents and 17 Apex actions. It reads, finds and explains, and prepares proposals (priced working carts, templates, discount drafts, quote groups and whole document plans). Nothing changes until the user applies a proposal, and it can be undone. The prototype was built with AI tools such as MeshMesh and Claude and a vibe-coding approach.')
@@ -159,8 +159,8 @@ table(['Area', 'Operations'], [
     [('Quote and catalog'), 'quotes, context, catalog (ESM offers), eligibility, bulkeligibility (Bulk Eligibility API), templates, appliedpromotions (CPQ_GetPromotionsAppliedToCart)'],
     [('Locations'), 'members, memberlist, memberlistids, memberfacets, memberids'],
     [('Summary'), 'quotelines, summarylines (paged, searched, filtered; price trail and settings per line), summaryfacets (offers, items, groups, actions, settings), rootitems'],
-    [('Working cart'), 'cart, linetree, bundlestructure (ESM getCartsItems), save, finishedit (fallback through ESM deletes), applytemplate, reprice (one priceCart, or ESM background bulk pricing), repricestatus'],
-    [('Quote discounts'), 'discounts, discountpreview, adddiscount, removediscount, syncdiscounts, decidediscount, resubmitdiscount, applydiscount'],
+    [('Working cart'), 'cart, linetree, bundlestructure (ESM getCartsItems), save, groupsizes (one unit per location for group lines), prepareeditsave and finishedit (edit save: replaced records captured, then removed by record; adjustments re-applied; D-09), applytemplate, reprice (one priceCart, or ESM background bulk pricing), repricestatus'],
+    [('Quote discounts'), 'discounts, discountpreview, adddiscount, removediscount, syncdiscounts, decidediscount, resubmitdiscount, applydiscount (also releases the discount in the quote’s open working carts, or adds it to them)'],
 ], [4.0, 13.0])
 doc.add_heading('7.2 EsmQuoteSetup – /services/apexrest/esmquote/v1', 2)
 table(['Operation', 'What it does'], [
@@ -169,7 +169,8 @@ table(['Operation', 'What it does'], [
     [('addmembers'), 'Creates locations with ESM’s create-members action (duplicate check on street and postcode; the site name in Title), puts them in their quote group through ESM (create_NewGroupAssignMembers for a new group, AddMem_ToQG for an existing one), then runs ESM’s address check and access check.'],
     [('account'), 'The customer around the quote: other quotes, installed products (and which of this quote’s locations already have them), orders.'],
     [('orderpreview, createfinalorders'), 'What Create Final Orders will create and what blocks it; runs ESM’s standard final-order procedure.'],
-    [('orders, suborder'), 'The primary order and its suborders with filters, counts and sorting; one suborder with its products and their settings.'],
+    [('orders, suborder'), 'The primary order and its suborders with filters, counts and sorting; one suborder with its products, their items (matched by ESM’s line references) and their settings.'],
+    [('submitsuborders, submitstatus'), 'Submits suborders that are Ready To Submit with ESM’s own procedures: one with b2bExpress_SubmitSubOrder, several as ESM’s background job (b2bExpress_BulkSubmitSubOrdersExecuteProcess); progress of that job.'],
 ], [4.6, 12.4])
 doc.add_heading('7.3 EsmCoworkerApi – /services/apexrest/esmcoworker/v1', 2)
 p('POST /requests (a question with what the screen has open: quote, tab, working cart, selection), POST /documents (rows or text from an attached file), GET /requests/{id}, POST …/proposals/{id}/apply | undo | discard | recheck | answers | state, GET /insights. Each turn is stored in ESM_Coworker_Request__c and worked on by background jobs.')
@@ -227,7 +228,7 @@ p('Custom metadata ESM_Coworker_Check__mdt drives the “To check” badge and t
 doc.add_heading('9. Standard ESM operations used', 1)
 p('The prototype adds no pricing or configuration logic. Every price, total, rule and eligibility result comes from ESM through these standard operations:')
 table(['Purpose', 'Standard operation'], [
-    [('Working carts'), 'create_WorkingCart; AddQMQGToWC_CopyToEQ (and its batch for large targets); CloneSalesQToWC_Discounts and CloneModifyTo_SalesQLIs for edits; ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart for clean-up; standard Cart APIs v2 for items, pricing, attributes, promotions and price adjustments; getCartsItems for the bundle structure'],
+    [('Working carts'), 'create_WorkingCart; AddQMQGToWC_CopyToEQ (and its batch for large targets); b2bExpress_updateQuantityAndReprice (a group line carries one unit per location); CloneSalesQToWC_Discounts for edits and for a fresh cart for each further target (ESM’s copy deletes the cart); CloneModifyTo_SalesQLIs for edits; ESM_BulkDeleteQuoteLineItems and ESM_DeleteCart for clean-up; standard Cart APIs v2 for items, pricing, attributes, promotions and price adjustments; getCartsItems for the bundle structure'],
     [('Catalog'), 'CpqCartGetOffersInvocable (which offers appear); list prices from the price list'],
     [('Quotes'), 'B2BCmexCreateQuoteInvocable (Create Enterprise Quote)'],
     [('Cart actions (coworker)'), 'CpqCartAddProductInvocable, CpqCartUpdateProductAttributesInvocable, CpqCartAddPromotionInvocable, SalesConfigTemplateApplyInvocable'],
@@ -236,7 +237,7 @@ table(['Purpose', 'Standard operation'], [
     [('Eligibility'), 'ESM’s product eligibility matrix (B2BCmexEligibilityMatrixName), read and evaluated once per distinct location context by the Bulk Eligibility API, and enforced before apply; a contract test checks the matrix’s rule forms'],
     [('Pricing and rules'), 'ESM pricing plan and configuration rules from compiled data; priceCart for carts of up to 20 root lines, ESM’s background bulk pricing (VOIAsyncProcess, ESM_ExecuteBulkPriceLineItems) for larger quotes'],
     [('Discounts and approvals'), 'postCartsDiscounts (templates; custom discounts without the hold), deleteCartDiscount; the approval hold for custom discounts is an accepted custom solution (approval process and queue)'],
-    [('Final orders'), 'b2bExpress_SalesOrder (primary order, then suborders in the background)'],
+    [('Final orders'), 'b2bExpress_SalesOrder (primary order, then suborders in the background); b2bExpress_SubmitSubOrder and ESM’s bulk submit job for submitting suborders'],
 ], [4.2, 12.8])
 
 # ------------------------------------------------------------------ data & security
@@ -253,15 +254,15 @@ table(['Item', 'Detail'], [
 
 # ------------------------------------------------------------------ quality
 doc.add_heading('11. Testing and quality', 1)
-bullet(' EsmCartApiTest, EsmQuoteSetupTest, EsmEligibilityTest and EsmEligibilityContractTest (22 tests) cover the quote, cart, Summary, location, discount, repricing, bundle structure, eligibility and order operations; the contract test runs against the org’s eligibility matrix.', 'App: ')
+bullet(' EsmCartApiTest, EsmQuoteSetupTest, EsmEligibilityTest and EsmEligibilityContractTest (22 tests in EsmCartApiTest and EsmQuoteSetupTest, plus the eligibility tests) cover the quote, cart, Summary, location, discount (including approval released in open carts), edit save, repricing, bundle structure, eligibility, order and suborder-submit operations; the contract test runs against the org’s eligibility matrix.', 'App: ')
 bullet(' six test classes (38 tests) cover requests, every card kind with apply and undo, document plans with exact references, shared-promotion removal through ESM, eligibility and the customer view; ESM is stood in for exactly as it behaves (for example, member delete removes only the first member given). The browser file reader has 16 tests.', 'Coworker: ')
-bullet(' end to end in esm264 on the demo quotes with 1,240 locations, including multi-level BT Net Managed bundles with rules, eligibility, quote discounts with approval, promotions, cart templates, RFP and site-schedule plans, and Create Final Orders.', 'Live: ')
-bullet(' a newer-version notice in both apps; installer pre-checks and post-checks; demo reset script; the pipeline check on every pull request (27 writes, all explained).', 'Operations: ')
+bullet(' end to end in esm264 on the demo quotes with 1,240 locations, including multi-level BT Net Managed bundles with rules, eligibility, quote discounts with approval (also inside a working cart: approve, apply, cart repriced), promotions, cart templates, RFP and site-schedule plans, apply to a group plus locations and to several groups, edit and save of a group line (quote back to the cent), and Create Final Orders with one suborder per location at quantity 1.', 'Live: ')
+bullet(' a newer-version notice in both apps; installer pre-checks and post-checks; demo reset script; the pipeline check on every pull request (31 writes, all explained).', 'Operations: ')
 
 doc.add_heading('12. Notes for running it', 1)
 bullet(' after an upgrade of the industries package, check that “Standard Salesforce libraries and cache with the CPQ Cart-Based APIs” is still on (Vlocity CMT Administration > Enable Features), then run Generate Compile Data for the B2B Pricelist and Refresh Platform Cache (Full). Without it, configuration rules and manual price adjustments stop working.', 'Industries package upgrades:')
 bullet(' the Winter ’27 release expects adjustment values as numbers; the apps send numbers.', 'Price adjustments:')
-bullet(' bash install.sh <org> installs everything; data/seed/reset.py resets the demo; INSTALL.md has the details and troubleshooting.', 'Install and reset:')
+bullet(' bash install.sh <org> installs everything; data/seed/reset.py resets the demo (and removes quotes made with New deal on the demo account); reset_one.py resets one quote (--keep-discounts keeps its discounts and carts); INSTALL.md has the details and troubleshooting.', 'Install and reset:')
 
 doc.save(HERE + 'ESM_New_Experience_Code_Base.docx')
 print('saved')

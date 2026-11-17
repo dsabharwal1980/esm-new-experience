@@ -60,14 +60,14 @@ p('Sources: the esm-new-experience repository (what installs) and the esm264 org
 
 doc.add_heading('1. Summary', 1)
 table(['Measure', 'Count', 'Notes'], [
-    ['ESM integration procedures called directly', '18', 'Working cart and edits: create_WorkingCart, AddQMQGToWC_CopyToEQ (+Batch), CloneSalesQToWC_Discounts, CloneModifyTo_SalesQLIs, ESM_DeleteCart, ESM_BulkDeleteQuoteLineItems. Links: ESM_LinkProducts, ESM_DelinkRelatedItemFromCart. Groups and sites: create_NewGroupAssignMembers, AddMem_ToQG, Remove_QuoteGroup, b2bExpress_DeleteMembers, ESM_AddressValidation. Promotions: CPQ_GetPromotionsAppliedToCart, ESM_DeleteAppliedPromotions. Pricing: ESM_ExecuteBulkPriceLineItems (as a step of ESM’s background job). Orders: b2bExpress_SalesOrder.'],
+    ['ESM integration procedures called directly', '22', 'Working cart and edits: create_WorkingCart, AddQMQGToWC_CopyToEQ (+Batch), CloneSalesQToWC_Discounts, CloneModifyTo_SalesQLIs, b2bExpress_updateQuantityAndReprice (group quantity), ESM_DeleteCart, ESM_BulkDeleteQuoteLineItems. Links: ESM_LinkProducts, ESM_DelinkRelatedItemFromCart. Groups and sites: create_NewGroupAssignMembers, AddMem_ToQG, Remove_QuoteGroup, b2bExpress_DeleteMembers, ESM_AddressValidation. Promotions: CPQ_GetPromotionsAppliedToCart, ESM_DeleteAppliedPromotions. Pricing: ESM_ExecuteBulkPriceLineItems (as a step of ESM’s background job). Orders: b2bExpress_SalesOrder, b2bExpress_SubmitSubOrder, b2bExpress_BulkSubmitSubOrdersExecuteProcess and b2bExpress_BulkSubmitSubOrdersAsyncJobFinish (steps of ESM’s background job).'],
     ['ESM handler methods called from Apex', '8', 'CpqAppHandler getCartsDiscounts, postCartsDiscounts (templates and custom discounts), deleteCartDiscount, priceCart, getCartsItems (bundle structure), searchSalesConfigTemplate, applySalesConfigTemplate; VOIAsyncProcess.startAsyncJob (background bulk pricing).'],
     ['Standard Cart API (v2) resources', '6', 'items, items/{id}/itemattributes, items/{id}/pricing, price, promotions, plus the cart record’s own actions (deleteitem, cloneitem) – about 25 client functions.'],
     ['Packaged invocable actions', '8 + 1', 'CpqCartGetOffers (catalog), CpqCartAddProduct, CpqCartUpdateProductAttributes, CpqCartAddPromotion, SalesConfigTemplateApply, B2BCmexCreateQuote, B2BCmexCreateQuoteMembers, B2BCmexAsyncJobStatus; plus the org’s ESMIntentQualifySites (access check).'],
     ['DataRaptors', '0 direct, 25+ indirect', 'Not called by the prototype; they run inside the ESM procedures above.'],
     ['Pricing, rules, eligibility, approvals', 'ESM', 'No price is calculated by the prototype. Eligibility is read from ESM’s own product eligibility matrix through one bulk read (the Bulk Eligibility API) and enforced before a working cart is applied. The approval hold for custom discounts is the one agreed custom solution (section 6d).'],
     ['New custom code', '3 REST services', 'EsmCartApi, EsmQuoteSetup and the coworker’s EsmCoworkerApi: read and aggregate (paged lists, facets, totals across locations, price steps, settings, bulk eligibility). That is the genuinely new service layer.'],
-    ['Direct writes to ESM records in the org', '1 area', 'Custom quote discounts held for approval (accepted custom solution, D-01). Everything else that was written directly now goes through ESM (section 6). The pipeline check counts 27 writes: 13 on the app’s own records, 9 in unit-test stand-ins and 5 in D-01.'],
+    ['Direct writes to ESM records in the org', '2 areas', 'Custom quote discounts held for approval (accepted custom solution, D-01), and removing the replaced lines after Edit (D-09, accepted 16 Nov: ESM\'s own edit save fails in this org before its delete). Everything else that was written directly now goes through ESM (section 6). The pipeline check counts 31 writes: 13 on the app’s own records, 7 in unit-test stand-ins, 9 in D-01 and 2 in D-09.'],
 ], [5.5, 2.0, 17.2], font=9)
 p('Bottom line for BT: the prototype runs on ESM, not around it. Every price, rule, eligibility result, cart operation, location and group change, apply-to-locations and final order goes through standard ESM. The one place that still writes ESM records directly is the approval hold for custom discounts, an agreed custom solution because ESM prices a discount as soon as it exists.', bold=True, size=10, color=NAVY)
 
@@ -100,6 +100,9 @@ table(['Procedure', 'What it does (steps in the org)', 'Where the prototype uses
     ['CPQ_GetPromotionsAppliedToCart', 'Applied promotions of a cart, with ESM’s own remove action per record', 'Working cart promotion details, quote context, promotion estimates', 'Standard read of applied promotions (ESM leaves out records whose promotion no longer exists)'],
     ['ESM_DeleteAppliedPromotions', 'Removes an applied promotion (as a whole) and reprices', 'Coworker: before removing its own lines', 'Standard promotion removal'],
     ['ESM_ExecuteBulkPriceLineItems (job step)', 'bulkPriceLineItems (B2BCmexAppHandler) for the items of a background job; started with VOIAsyncProcess.startAsyncJob, items = root asset reference ids', 'Repricing quotes with more than 20 root lines (EsmCartApi.startReprice), coworker repricing', 'ESM’s background bulk pricing, as ESM’s own bulk configuration uses it; status read from AsyncProcess'],
+    ['b2bExpress_updateQuantityAndReprice', 'GetAllRootLineItemsByQuote (DR) → updateQLIsQuantity (DR, every root line of the cart) → runCartValidation (reprice)', 'Before each copy to a quote group (cart quantity = the group’s locations) and before saving an edited group line', 'Standard: a group line carries one unit per location; ESM later splits it into one suborder per location'],
+    ['b2bExpress_SubmitSubOrder', 'createAccountDiscounts → canSubmitOrder → checkout (CPQ) or decompose (OM) → assetizeProductRelationships', 'Orders tab: Submit order on one suborder (EsmQuoteSetup.submitSuborders)', 'Standard Submit Order; fails in esm264 in the org’s auto-assetize handler (section 9)'],
+    ['b2bExpress_BulkSubmitSubOrdersExecuteProcess', 'Same steps per suborder, run by ESM’s background job (VOIAsyncProcess), with b2bExpress_BulkSubmitSubOrdersAsyncJobFinish', 'Orders tab: Submit N ready', 'Standard bulk submit of suborders that are Ready To Submit'],
     ['b2bExpress_SalesOrder', 'GetMasterOrderDetails (DR) → GetRecordTypesForOrders (DR) → createCart (master order) → GetIndependentQuoteLineItems (DR) → b2bExpress_CreateSubOrder (IP: checkout per location, UpdateSubOrder DR) → createSubOrderEvent / …ForNonMemberItems → ESM_UpdateObjectStatus', 'Create Final Orders: EsmQuoteSetup.createFinalOrders', 'Standard final orders: primary order and suborders'],
 ], [4.0, 9.8, 6.4, 4.5], font=8)
 
@@ -141,11 +144,11 @@ table(['ESM method / action', 'What it is', 'Where used', 'Why'], [
 
 # ------------------------------------------------------------------ direct writes
 doc.add_heading('6. Where custom code wrote ESM records directly – and what it does now', 1)
-p('All five areas found in the first review were worked through on 14–15 November. Four now go through ESM; the approval hold for custom discounts is kept as an agreed custom solution. Everything runs as the user with sharing.', size=9.5, color=GREY)
+p('All areas found in the first review were worked through on 14–17 November. Most now go through ESM; two are kept as agreed custom solutions: the approval hold for custom discounts (D-01) and the clean-up after an edit while ESM’s own edit save fails in this org (D-09, reopened 16 Nov). Everything runs as the user with sharing.', size=9.5, color=GREY)
 table(['Area', 'What it did before', 'What it does now (deployed, tested in esm264)', 'ESM route used', 'Status'], [
     ['1 Custom quote discounts',
      'Inserted QuoteDiscount, QuoteDiscountPricing and QuoteDiscountItem directly; the value parked in the Description until approval.',
-     'A custom discount that needs approval is still created by the app with no pricing row, so no price moves; on approval the pricing row is added and ESM reprices. Without the approval hold, a custom discount on every eligible line is created by ESM itself.',
+     'A custom discount that needs approval is still created by the app with no pricing row, so no price moves; on approval the pricing row is added and ESM reprices. Since 17 Nov applying it also covers the quote’s open working carts (a held copy the cart took gets its pricing row; a cart opened before the discount existed gets it, created by ESM for all eligible lines), and the cart is repriced. Without the approval hold, a custom discount on every eligible line is created by ESM itself.',
      'CpqAppHandler.postCartsDiscounts with the request captured from ESM’s Create Custom Discount screen (tested: 7.00 one-time → OT_STD_PRC_ADJ_ABS −7; 3% recurring → REC_MNTH_STD_PRC_ADJ_PCT −3); deleteCartDiscount for removal.',
      'Accepted custom solution (D-01): ESM prices a discount as soon as it exists, so it cannot hold one unpriced until approval. Chosen-product discounts also stay on the custom path. Raise “hold until approved” with ESM Product.'],
     ['2 Create Enterprise Quote',
@@ -165,9 +168,9 @@ table(['Area', 'What it did before', 'What it does now (deployed, tested in esm2
      'Resolved (D-05, D-06, D-07).'],
     ['5 Clean-up after Edit / Cancel',
      'Deleted replaced root lines and the working cart directly when the standard procedure stopped early.',
-     'The fallback uses ESM’s own deletes.',
-     'ESM_BulkDeleteQuoteLineItems, ESM_DeleteCart.',
-     'Resolved (D-09).'],
+     'ESM’s CloneModifyTo_SalesQLIs fails in esm264 after copying and before its own delete, and its copy keeps the original’s references, so ESM’s bulk delete (by reference) removed both (tested 16 Nov). The replaced records, captured before the copy, are deleted by record once ESM’s copy is on the quote; the group quantity, the cart’s adjustments and the quote discounts are restored through ESM.',
+     'b2bExpress_updateQuantityAndReprice before the copy; ESM_DeleteCart; Cart API price adjustment; ESM background bulk pricing.',
+     'Reopened and accepted (D-09, 16 Nov): direct delete of the replaced records only, until ESM’s procedure completes.'],
     ['6 Coworker promotion clean-up',
      'Deleted the coworker’s own promotion items directly before removing its lines, when the promotion was shared with other lines.',
      'Every applied promotion on those lines is removed through ESM; one that also covered other lines is applied again through ESM once the lines are gone, so ESM puts it back on the remaining eligible lines (tested: the remaining line back to 62.01).',
@@ -247,21 +250,25 @@ doc.add_heading('7. Why there is a new service layer at all', 1)
 p('ESM’s procedures and Cart APIs work on one cart or one record set at a time. The new experience needs views across the whole quote: “Summary page 3 of 19, filtered by setting, with totals across 1,240 locations”, location lists with counts per filter value, price trails per line, the customer’s installed products by location, suborders with their settings. No ESM API returns these, so the three Apex services read ESM data and aggregate it. They do not calculate prices or apply rules; they read what ESM calculated (pricing log, effective totals, attribute values). That is the part to agree with ESM Product: either a supported read API in ESM, or a reference service BT owns.')
 
 # ------------------------------------------------------------------ plan
-doc.add_heading('8. Remediation – status on 15 November', 1)
+doc.add_heading('8. Remediation – status on 17 November', 1)
 table(['#', 'Change', 'Status', 'Proof'], [
     ['1', 'Quote groups and members through AddMem_ToQG / create_NewGroupAssignMembers', 'Done (D-04)', 'Live tested; member counts kept by ESM'],
     ['2', 'Custom discounts through postCartsDiscounts', 'Done where no approval hold applies; the hold is an accepted custom solution (D-01)', '7.00 one-time and 3% recurring created by ESM; held discounts change no price until approved'],
     ['3', 'Create Enterprise Quote through ESM', 'Done (D-03): B2BCmexCreateQuoteInvocable', 'Quote created from the start page by ESM (about 23 s)'],
     ['4', 'Location tidy-up through ESM', 'Done (D-05, D-06): site name kept by ESM in Title; Undo deletes through b2bExpress_DeleteMembers, one per call (D-07)', 'No update or delete on locations outside tests'],
-    ['5', 'Edit fallback through ESM deletes', 'Done (D-09): ESM_BulkDeleteQuoteLineItems, ESM_DeleteCart', 'No direct delete of lines or carts outside tests'],
-    ['6', 'Pipeline check on writes to ESM data', 'Done: tools/check_esm_writes.py runs from .github/workflows/esm-governance.yml on every pull request; ESM-DEVIATION markers in the code', '27 writes, all explained'],
+    ['5', 'Edit fallback', 'Reopened and accepted (D-09, 16 Nov): replaced records deleted by record (ESM’s copy shares their references); group quantity, adjustments and quote discounts restored through ESM', 'Save returned the quote to the cent (542,508.18 a month)'],
+    ['6', 'Pipeline check on writes to ESM data', 'Done: tools/check_esm_writes.py runs from .github/workflows/esm-governance.yml on every pull request; ESM-DEVIATION markers in the code', '31 writes, all explained (17 Nov)'],
     ['7', 'Repricing, applied promotions, unused code', 'Done (R-10, R-09, R-17)', 'No screen-driven pricing loop; promotions read through ESM; estimate and old editor removed'],
     ['8', 'Catalog Has Rule flags', 'Open: catalog change for BT (23 settings)', '–'],
     ['9', 'Eligibility', 'Done as the Bulk Eligibility API with enforcement at apply (R-02, R-18); ask ESM Product for a supported bulk API', 'Contract test against the org’s matrix'],
     ['10', 'Coworker promotion clean-up', 'Done (D-08): removed whole and re-applied through ESM', 'Remaining line back to its promoted price in a test'],
     ['11', 'Bundle structure', 'Done (R-08): ESM getCartsItems', 'Same structure, limits and prices as before'],
+    ['12', 'Group lines: one unit per location (16 Nov)', 'Done: cart quantity set to the group size with b2bExpress_updateQuantityAndReprice before the copy, as ESM’s own apply', 'Suborders get quantity 1 and the full price per location (60 suborders, 34,542.00 a month = the quote)'],
+    ['13', 'Apply to a group plus locations, or several groups (17 Nov)', 'Done: ESM’s copy deletes the cart, so each further target gets a cart ESM clones from the lines just created (CloneSalesQToWC_Discounts)', 'Group 60 + 3 locations at 1; two groups at 60 and 360'],
+    ['14', 'Submit suborders (16 Nov)', 'Built on ESM’s own submit; blocked in esm264 by the org’s auto-assetize handler (section 9)', 'Awaiting a decision on the org setting'],
+    ['15', 'Discount approval inside the working cart (17 Nov)', 'Done: Approve/Reject on the cart’s card, decided on the quote’s discount; Apply releases or adds it in the open carts (D-01)', 'Cart 16.46 → 13.46 a month for a 3.00 discount (live test)'],
 ], [0.6, 8.0, 8.6, 7.5], font=9, first_bold=False)
-p('Result: the prototype writes ESM data only through ESM procedures, Cart APIs and packaged actions, with one agreed exception (the approval hold for custom discounts). The new code is the read and aggregation services, the Bulk Eligibility API and the UI.', bold=True, size=10, color=NAVY)
+p('Result: the prototype writes ESM data only through ESM procedures, Cart APIs and packaged actions, with two agreed exceptions (the approval hold for custom discounts, D-01, and removing the replaced lines after an edit while ESM’s edit save fails, D-09). The new code is the read and aggregation services, the Bulk Eligibility API and the UI.', bold=True, size=10, color=NAVY)
 
 doc.add_heading('9. ESM behaviours found during the build', 1)
 p('Recorded so BT and ESM Product can review them; each was tested in esm264 on a scratch or load-test quote and undone.', size=9.5, color=GREY)
@@ -273,6 +280,11 @@ table(['Behaviour', 'Effect', 'How the prototype handles it'], [
     ['ESM’s standard apply does not check the eligibility matrix', 'A fibre-only offer can be put on a copper site', 'Eligibility gate before apply (R-18)'],
     ['Background bulk pricing needs root asset reference ids, not line ids', 'With line ids the job “succeeds” but prices nothing', 'Asset reference ids passed'],
     ['ESM’s eligibility evaluator is not callable from outside the package', 'No supported bulk eligibility read', 'Bulk Eligibility API on ESM’s matrix, with a contract test'],
+    ['A group line carries one unit per location; ESM splits it into suborders by dividing its quantity by the group size', 'A group line with quantity 1 gave suborders quantity 1/60', 'Cart quantity set to the group size before each copy (b2bExpress_updateQuantityAndReprice)'],
+    ['AddQMQGToWC_CopyToEQ deletes the working cart once it has copied it', 'A cart cannot be copied twice (group plus locations, several groups)', 'Each further target gets a cart ESM clones from the lines just created'],
+    ['CloneModifyTo_SalesQLIs fails after copying (“Invalid conversion … Set<ANY> to Set<Id>”); the copy keeps the original’s references and arrives at quantity 1, at list price, without quote discounts or adjustments', 'Saving an edit left a duplicate line; deleting by reference removed both', 'D-09: replaced records deleted by record; quantity, adjustments and discounts restored through ESM'],
+    ['ESM’s Submit Order fails in the org’s auto-assetize handler (“Invalid conversion from runtime type Boolean to Map”)', 'Suborders cannot be submitted, also from ESM’s own screen', 'Org setting to decide (order management handler)'],
+    ['A working cart opened while a discount awaits approval takes its own held copy', 'Approving and applying on the quote left the cart’s copy held', 'Apply releases the copies and adds the discount to open carts (D-01)'],
 ], [8.0, 7.0, 9.7], font=9)
 
 doc.save(HERE + 'ESM_Reuse_and_Direct_Writes.docx')

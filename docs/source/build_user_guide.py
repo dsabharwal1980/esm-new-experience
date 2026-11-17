@@ -60,6 +60,7 @@ G = [
    ('step', 'Adjust: lower or raise this line\'s price by percentage or amount (monthly or one-time); each adjustment becomes its own price step and can be removed. Price shows the line\'s price steps.'),
    ('img', '05c-adjust', 'Adjust price'),
    ('step', 'Applied to a quote group, the line carries one unit per location in the group, as with ESM\'s own apply: the working cart\'s quantity is set to the group\'s size before it is copied, and totals cover the whole group.'),
+   ('step', 'One cart can go to a whole quote group plus extra locations, or to several groups at once: ESM copies it to the first target, and each further target gets a fresh cart that ESM clones from the lines just added (settings, adjustments and discounts kept), so each group line carries its own number of locations and single locations get 1.'),
    ('step', 'Apply to N locations: first the eligibility check runs; locations ESM\'s eligibility matrix rejects for these products are left out and the result says how many and why (ESM\'s own apply does not check this). More than 200 locations are applied in the background.'),
    ('step', 'Cancel discards the working cart; nothing is added to the quote.')]),
  ('Summary tab', 'All quote lines, grouped or not, with totals across their locations.', [
@@ -68,12 +69,14 @@ G = [
    ('step', 'Click a price to see how it was reached: list price, quote discount, promotion, manual adjustments.'),
    ('img', '06b-price-steps', 'Price steps'),
    ('step', 'All N settings shows the line\'s settings under it, with a search; select a line (radio button) to edit it in a working cart through ESM.'),
+   ('step', 'Save after an edit: ESM copies the line back to the quote; the replaced line is then removed, a group line keeps one unit per location, your adjustments in the cart are applied again and ESM reprices the quote (on a large quote this takes a few minutes and the message shows the progress). Lines from different quote groups edited together keep quantity 1; the message says so.'),
    ('img', '06c-settings', 'Settings of a line')]),
  ('Discounts and approval', 'Quote discounts apply to every eligible line, or only to the products they name, including lines added later.', [
    ('img', '07-discounts', 'Discounts'),
    ('step', 'Click Discounts in the header. Existing discounts show their status (for example Pre-approved (template)); Remove deletes one through ESM and reprices.'),
    ('step', 'New discount: start from a template or a new discount, give the name the customer sees, what it takes off (% or amount, monthly or one-time), what it applies to, and why it is needed (for the approver).'),
    ('step', 'Send for approval: the discount goes to the deal desk (ESM Discount Approvals) and changes no price until it is approved; once approved you apply it and the quote and its lines are repriced. This hold is a custom part of the new experience: ESM itself prices a discount as soon as it exists.'),
+   ('step', 'Inside a working cart: a discount you create while building the cart goes to the quote for approval. In the working cart\'s Discounts window the approver sees Approve and Reject on its card; once approved, Apply to the quote applies it to the quote and to the open working cart, which is repriced straight away.'),
    ('step', 'Where no approval is needed, a custom discount on every eligible line is created by ESM itself, exactly as ESM\'s own Create Custom Discount does.'),
    ('step', 'Repricing: after a discount change the quote is repriced by ESM. Large quotes (more than 20 lines) are priced in the background by ESM; the panel shows how many lines are done, and pricing carries on if you close the screen.'),
    ('img', '07b-new-discount', 'New discount')]),
@@ -86,13 +89,14 @@ G = [
    ('h', 'Submit suborders'),
    ('step', 'ESM submits only suborders that are Ready To Submit. Submit N ready on the Orders tab submits all of them with ESM\'s own bulk submit, in the background; the bar shows how many are done or failed and you can leave the screen.'),
    ('step', 'To submit one suborder, select it and click Submit order: ESM\'s own Submit Order runs for that suborder only. If ESM refuses, its own message is shown.'),
+   ('step', 'Note for esm264: ESM\'s own Submit Order currently stops in this org\'s auto-assetize setting, so submitting shows ESM\'s message and the suborders stay Ready To Submit until that setting is decided.'),
    ('step', 'A suborder for a location in a quote group gets quantity 1 and the full price per location: ESM gives a group line one unit per location in the group and splits it into one suborder per location.')]),
  ('The coworker', 'In ESM New Experience + Coworker (Preview) the coworker panel sits next to the screens. It prepares; you apply.', [
    ('img', '10-coworker-start', 'Coworker on the start page'),
    ('step', 'On the start page: attach what the customer sent (RFP, email, site list) or ask for a quote for a customer; the coworker fills in Create Enterprise Quote for you to create.'),
    ('step', 'On a quote: ask in your own words, for example "What needs attention on this quote?", "Which Leeds stores can take Full Fibre 500?", "Add BT Net 1G with dual resilience to the Leeds distribution centres", "Why is this price what it is?".'),
    ('step', 'To check lists what needs attention (for example locations without an access check); click it to open the screen that shows them. These items are worth a look but do not stop you ordering. Answers about what needs attention, readiness and totals use the same figures as the screens.'),
-   ('step', 'Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card\'s button, and every applied card can be undone through ESM. If a promotion on the lines being undone also covers other lines, ESM removes it and applies it again, so it goes back on the remaining eligible lines. New conversation starts fresh.'),
+   ('step', 'Changes come as cards (a priced working cart, a promotion, a template, a discount draft, a new quote group); nothing changes until you click the card\'s button, and every applied card can be undone through ESM. New conversation clears the panel for this quote; the conversation stays cleared after a refresh, also when the app is open more than once in the same browser tab. If a promotion on the lines being undone also covers other lines, ESM removes it and applies it again, so it goes back on the remaining eligible lines. New conversation starts fresh.'),
    ('img', '10b-coworker-answer', 'Coworker on a quote')]),
  ('Quote from a document (RFP, spreadsheet, CSV)', 'Works for any customer, catalog and country.', [
    ('step', 'Click the paperclip (Attach a site list or RFP) or drop the file on the panel: Excel, CSV (comma, semicolon or tab) or a text PDF. Scanned PDFs are refused with a clear message.'),
@@ -108,7 +112,7 @@ G = [
    ('step', 'Coworker checks: Custom Metadata Type ESM Coworker Check defines the To check list without code.'),
    ('step', 'Eligibility rules come from ESM\'s product eligibility matrix (CPQ setting B2BCmexEligibilityMatrixName); a contract test fails in the pipeline if the matrix gets a rule form the screens cannot evaluate.'),
    ('step', 'Optional org cache partition EsmCache (1 MB) speeds up catalog and eligibility.'),
-   ('step', 'Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code. The check tools/check_esm_writes.py runs on every pull request (.github/workflows/esm-governance.yml) and fails on any unexplained write to ESM data; the only remaining direct write is the approval hold for custom discounts.')]),
+   ('step', 'Every deviation from standard ESM is listed in docs/DEVIATIONS.md and marked in the code. The check tools/check_esm_writes.py runs on every pull request (.github/workflows/esm-governance.yml) and fails on any unexplained write to ESM data; the remaining direct writes are the approval hold for custom discounts and removing the replaced lines after an edit (ESM\'s own edit save fails in this org).')]),
 ]
 
 # ---------------- HTML (artifact)
