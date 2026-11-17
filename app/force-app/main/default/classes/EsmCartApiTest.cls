@@ -501,4 +501,37 @@ private class EsmCartApiTest {
         // a location line keeps its own quantity
         System.assertEquals(1, EsmCartApi.groupQty(new QuoteLineItem(Quantity = 2)));
     }
+
+    @IsTest
+    static void approvedDiscountReleasesWorkingCartCopies() {
+        if ([SELECT COUNT() FROM vlocity_cmt__PricingVariable__c WHERE vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_ABS'] == 0)
+            insert new vlocity_cmt__PricingVariable__c(Name = 'Recurring adjustment', vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_ABS');
+        Quote q = [SELECT Id, OpportunityId, Pricebook2Id FROM Quote WHERE Name = 'Test EQ' LIMIT 1];
+        Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
+        Quote wc = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = q.Pricebook2Id, vlocity_cmt__ParentQuoteId__c = q.Id);
+        if (rts.containsKey('WorkingCart')) wc.RecordTypeId = rts.get('WorkingCart').getRecordTypeId();
+        insert wc;
+        Quote wc2 = wc.clone(false, true); wc2.Name = 'WC2';
+        insert wc2;   // opened before the discount existed: no copy, the approved discount is added to it on apply
+        vlocity_cmt__QuoteDiscount__c onQuote = new vlocity_cmt__QuoteDiscount__c(Name = 'Held 5', vlocity_cmt__QuoteId__c = q.Id,
+            vlocity_cmt__AppliesToAllItems__c = true, vlocity_cmt__Description__c = 'why\n[esm-held recurring|amount|5]');
+        vlocity_cmt__QuoteDiscount__c inCart = new vlocity_cmt__QuoteDiscount__c(Name = 'Held 5', vlocity_cmt__QuoteId__c = wc.Id,
+            vlocity_cmt__AppliesToAllItems__c = true, vlocity_cmt__Description__c = 'why\n[esm-held recurring|amount|5]');
+        insert new List<vlocity_cmt__QuoteDiscount__c>{ onQuote, inCart };
+        update new List<vlocity_cmt__QuoteDiscount__c>{ new vlocity_cmt__QuoteDiscount__c(Id = onQuote.Id, vlocity_cmt__ApprovalStatus__c = 'Approved'),
+                                                         new vlocity_cmt__QuoteDiscount__c(Id = inCart.Id, vlocity_cmt__ApprovalStatus__c = 'Pending') };
+        Test.startTest();
+        Map<String, Object> r = EsmCartApi.applyApprovedDiscount(new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => onQuote.Id });
+        // applied earlier on the quote: Apply again still releases a copy left in an open cart, then reports it is already applied
+        Boolean already = false;
+        try { EsmCartApi.applyApprovedDiscount(new Map<String, Object>{ 'cartId' => q.Id, 'discountId' => onQuote.Id }); } catch (Exception e) { already = e.getMessage().contains('already'); }
+        Test.stopTest();
+        if (rts.containsKey('WorkingCart')) {
+            System.assertEquals(2, r.get('cartCopiesReleased'), r);
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :wc2.Id AND Name = 'Held 5']);
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :inCart.Id]);
+        }
+        System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :onQuote.Id]);
+        System.assert(already);
+    }
 }

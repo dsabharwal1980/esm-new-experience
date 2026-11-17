@@ -877,10 +877,70 @@ global with sharing class EsmCartApi {
         vlocity_cmt__QuoteDiscount__c d = [SELECT Id, vlocity_cmt__ApprovalStatus__c, vlocity_cmt__QuoteId__c FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId];
         if (d.vlocity_cmt__ApprovalStatus__c != 'Approved') throw new EsmException('This discount is not approved yet, so it cannot be applied.');
         Integer n = activateApproved(d.vlocity_cmt__QuoteId__c, discountId);
-        if (n == 0) throw new EsmException('This discount is already applied.');
+        // also when it was applied to the quote earlier: copies still held in open working carts are released
+        Integer copies = releaseCartCopies(d.vlocity_cmt__QuoteId__c, discountId);
+        if (n == 0 && copies == 0) throw new EsmException('This discount is already applied.');
         Map<String, Object> out = getDiscounts(cartId);
         out.put('activated', n);
+        out.put('cartCopiesReleased', copies);
         return out;
+    }
+    /**
+     * A working cart opened from the quote while a discount waited for approval carries its own held copy (same name). When the quote's
+     * discount is approved and applied, the copies in the quote's open working carts are released too, so those carts price with it.
+     */
+    @TestVisible private static Integer releaseCartCopies(String quoteId, Id discountId) {
+        String name = [SELECT Name FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId].Name;
+        List<vlocity_cmt__QuoteDiscount__c> copies = [SELECT Id, vlocity_cmt__QuoteId__c FROM vlocity_cmt__QuoteDiscount__c WHERE Name = :name AND Id != :discountId
+                                                      AND vlocity_cmt__QuoteId__r.vlocity_cmt__ParentQuoteId__c = :quoteId AND vlocity_cmt__QuoteId__r.RecordType.DeveloperName = 'WorkingCart'
+                                                      AND vlocity_cmt__DiscountTemplateId__c = null LIMIT 50];
+        Integer added = addToOpenCarts(quoteId, discountId, copies);
+        if (copies.isEmpty()) return added;
+        // ESM-DEVIATION D-01: the copy follows the quote's approval decision, then its held value becomes ESM's pricing row
+        List<vlocity_cmt__QuoteDiscount__c> upd = new List<vlocity_cmt__QuoteDiscount__c>();
+        for (vlocity_cmt__QuoteDiscount__c c : copies) upd.add(new vlocity_cmt__QuoteDiscount__c(Id = c.Id, vlocity_cmt__ApprovalStatus__c = 'Approved'));
+        update upd;
+        Integer n = added;
+        for (vlocity_cmt__QuoteDiscount__c c : copies) n += activateApproved(c.vlocity_cmt__QuoteId__c, c.Id);
+        return n;
+    }
+    /**
+     * An open working cart opened before the discount was created has no copy of it: once approved and applied to the quote, the
+     * discount is added to the cart too. On all eligible lines ESM creates it (as its Create Custom Discount); for chosen products the
+     * quote's discount is copied with its pricing and products.
+     */
+    @TestVisible private static Integer addToOpenCarts(String quoteId, Id discountId, List<vlocity_cmt__QuoteDiscount__c> copies) {
+        Set<Id> withCopy = new Set<Id>();
+        for (vlocity_cmt__QuoteDiscount__c c : copies) withCopy.add(c.vlocity_cmt__QuoteId__c);
+        List<Quote> carts = [SELECT Id FROM Quote WHERE vlocity_cmt__ParentQuoteId__c = :quoteId AND RecordType.DeveloperName = 'WorkingCart' AND Id NOT IN :withCopy LIMIT 20];
+        if (carts.isEmpty()) return 0;
+        vlocity_cmt__QuoteDiscount__c d = [SELECT Id, Name, vlocity_cmt__DiscountTemplateId__c, vlocity_cmt__AppliesToAllItems__c, vlocity_cmt__Description__c,
+                                                  (SELECT vlocity_cmt__AdjustmentValue__c, vlocity_cmt__PricingVariableId__c, vlocity_cmt__PricingVariableId__r.vlocity_cmt__Code__c FROM vlocity_cmt__QuoteDiscountPricing__r),
+                                                  (SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__QuoteDiscountItems__r)
+                                           FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId];
+        Map<String, Object> def = definitionOf(d);
+        if (def.get('value') == null) return 0;
+        Integer n = 0;
+        for (Quote c : carts) {
+            if (d.vlocity_cmt__AppliesToAllItems__c == true && !Test.isRunningTest()) {
+                createCustomThroughEsm(c.Id, d.Name, String.valueOf(def.get('charge')), def.get('method') != 'amount', (Decimal) def.get('value'));
+            } else {
+                // ESM-DEVIATION D-01: a discount for chosen products is copied to the open cart with its pricing and products (ESM's custom discount screen covers all items only)
+                vlocity_cmt__QuoteDiscount__c x = new vlocity_cmt__QuoteDiscount__c(Name = d.Name, vlocity_cmt__QuoteId__c = c.Id, vlocity_cmt__AppliesToAllItems__c = d.vlocity_cmt__AppliesToAllItems__c,
+                                                                                    vlocity_cmt__Description__c = stripHeld(d.vlocity_cmt__Description__c));
+                insert x;
+                List<vlocity_cmt__QuoteDiscountPricing__c> ps = new List<vlocity_cmt__QuoteDiscountPricing__c>();
+                for (vlocity_cmt__QuoteDiscountPricing__c p : d.vlocity_cmt__QuoteDiscountPricing__r)
+                    ps.add(new vlocity_cmt__QuoteDiscountPricing__c(Name = d.Name, vlocity_cmt__QuoteDiscountId__c = x.Id, vlocity_cmt__AdjustmentValue__c = p.vlocity_cmt__AdjustmentValue__c, vlocity_cmt__PricingVariableId__c = p.vlocity_cmt__PricingVariableId__c));
+                insert ps;
+                List<vlocity_cmt__QuoteDiscountItem__c> its = new List<vlocity_cmt__QuoteDiscountItem__c>();
+                for (vlocity_cmt__QuoteDiscountItem__c i : d.vlocity_cmt__QuoteDiscountItems__r)
+                    its.add(new vlocity_cmt__QuoteDiscountItem__c(vlocity_cmt__QuoteDiscountId__c = x.Id, vlocity_cmt__ProductId__c = i.vlocity_cmt__ProductId__c));
+                insert its;
+            }
+            n++;
+        }
+        return n;
     }
     /** Send a discount for approval again (after a rejection, or if it was not sent). */
     public static Map<String, Object> resubmitDiscount(Map<String, Object> b) {

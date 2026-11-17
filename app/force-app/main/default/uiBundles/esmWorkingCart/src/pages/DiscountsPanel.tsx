@@ -160,9 +160,14 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
   async function applyApproved(d: QuoteDiscountInfo) {
     await run(`Applying ${d.name} to the quote and repricing it`, async () => {
       const r = await api.applyDiscount(quoteId, d.id);
-      if (mode === 'quote') setData(r); else load();
-      await reprice(quoteId, 'the quote'); onChanged();
-      setToast({ text: `${d.name} applied to the quote. Every line it covers is repriced${mode === 'cart' ? '; working carts opened from now on include it' : ''}.` });
+      if (mode === 'quote') setData(r);
+      await reprice(quoteId, 'the quote');
+      /* the open working cart's copy is released with it: the cart is repriced so its prices include the discount */
+      const released = Number((r as any)?.cartCopiesReleased ?? 0) > 0;
+      if (mode === 'cart' && listCart && released) await reprice(listCart, 'this working cart');
+      if (mode === 'cart') load();
+      onChanged();
+      setToast({ text: `${d.name} applied to the quote${mode === 'cart' && released ? ' and to this working cart' : ''}. Every line it covers is repriced.` });
     });
   }
   async function undoRemove(def: DiscountDef) {
