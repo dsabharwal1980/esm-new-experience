@@ -272,21 +272,30 @@ export const api = {
    * quantity 1. ESM later splits the group line into one suborder per location by dividing that quantity by the group's size.
    */
   applyToQuoteGrouped: async (quoteId: string, cartId: string, groupIds: string[], memberIds: string[], batch: boolean, onStep?: (text: string) => void) => {
+    /* ESM's copy deletes the working cart once it has copied it, so each further target gets a fresh cart that ESM clones from the
+       lines the previous copy created (CloneSalesQToWC_Discounts keeps their settings, adjustments and discounts) */
     let jobId: string | undefined;
-    if (groupIds.length) {
-      const sizes = await get<Record<string, number>>(`${BASE}/groupsizes?quoteId=${quoteId}&groupIds=${groupIds.join(',')}`);
-      let i = 0;
-      for (const g of groupIds) {
-        i++; onStep?.(groupIds.length > 1 ? `group ${i} of ${groupIds.length}` : 'the group');
-        await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cartId, Quantity: Math.max(1, sizes[g] ?? 1) });
-        await post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [{ Id: g }], MemberIds: [] });
+    const sizes = groupIds.length ? await get<Record<string, number>>(`${BASE}/groupsizes?quoteId=${quoteId}&groupIds=${groupIds.join(',')}`) : {};
+    const targets: { group?: string }[] = [...groupIds.map((g) => ({ group: g })), ...(memberIds.length ? [{}] : [])];
+    let cart = cartId; let created: string[] = [];
+    const idsOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(',')).map((x) => x.replace(/[\[\]"' ]/g, '')).filter(Boolean);
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (i > 0) {
+        if (!created.length) throw new Error('ESM did not say which lines it added, so the cart could not be applied to the next target.');
+        cart = (await post<{ WorkingCartId?: string }>(`${IP}/CloneSalesQToWC_Discounts/`, { SalesQuoteId: quoteId, RootItemIds: created.map((Id) => ({ Id })) })).WorkingCartId ?? '';
+        if (!cart) throw new Error('ESM could not prepare the cart for the next target.');
       }
-      if (memberIds.length) await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cartId, Quantity: 1 });
-    }
-    if (memberIds.length) {
-      onStep?.(`${memberIds.length.toLocaleString()} locations`);
-      if (batch) jobId = (await post<{ AddToMemberJobId?: string }>(`${IP}/AddQMQGToWC_CopyToEQBatch/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })), BatchSize: 20 })).AddToMemberJobId;
-      else await post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cartId, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })) });
+      onStep?.(t.group ? (groupIds.length > 1 ? `group ${groupIds.indexOf(t.group) + 1} of ${groupIds.length}` : 'the group') : `${memberIds.length.toLocaleString()} locations`);
+      await post<any>(`${IP}/b2bExpress_updateQuantityAndReprice/`, { QuoteId: cart, Quantity: t.group ? Math.max(1, sizes[t.group] ?? 1) : 1 });
+      if (t.group) {
+        const r = await post<{ createdRootQLIIds?: unknown }>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cart, QuoteGroupIds: [{ Id: t.group }], MemberIds: [], returnRootItemIds: true });
+        created = idsOf(r.createdRootQLIIds);
+      } else if (batch) {
+        jobId = (await post<{ AddToMemberJobId?: string }>(`${IP}/AddQMQGToWC_CopyToEQBatch/`, { SalesQuoteId: quoteId, WorkingCartId: cart, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })), BatchSize: 20 })).AddToMemberJobId;
+      } else {
+        await post<any>(`${IP}/AddQMQGToWC_CopyToEQ/`, { SalesQuoteId: quoteId, WorkingCartId: cart, QuoteGroupIds: [], MemberIds: memberIds.map((Id) => ({ Id })) });
+      }
     }
     return { jobId };
   },

@@ -57,20 +57,35 @@ public with sharing class EsmCwEsm {
      * group's size (b2bExpress_updateQuantityAndReprice) before each group is copied; single locations are copied with quantity 1.
      */
     public static Map<String, Object> applyToQuote(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
+        // ESM's copy deletes the working cart once it has copied it: each further target gets a fresh cart that ESM clones from the lines
+        // the previous copy created (CloneSalesQToWC_Discounts keeps their settings, adjustments and discounts)
         Map<String, Object> out = new Map<String, Object>();
-        if (!groupIds.isEmpty()) {
-            Map<String, Integer> sizes = EsmCartApi.groupSizes(quoteId, String.join(groupIds, ','));
-            for (String g : groupIds) {
-                ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cartId, 'Quantity' => Math.max(1, sizes.containsKey(g) ? sizes.get(g) : 1) });
-                out = copy(quoteId, cartId, new List<String>{ g }, new List<String>(), false);
+        Map<String, Integer> sizes = groupIds.isEmpty() ? new Map<String, Integer>() : EsmCartApi.groupSizes(quoteId, String.join(groupIds, ','));
+        List<String> targets = new List<String>(groupIds);
+        if (!memberIds.isEmpty()) targets.add('members');
+        String cart = cartId; List<String> created = new List<String>();
+        for (Integer i = 0; i < targets.size(); i++) {
+            String t = targets[i];
+            if (i > 0) {
+                if (created.isEmpty()) throw new EsmCallException('ESM did not say which lines it added, so the cart could not be applied to the next target.');
+                List<Object> roots = new List<Object>();
+                for (String r : created) roots.add(new Map<String, Object>{ 'Id' => r });
+                Map<String, Object> c = ip('CloneSalesQToWC_Discounts', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'RootItemIds' => roots });
+                cart = c == null || c.get('WorkingCartId') == null ? null : String.valueOf(c.get('WorkingCartId'));
+                if (cart == null) throw new EsmCallException('ESM could not prepare the cart for the next target.');
             }
-            if (!memberIds.isEmpty()) ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cartId, 'Quantity' => 1 });
+            Boolean isGroup = t != 'members';
+            ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cart, 'Quantity' => isGroup ? Math.max(1, sizes.containsKey(t) ? sizes.get(t) : 1) : 1 });
+            out = isGroup ? copy(quoteId, cart, new List<String>{ t }, new List<String>(), false) : copy(quoteId, cart, new List<String>(), memberIds, batch);
+            created = new List<String>();
+            Object ids = out.get('createdRootQLIIds');
+            if (ids instanceof List<Object>) { for (Object o : (List<Object>) ids) created.add(String.valueOf(o)); }
+            else if (ids != null) { for (String x : String.valueOf(ids).replaceAll('[\\[\\]"\' ]', '').split(',')) if (String.isNotBlank(x)) created.add(x); }
         }
-        if (!memberIds.isEmpty()) out = copy(quoteId, cartId, new List<String>(), memberIds, batch);
         return out;
     }
     static Map<String, Object> copy(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
-        Map<String, Object> input = new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'WorkingCartId' => cartId, 'QuoteGroupIds' => idObjs(groupIds), 'MemberIds' => idObjs(memberIds) };
+        Map<String, Object> input = new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'WorkingCartId' => cartId, 'QuoteGroupIds' => idObjs(groupIds), 'MemberIds' => idObjs(memberIds), 'returnRootItemIds' => true };
         if (batch) input.put('BatchSize', 20);
         Map<String, Object> out = ip(batch ? 'AddQMQGToWC_CopyToEQBatch' : 'AddQMQGToWC_CopyToEQ', input);
         Object err = out == null ? null : out.get('error');
