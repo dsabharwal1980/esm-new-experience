@@ -267,6 +267,29 @@ export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations 
                         <button disabled={!!busy} onClick={() => setAct({ id: d.id, kind: 'Resubmit', text: '' })} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-0.5 font-medium text-brand hover:border-brand"><Send className="size-3" />{d.approvalStatus === 'Rejected' ? 'Send again' : 'Send for approval'}</button>}
                     </div>
                   )}
+                  {/* in a working cart, this card can be the cart's copy of a quote discount awaiting approval: the decision is made on the quote's discount */}
+                  {mode === 'cart' && (() => {
+                    const qd = quoteHeld.find((h) => h.name === d.name);
+                    if (!qd) return null;
+                    if (qd.approvalStatus === 'Approved') return <div className="flex flex-wrap items-center gap-2 text-[11px] text-green-800"><span>Approved on the quote.</span>
+                      <button disabled={!!busy} onClick={() => applyApproved(qd)} className="inline-flex items-center gap-1 rounded border border-brand px-2 py-0.5 text-xs font-medium text-brand hover:bg-blue-50"><Check className="size-3" />Apply to the quote</button></div>;
+                    if (qd.approvalStatus !== 'Pending' || !qd.canDecide) return null;
+                    return act?.id === qd.id ? (
+                      <div className="grid gap-1.5 rounded border border-gray-200 bg-gray-50 p-2 text-xs">
+                        <label className="grid gap-1 text-gray-600">{act.kind === 'Reject' ? 'Why is it rejected? The sales user sees this.' : 'Comment (optional)'}
+                          <textarea value={act.text} onChange={(e) => setAct({ ...act, text: e.target.value })} rows={2} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900" /></label>
+                        <div className="flex gap-2">
+                          <button disabled={!!busy || (act.kind === 'Reject' && !act.text.trim())} onClick={() => decide(qd, act.kind, act.text.trim(), true)} className={btn.brand + ' px-2 py-1 text-xs'}>{act.kind === 'Approve' ? 'Approve' : 'Reject'}</button>
+                          <button onClick={() => setAct(null)} className={btn.neutral + ' px-2 py-1 text-xs'}>Cancel</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <button disabled={!!busy} onClick={() => setAct({ id: qd.id, kind: 'Approve', text: '' })} className="inline-flex items-center gap-1 rounded border border-green-300 bg-green-50 px-2 py-0.5 font-medium text-green-800 hover:bg-green-100"><Check className="size-3" />Approve</button>
+                        <button disabled={!!busy} onClick={() => setAct({ id: qd.id, kind: 'Reject', text: '' })} className="inline-flex items-center gap-1 rounded border border-red-300 bg-white px-2 py-0.5 font-medium text-red-700 hover:bg-red-50"><X className="size-3" />Reject</button>
+                      </div>
+                    );
+                  })()}
                   {act?.id === d.id && (
                     <div className="grid gap-1.5 rounded border border-gray-200 bg-gray-50 p-2 text-xs">
                       <label className="grid gap-1 text-gray-600">{act.kind === 'Reject' ? 'Why is it rejected? The sales user sees this.' : act.kind === 'Approve' ? 'Comment (optional)' : 'What changed, or why it is needed (for the approver)'}
