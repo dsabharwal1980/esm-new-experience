@@ -12,13 +12,16 @@ label = C['quotes'][k]
 print(f'Target org: {ORG} · {label}')
 step('Open coworker cards'); reset.coworker_cards([qid])
 step('Final orders created during a demo'); reset.orders(qid, label)
-step('Locations, quote groups and quote discounts back to the start'); reset.locations(k, qid); reset.discounts(k, qid)
-step('Remove test lines and temporary working carts'); reset.wipe_lines(qid, label)
-carts = query(f"SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'WorkingCart' AND {NS}ParentQuoteId__c = '{qid}'")
-for c in carts:
-    remove(f"{V}/sobjects/Quote/{c['Id']}")
-print(f'   {len(carts)} temporary working carts removed')
-seed.discounts()
+KEEP = '--keep-discounts' in sys.argv     # keeps every quote discount (approved or awaiting approval) and open working carts
+step('Locations and quote groups back to the start' + ('' if KEEP else ', and quote discounts')); reset.locations(k, qid)
+if not KEEP: reset.discounts(k, qid)
+step('Remove test lines' + ('' if KEEP else ' and temporary working carts')); reset.wipe_lines(qid, label)
+if not KEEP:
+    carts = query(f"SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'WorkingCart' AND {NS}ParentQuoteId__c = '{qid}'")
+    for c in carts:
+        remove(f"{V}/sobjects/Quote/{c['Id']}")
+    print(f'   {len(carts)} temporary working carts removed')
+    seed.discounts()
 if k == 'estate':
     seed.estate_lines()
 print('\nReset complete.')
