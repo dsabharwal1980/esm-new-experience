@@ -24,4 +24,6 @@ if not KEEP:
     seed.discounts()
 if k == 'estate':
     seed.estate_lines()
+if '--keep-new-deal' not in sys.argv:
+    step('Quotes made with New deal during demos'); reset.new_deal_quotes()
 print('\nReset complete.')

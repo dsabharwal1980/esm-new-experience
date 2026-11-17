@@ -6,7 +6,7 @@
   the quote discounts from config.json.
 - On both: locations and quote groups added during a demo are removed, temporary working carts removed, open coworker cards
   discarded, and final orders created during a demo removed (suborders first; orders already submitted are kept and listed).
-New quotes made with New deal are not touched (they are listed so you can delete them if you want).
+Quotes made with New deal on the demo account are removed with their locations (the opportunities stay).
 
 Usage: python3 reset.py        (ESM_DRY_RUN=1 to preview)    Needs the app and the coworker installed.
 """
@@ -69,6 +69,25 @@ def orders(qid, label):
     print(f'   {label}: {len(drop)} demo orders removed' + (f'; kept (already submitted): {", ".join(kept)}' if kept else ''))
 
 
+def new_deal_quotes():
+    """Quotes made with New deal during demos on the demo account: removed with their locations, lines and working carts
+    (the two demo quotes and the opportunities stay). Quotes with orders already submitted are kept and listed."""
+    others = query(f"SELECT Id, Name FROM Quote WHERE Account.Name = '{C['account']}' AND RecordType.DeveloperName = 'EnterpriseQuote' AND Name NOT IN ('" + "','".join(C['quotes'].values()) + "')")
+    removed, kept = [], []
+    for q in others:
+        if [o for o in query(f"SELECT Id FROM Order WHERE {NS}QuoteId__c = '{q['Id']}' AND Status != 'Draft'")]:
+            kept.append(q['Name']); continue
+        orders(q['Id'], q['Name'])
+        for c in query(f"SELECT Id FROM Quote WHERE {NS}ParentQuoteId__c = '{q['Id']}'"):
+            remove(f"{V}/sobjects/Quote/{c['Id']}")
+        mem = [r['Id'] for r in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{q['Id']}'")]
+        for i in range(0, len(mem), 200):
+            write('DELETE', f"{V}/composite/sobjects?ids={','.join(mem[i:i + 200])}&allOrNone=false")
+        remove(f"{V}/sobjects/Quote/{q['Id']}")
+        removed.append(q['Name'])
+    print(f'   {len(removed)} New deal quotes removed' + (f": {', '.join(removed)}" if removed else '') + (f'; kept (orders submitted): {", ".join(kept)}' if kept else ''))
+
+
 def coworker_cards(ids):
     n = 0
     for r in query("SELECT Id, Proposals__c FROM ESM_Coworker_Request__c WHERE Quote__c IN ('" + "','".join(ids) + "') AND CreatedDate = LAST_N_DAYS:30"):
@@ -99,7 +118,6 @@ if __name__ == '__main__':
     print(f'   {len(carts)} temporary working carts removed')
     seed.discounts()          # puts back a starting discount that was removed during a demo
     seed.estate_lines()
-    others = query(f"SELECT Name FROM Quote WHERE Account.Name = '{C['account']}' AND RecordType.DeveloperName = 'EnterpriseQuote' AND Name NOT IN ('" + "','".join(C['quotes'].values()) + "')")
-    if others:
-        print('\nQuotes made with New deal during demos (not touched): ' + ', '.join(o['Name'] for o in others))
+    step('Quotes made with New deal during demos')
+    new_deal_quotes()
     print('\nReset complete.')
