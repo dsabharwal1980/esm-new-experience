@@ -1,6 +1,8 @@
 /**
  * Coworker action: prepares a priced working cart with one offer for the eligible locations found or selected, as a proposal.
  * Nothing is added to the Enterprise Quote: the user applies the proposal from the screen. Prices come from ESM pricing.
+ * When the user has a working cart open on screen (Add products), the offer is added to that cart instead of a new one: the user sees it
+ * there and applies the whole cart with the screen's Apply; Discard on the card removes the offer from the cart.
  */
 public with sharing class EsmCw_PrepareCart {
     public class Input {
@@ -31,6 +33,8 @@ public with sharing class EsmCw_PrepareCart {
             Map<String, Object> ctx = EsmCoworkerStore.context(r);
             Map<String, List<String>> sc = EsmCoworkerStore.scope(ctx);
             if (sc.get('memberIds').isEmpty() && sc.get('groupIds').isEmpty()) { o.result = 'No locations yet: find them first, or select them in the screen.'; return o; }
+            String openCart = openCart(quoteId, ctx);
+            if (openCart != null && ctx.get('cartMode') == 'edit') { o.result = 'Not prepared: the working cart open on screen is editing a quote line. Save or leave the edit, then ask again from Add products.'; return o; }
 
             // the offer
             List<Map<String, Object>> found = EsmCw_FindProducts.search(quoteId, i.productName, 5);
@@ -65,7 +69,7 @@ public with sharing class EsmCw_PrepareCart {
             for (Object x : EsmCoworkerStore.proposals(r)) {
                 Map<String, Object> ex = (Map<String, Object>) x;
                 Map<String, Object> pl = (Map<String, Object>) ex.get('payload');
-                if (ex.get('kind') == 'cart' && ex.get('state') == 'Open' && String.valueOf(pl.get('productId')) == String.valueOf(productId) && String.valueOf(pl.get('settings')) == JSON.serialize(chosen) && String.valueOf(pl.get('promotionId') == null ? '' : pl.get('promotionId')) == promoId) { o.result = 'Already prepared: ' + ex.get('title') + '.'; o.prepared = true; return o; }
+                if (ex.get('kind') == 'cart' && ex.get('state') == 'Open' && (openCart == null || String.valueOf(pl.get('cartId')) == openCart) && String.valueOf(pl.get('productId')) == String.valueOf(productId) && String.valueOf(pl.get('settings')) == JSON.serialize(chosen) && String.valueOf(pl.get('promotionId') == null ? '' : pl.get('promotionId')) == promoId) { o.result = 'Already prepared: ' + ex.get('title') + '.'; o.prepared = true; return o; }
             }
 
             // eligible locations (ESM eligibility rules)
@@ -77,10 +81,12 @@ public with sharing class EsmCw_PrepareCart {
             if (memberIds.isEmpty() && groupIds.isEmpty()) { o.result = 'None of the locations can take ' + productName + ': ' + elig.get('reasons') + '.'; return o; }
             Map<String, List<String>> wg = wholeGroups(quoteId, memberIds, groupIds);
             memberIds = wg.get('memberIds'); groupIds = wg.get('groupIds');
+            // the open cart goes to all its locations: the card shows them all, and says which cannot take the offer
+            if (openCart != null && left > 0) { memberIds = sc.get('memberIds'); groupIds = sc.get('groupIds'); }
 
             // working cart, offer, settings, ESM pricing
-            EsmCoworkerStore.status(r.Id, 'Building a working cart…');
-            String cartId = EsmCwEsm.createWorkingCart(quoteId);
+            if (openCart == null) EsmCoworkerStore.status(r.Id, 'Building a working cart…');
+            String cartId = openCart != null ? openCart : EsmCwEsm.createWorkingCart(quoteId);
             EsmCoworkerStore.status(r.Id, 'Adding ' + productName + '…');
             EsmCwEsm.addProduct(cartId, String.valueOf(p.get('pricebookEntryId')), chosen.isEmpty());
             QuoteLineItem root = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null ORDER BY CreatedDate DESC LIMIT 1];
@@ -111,23 +117,36 @@ public with sharing class EsmCw_PrepareCart {
             List<Object> facts = new List<Object>{ targetsText, productName + (settingsText == '' ? '' : ' · ' + settingsText) + (promo == null ? '' : ' · ' + promo.get('name')),
                 EsmCoworkerStore.money(rec) + ' a month each · ' + EsmCoworkerStore.money(rec * n) + ' in total',
                 EsmCoworkerStore.money(ot) + ' one-time each · ' + EsmCoworkerStore.money(ot * n) + ' in total' };
-            if (left > 0) facts.add('Not included: ' + left + ' not eligible (' + elig.get('reasons') + ')');
-            String title = productName + ' for ' + n + ' location' + (n == 1 ? '' : 's');
+            if (left > 0) facts.add(openCart != null ? left + ' of them cannot take it (' + elig.get('reasons') + '); take them out with the cart\'s Locations before applying'
+                : 'Not included: ' + left + ' not eligible (' + elig.get('reasons') + ')');
+            if (openCart != null) facts[0] = 'Added to the working cart open on screen · goes to ' + n + ' location' + (n == 1 ? '' : 's') + ' with the cart';
+            String title = openCart != null ? productName + ' added to your working cart' : productName + ' for ' + n + ' location' + (n == 1 ? '' : 's');
             Map<String, Object> payload = new Map<String, Object>{ 'cartId' => cartId, 'rootLineId' => root.Id, 'productId' => productId, 'productName' => productName,
                 'settings' => JSON.serialize(chosen), 'memberIds' => memberIds, 'groupIds' => groupIds, 'locations' => n, 'ineligible' => left,
-                'promotionId' => promo == null ? null : promoId, 'promotionName' => promo == null ? null : promo.get('name'), 'recurringEach' => rec, 'oneTimeEach' => ot, 'recurringTotal' => rec * n, 'oneTimeTotal' => ot * n, 'priceSteps' => trail };
-            Map<String, Object> prop = new Map<String, Object>{ 'kind' => 'cart', 'title' => title, 'facts' => facts, 'payload' => payload, 'primary' => 'Apply to ' + n + ' location' + (n == 1 ? '' : 's') };
+                'promotionId' => promo == null ? null : promoId, 'promotionName' => promo == null ? null : promo.get('name'), 'recurringEach' => rec, 'oneTimeEach' => ot, 'recurringTotal' => rec * n, 'oneTimeTotal' => ot * n, 'priceSteps' => trail, 'inOpenCart' => openCart != null };
+            Map<String, Object> prop = new Map<String, Object>{ 'kind' => 'cart', 'title' => title, 'facts' => facts, 'payload' => payload, 'primary' => openCart != null ? null : 'Apply to ' + n + ' location' + (n == 1 ? '' : 's') };
             prop.putAll(EsmCoworkerApi.stamp(quoteId));
             r = EsmCoworkerStore.load(r.Id);
             EsmCoworkerStore.addProposal(r, prop);
             EsmCoworkerStore.status(r.Id, null);
             o.prepared = true;
-            o.result = 'Prepared a proposal card: ' + title + '. ' + String.join(facts, '. ') + '. ESM price steps: ' + trail + '. The user applies it from the card.';
+            o.result = openCart != null
+                ? 'Added ' + productName + ' to the working cart open on screen (it is not on the quote yet): ' + String.join(facts, '. ') + '. ESM price steps: ' + trail + '. The user sees it in the cart and applies the whole cart with Apply to ' + n + ' locations on the screen; Discard on the card takes it out of the cart again.'
+                : 'Prepared a proposal card: ' + title + '. ' + String.join(facts, '. ') + '. ESM price steps: ' + trail + '. The user applies it from the card.';
         } catch (Exception e) {
             o.result = 'Could not prepare the working cart: ' + e.getMessage();
             if (r != null) EsmCoworkerStore.status(r.Id, null);
         }
         return o;
+    }
+
+    /** The user's own working cart open on screen for this quote, or null. */
+    @TestVisible static String openCart(String quoteId, Map<String, Object> ctx) {
+        String c = ctx == null || ctx.get('cartId') == null ? null : String.valueOf(ctx.get('cartId'));
+        if (String.isBlank(c)) return null;
+        try { Id.valueOf(c); } catch (Exception e) { return null; }
+        List<Quote> q = [SELECT Id FROM Quote WHERE Id = :c AND vlocity_cmt__ParentQuoteId__c = :quoteId AND RecordType.DeveloperName = 'WorkingCart' LIMIT 1];
+        return q.isEmpty() ? null : c;
     }
 
     /** Eligible location ids within the scope for one offer, using the ESM eligibility conditions (field must hold one of the required values). */

@@ -216,6 +216,21 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   useEffect(() => { const ids = Object.entries(carts).filter(([, c]) => c.cartId).sort(([a], [b]) => (a === 'edit' ? -1 : b === 'edit' ? 1 : 0)).map(([, c]) => c.cartId as string); setOpenCart(ids[0] ?? null); }, [carts]);
   useEffect(() => () => setOpenCart(null), []);
   const reload = async (k: string, cartId: string) => { const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' }); };
+  /* the coworker works in this cart: it added or took out an offer (reload, then show it), or a card asks for the cart's locations or a line */
+  const [flash, setFlash] = useState<string | null>(null);
+  const focusLine = (lineId?: string) => {
+    if (!lineId) return;
+    setFlash(lineId); setTimeout(() => setFlash((x) => (x === lineId ? null : x)), 2500);
+    setTimeout(() => document.getElementById(`cwline-${lineId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  };
+  useEffect(() => {
+    const keyOf = (cartId: unknown) => Object.entries(live.current.carts).find(([, c]) => c.cartId && c.cartId === cartId)?.[0];
+    const changed = async (e: Event) => { const d = (e as CustomEvent).detail ?? {}; const k = keyOf(d.cartId); if (!k) return; await reload(k, d.cartId); focusLine(d.focus); };
+    const locations = (e: Event) => { const k = keyOf((e as CustomEvent).detail?.cartId); if (k) setViewing(k); };
+    const focus = (e: Event) => { const d = (e as CustomEvent).detail ?? {}; if (keyOf(d.cartId)) focusLine(d.lineId); };
+    window.addEventListener('esm:cartchanged', changed); window.addEventListener('esm:cartlocations', locations); window.addEventListener('esm:cartfocus', focus);
+    return () => { window.removeEventListener('esm:cartchanged', changed); window.removeEventListener('esm:cartlocations', locations); window.removeEventListener('esm:cartfocus', focus); };
+  }, []);
 
   /* build the real working carts */
   useEffect(() => {
@@ -524,9 +539,12 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
               {jobs[k]?.detail && <p className={'text-xs ' + (jobs[k].error ? 'text-red-700' : 'text-gray-600')}>{jobs[k].detail}</p>}
               {cart.cartId && roots.length > 0 && <TreeHeader />}
               {cart.cartId && roots.map((qp) => (
-                <RootBlock key={qp.variants[0].lineId ?? qp.productId} cartId={cart.cartId!} qp={qp} products={products} promotions={adjustments} otherRoots={others(qp.variants[0].lineId)}
+                <div key={qp.variants[0].lineId ?? qp.productId} id={qp.variants[0].lineId ? `cwline-${qp.variants[0].lineId}` : undefined}
+                  className={'rounded transition-shadow ' + (flash && flash === qp.variants[0].lineId ? 'ring-2 ring-brand ring-offset-2' : '')}>
+                <RootBlock cartId={cart.cartId!} qp={qp} products={products} promotions={adjustments} otherRoots={others(qp.variants[0].lineId)}
                   template={cart.fromTemplate?.[qp.variants[0].lineId ?? '']} expand={expandAll} deps={{ AdjustPanel, PromotionBands }} locations={edit ? edit.lines : (c?.count ?? undefined)}
                   onChanged={() => reload(k, cart.cartId!)} onIssues={(id, n) => setIssues((x) => (x[id] === n ? x : { ...x, [id]: n }))} onDiscounts={(id, by) => setDiscByRoot((x) => ({ ...x, [id]: by }))} />
+                </div>
               ))}
               {cart.status === 'Ready' && !roots.length && <p className="text-sm text-gray-500">This working cart has no products.</p>}
             </div>

@@ -105,12 +105,13 @@ export default function Home() {
     if (t === 'add' && edit) { const v = edit.variants[0]; return v ? { source: 'working cart', groupIds: v.groupId ? [v.groupId] : [], memberIds: v.groupId ? [] : (v.memberIds ?? []), lineIds: v.lineId ? [v.lineId] : [], label: `editing ${edit.name} · ${v.member ?? v.site ?? ''}` } : NONE; }
     return NONE;
   };
-  const live = useRef({ quoteId, tab, sel: screenSel(tab), configs }); live.current = { quoteId, tab, sel: screenSel(tab), configs };
+  const live = useRef({ quoteId, tab, sel: screenSel(tab), configs, editing: !!edit }); live.current = { quoteId, tab, sel: screenSel(tab), configs, editing: !!edit };
   const getContext = useCallback(() => {
     const l = live.current;
     if (!l.quoteId) return { quoteId: '', tab: 'start', selection: { groupIds: [], memberIds: [] }, start: true };
     const reviewing = l.tab === 'add' ? l.configs.find((c) => c.preparedCartId) : undefined;
-    return { quoteId: l.quoteId, tab: l.tab === 'add' ? 'working cart' : l.tab, cartId: reviewing?.preparedCartId ?? (l.tab === 'add' ? getOpenCart() : null), selection: l.sel };
+    /* cartMode: an offer the user asks for goes into the cart open on screen ('add'); not while a quote line is being edited ('edit') */
+    return { quoteId: l.quoteId, tab: l.tab === 'add' ? 'working cart' : l.tab, cartId: reviewing?.preparedCartId ?? (l.tab === 'add' ? getOpenCart() : null), cartMode: l.tab === 'add' ? (l.editing ? 'edit' : 'add') : null, selection: l.sel };
   }, []);
   const onQuoteChanged = useCallback(() => setRefresh((n) => n + 1), []);
   const cw = useCoworker(quoteId, getContext, onQuoteChanged);
@@ -123,10 +124,33 @@ export default function Home() {
     const h = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) && !t.isContentEditable) { e.preventDefault(); setCwOpen(true); } };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, []);
+  /* offers the coworker put into the cart open on screen: the cart shows them as soon as they are there */
+  const cartEvent = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
+  const seenInCart = useRef(new Set<string>());
+  useEffect(() => {
+    cw.turns.forEach((t) => (t.view?.proposals ?? []).forEach((p) => {
+      const k = `${t.view!.requestId}:${p.id}`;
+      if (p.payload?.inOpenCart && p.state === 'Open' && !seenInCart.current.has(k)) { seenInCart.current.add(k); cartEvent('esm:cartchanged', { cartId: p.payload.cartId, focus: p.payload.rootLineId }); }
+    }));
+  }, [cw.turns]);
+  /* Remove from cart on such a card: the cart's own delete takes the offer out, then the card is closed */
+  const actCard = async (t: Turn, p: Proposal, op: 'apply' | 'undo' | 'discard' | 'recheck', edits?: Record<string, string>) => {
+    const pl = p.payload ?? {};
+    if (op === 'discard' && pl.inOpenCart && pl.cartId && pl.rootLineId) {
+      try { await api.removeLine(pl.cartId, pl.rootLineId, pl.rootLineId); } catch { /* already taken out on the screen */ }
+      cartEvent('esm:cartchanged', { cartId: pl.cartId });
+    }
+    return cw.act(t, p, op, edits);
+  };
+  /* the cart on screen was applied: its offers from the coworker are applied with it */
+  const lastCart = useRef<string | null>(null);
+  if (bus.openCart) lastCart.current = bus.openCart;
+  const markCartApplied = () => cw.openProposals.filter(({ p }) => p.payload?.inOpenCart && p.payload.cartId === lastCart.current).forEach(({ turn, p }) => turn.view && cw.markApplied(turn.view.requestId, p.id));
   const pendingReview = useRef<Configuration | null>(null);
   /** Review opens the cart the coworker prepared in the normal working cart, for the same locations */
   const reviewProposal = (t: Turn, p: Proposal) => {
     const pl = p.payload ?? {}; if (!t.view || !pl.cartId) return;
+    if (pl.inOpenCart) { if (tab === 'add') cartEvent('esm:cartfocus', { cartId: pl.cartId, lineId: pl.rootLineId }); return; }   // already in the cart on screen
     const cfg: Configuration = { ...newConfiguration(0), name: pl.productName ?? 'Prepared by coworker', productIds: Array.isArray(pl.productIds) ? pl.productIds : pl.productId ? [pl.productId] : [], preparedCartId: pl.cartId,
       proposal: { requestId: t.view.requestId, pid: p.id }, count: pl.locations ?? null };
     const s: ScopeParams = { groupIds: pl.groupIds ?? [], memberIds: pl.memberIds ?? [] };
@@ -185,6 +209,7 @@ export default function Home() {
   /* a coworker card's locations, shown on the Location tab */
   const showCard = (p: Proposal) => {
     const pl = p.payload ?? {};
+    if (pl.inOpenCart && tab === 'add') { cartEvent('esm:cartlocations', { cartId: pl.cartId }); return; }   // the cart's own locations, without leaving it
     go(() => { setEdit(null); setTab('locations'); setLocPreset({ key: Date.now(), f: { ids: pl.memberIds ?? [], idGroups: pl.groupIds ?? [], idsLabel: `Coworker card: ${p.title}` } }); });
   };
   /* after a reviewed coworker cart is applied: back to the quote, newest lines first */
@@ -315,7 +340,7 @@ export default function Home() {
           <div className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" /> Loading quote, locations and catalog…</div>
         ) : tab === 'summary' ? (
           <>
-            {cw.openProposals.filter((x) => x.p.kind === 'cart').map(({ turn, p }) => (
+            {cw.openProposals.filter((x) => x.p.kind === 'cart' && !x.p.payload?.inOpenCart).map(({ turn, p }) => (
               <div key={turn.id + p.id} className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-brand bg-brand-light/40 px-4 py-2 text-sm">
                 <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-brand">Proposed</span>
                 <span className="font-medium">{p.title}</span><span className="tabular-nums text-gray-700">{p.facts?.[2]}</span>
@@ -372,6 +397,7 @@ export default function Home() {
             ) : (
               <WorkingCart onApplied={() => {
                 finishedRef.current = true;
+                markCartApplied();
                 const r = configs.find((c) => c.proposal);
                 if (r) setTimeout(() => backToQuote({ title: `Applied from the working cart: ${r.name}`,
                   text: `Added to ${(r.count ?? 0).toLocaleString()} location${r.count === 1 ? '' : 's'} on the quote${(r.count ?? 0) > 200 ? ' (large selections finish in the background)' : ''}. The new lines are at the top of the Summary tab, and the card shows it as applied.` }), 800);
@@ -389,7 +415,7 @@ export default function Home() {
     {head && <FinalOrdersPanel open={finalOpen} onClose={() => setFinalOpen(false)} quoteId={head.quote.id} quoteName={head.quote.name} onFix={fixOrder}
       onCreated={() => { setOrdersKey((k) => k + 1); setTab('orders'); setRefresh((n) => n + 1); cw.note('Final orders created', 'ESM created the primary order and is creating the suborders in the background; the Orders tab follows them.', null); }} />}
     <CoworkerPanel open={cwOpen} onClose={() => setCwOpen(false)} turns={cw.turns} statusText={cw.statusText} working={cw.working} context={contextLabel}
-      insights={cw.insights} onAsk={cw.ask} onInsight={openCheck} onAct={cw.act} onReview={reviewProposal} onShow={showCard} onClear={cw.clear} onAttach={cw.attach} onAnswer={cw.answer} />
+      insights={cw.insights} onAsk={cw.ask} onInsight={openCheck} onAct={actCard} onReview={reviewProposal} onShow={showCard} onClear={cw.clear} onAttach={cw.attach} onAnswer={cw.answer} inCart={tab === 'add'} />
     </div>
   );
 }

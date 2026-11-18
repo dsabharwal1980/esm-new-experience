@@ -38,7 +38,8 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
             else if (op == 'undo') undo(r, kind, quoteId, pl, res);
             else if (op == 'undocheck') undoCheck(r, res);
             else if (op == 'discard') {
-                if (kind == 'cart' && pl.get('cartId') != null) EsmCwEsm.discardCart(quoteId, String.valueOf(pl.get('cartId')));
+                // an offer added to the user's own cart: the screen takes it out of the cart; the cart itself stays
+                if (kind == 'cart' && pl.get('cartId') != null && pl.get('inOpenCart') != true) EsmCwEsm.discardCart(quoteId, String.valueOf(pl.get('cartId')));
                 EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => 'Discarded' }, null);
             } else if (op == 'recheck') recheck(r, kind, quoteId, pl);
         } catch (Exception e) {
@@ -49,6 +50,7 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
     }
 
     void apply(ESM_Coworker_Request__c r, String kind, String quoteId, Map<String, Object> pl, Map<String, Object> res) {
+        if (kind == 'cart' && pl.get('inOpenCart') == true) throw new EsmCoworkerStore.StoreException('This offer is in the working cart open on screen: apply the cart there, with Apply to ' + pl.get('locations') + ' locations.');
         if (kind == 'cart') {
             List<String> members = EsmCoworkerStore.strs(pl.get('memberIds')), groups = EsmCoworkerStore.strs(pl.get('groupIds'));
             Boolean batch = members.size() > 50;

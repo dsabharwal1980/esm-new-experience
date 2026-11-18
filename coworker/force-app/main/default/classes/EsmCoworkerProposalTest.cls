@@ -149,6 +149,47 @@ private class EsmCoworkerProposalTest {
     }
 
     @IsTest
+    static void offerGoesIntoTheWorkingCartOpenOnScreen() {
+        System.runAs(me()) {
+            FakeEsm fake = new FakeEsm();
+            EsmCwEsm.caller = fake;
+            EsmCoworkerApplyJob.chain = false;
+            EsmCoworkerApi.runInBackground = false;
+            useCatalog();
+            ESM_Coworker_Request__c r = request(true);
+            Quote eq = [SELECT Id, OpportunityId FROM Quote WHERE Name = 'Test EQ'];
+            Id rt = [SELECT Id FROM RecordType WHERE SobjectType = 'Quote' AND DeveloperName = 'WorkingCart' LIMIT 1].Id;
+            Quote wc = new Quote(Name = 'Mine', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), RecordTypeId = rt, vlocity_cmt__ParentQuoteId__c = eq.Id);
+            insert wc;
+            Map<String, Object> ctx = EsmCoworkerStore.context(r);
+            ctx.put('cartId', wc.Id); ctx.put('cartMode', 'add');
+            update new ESM_Coworker_Request__c(Id = r.Id, Context__c = JSON.serialize(ctx));
+            r = EsmCoworkerStore.load(r.Id);
+            Test.startTest();
+            EsmCw_PrepareCart.Output ok = prepare(r, 'Resilience = Dual');
+            System.assert(ok.prepared && ok.result.startsWith('Added BT Net 1G to the working cart open on screen'), ok.result);
+            System.assert(!fake.calls.contains('create_WorkingCart'), 'no second cart');
+            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :wc.Id]);
+            Map<String, Object> p = EsmCoworkerStore.proposal(EsmCoworkerStore.load(r.Id), 'p1');
+            Map<String, Object> pl = (Map<String, Object>) p.get('payload');
+            System.assertEquals(true, pl.get('inOpenCart'));
+            System.assertEquals(String.valueOf(wc.Id), String.valueOf(pl.get('cartId')));
+            System.assertEquals(null, p.get('primary'), 'applied with the cart on screen, not from the card');
+            // the card does not apply the user's cart, and discarding it keeps the cart
+            new EsmCoworkerApplyJob(r.Id, 'p1', 'apply').execute(null);
+            System.assertEquals('Failed', EsmCoworkerStore.proposal(EsmCoworkerStore.load(r.Id), 'p1').get('state'));
+            new EsmCoworkerApplyJob(r.Id, 'p1', 'discard').execute(null);
+            System.assertEquals('Discarded', EsmCoworkerStore.proposal(EsmCoworkerStore.load(r.Id), 'p1').get('state'));
+            System.assertEquals(1, [SELECT COUNT() FROM Quote WHERE Id = :wc.Id]);
+            // editing a quote line: nothing is added
+            ctx.put('cartMode', 'edit');
+            update new ESM_Coworker_Request__c(Id = r.Id, Context__c = JSON.serialize(ctx));
+            System.assert(prepare(EsmCoworkerStore.load(r.Id), null).result.contains('editing a quote line'));
+            Test.stopTest();
+        }
+    }
+
+    @IsTest
     static void groupProposalApplyUndo() {
         System.runAs(me()) {
             FakeEsm fake = new FakeEsm();

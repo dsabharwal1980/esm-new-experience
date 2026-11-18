@@ -23,7 +23,7 @@ public with sharing class EsmCoworkerCleanup implements Schedulable {
                 Map<String, Object> p = (Map<String, Object>) o;
                 if (p.get('state') != 'Open' && p.get('state') != 'Failed') continue;
                 Map<String, Object> pl = (Map<String, Object>) p.get('payload');
-                if (p.get('kind') == 'cart' && pl != null && pl.get('cartId') != null && carts < 20) {
+                if (p.get('kind') == 'cart' && pl != null && pl.get('cartId') != null && pl.get('inOpenCart') != true && carts < 20) {
                     try { EsmCwEsm.discardCart(r.Quote__c, String.valueOf(pl.get('cartId'))); carts++; } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
                 }
                 p.put('state', 'Discarded'); p.put('expired', true); changed = true;

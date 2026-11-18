@@ -49,15 +49,20 @@ export function CoworkerButton({ open, count, working, onClick, items = [] }: { 
   );
 }
 
-function ProposalCard({ turn, p, onAct, onReview, onShow }: {
+function ProposalCard({ turn, p, onAct, onReview, onShow, inCart }: {
   turn: Turn; p: Proposal;
   onAct: (op: 'apply' | 'undo' | 'discard' | 'recheck', edits?: Record<string, string>) => void;
   onReview: () => void; onShow?: () => void;
+  /** a working cart is open on screen: Review shows the plan here, in the card, without leaving the cart */
+  inCart?: boolean;
 }) {
   const Icon = KIND[p.kind] ?? Layers;
   const busy = BUSY.includes(p.state);
   const stale = p.stale && p.state === 'Open';
   const [editing, setEditing] = useState(false);
+  /* an offer the coworker added to the cart open on screen: it is applied with that cart, from the screen */
+  const inOpen = p.kind === 'cart' && p.payload?.inOpenCart === true;
+  const [details, setDetails] = useState(false);
   const draft = p.kind === 'discount' ? (p.payload?.def?.reason ?? '') : p.kind === 'group' ? (p.payload?.name ?? '') : '';
   const [text, setText] = useState<string>(draft);
   const edits: Record<string, string> | undefined = text === draft ? undefined : p.kind === 'discount' ? { reason: text } : p.kind === 'group' ? { name: text } : undefined;
@@ -68,7 +73,17 @@ function ProposalCard({ turn, p, onAct, onReview, onShow }: {
       <p className="flex items-start gap-2 font-semibold"><Icon className="mt-0.5 size-4 shrink-0 text-brand" /><span className="flex-1">{p.title}</span></p>
       <ul className="grid gap-0.5 text-xs text-gray-700">{(p.facts ?? []).slice(0, 5).map((f, i) => <li key={i} className={i === 2 ? 'font-medium tabular-nums text-gray-900' : 'tabular-nums'}>{f}</li>)}</ul>
       {onShow && (p.kind === 'cart' || p.kind === 'group') && !['Discarded', 'Undone', 'Expired', 'Discarding', 'Undoing'].includes(p.state) && ((p.payload?.memberIds?.length ?? 0) + (p.payload?.groupIds?.length ?? 0) > 0) && (
-        <button onClick={onShow} className="inline-flex w-fit items-center gap-1 text-xs font-medium text-brand hover:underline"><MapPin className="size-3.5" />Show {p.payload?.locations ? `these ${Number(p.payload.locations).toLocaleString()} locations` : 'these locations'} in the Location tab</button>
+        <button onClick={onShow} className="inline-flex w-fit items-center gap-1 text-xs font-medium text-brand hover:underline"><MapPin className="size-3.5" />{inOpen ? `Show the cart's ${Number(p.payload?.locations ?? 0).toLocaleString()} locations` : <>Show {p.payload?.locations ? `these ${Number(p.payload.locations).toLocaleString()} locations` : 'these locations'} in the Location tab</>}</button>
+      )}
+      {details && p.kind === 'cart' && (
+        <dl className="grid gap-1 rounded border border-gray-200 bg-gray-50 p-2 text-xs text-gray-700">
+          {(p.facts ?? []).slice(5).map((f, i) => <dd key={i}>{f}</dd>)}
+          {p.payload?.priceSteps && <><dt className="font-semibold text-gray-900">ESM price steps (a month, per location)</dt><dd className="tabular-nums">{p.payload.priceSteps}</dd></>}
+          {p.payload?.promotionName && <><dt className="font-semibold text-gray-900">Promotion</dt><dd>{p.payload.promotionName}</dd></>}
+          <dt className="font-semibold text-gray-900">Next</dt>
+          <dd>{inOpen ? 'It is in the working cart on screen, with the cart\'s rules and prices. Change it there with Configure, Price or Adjust, then apply the whole cart with Apply on the screen. Discard here takes it out of the cart again.'
+            : 'Apply on this card adds it to the quote for these locations. Nothing is on the quote until then.'}</dd>
+        </dl>
       )}
       {editing && (p.kind === 'discount' || p.kind === 'group') && (
         <label className="grid gap-1 text-xs text-gray-600">{p.kind === 'discount' ? 'Reason for the approver' : 'Group name'}
@@ -82,18 +97,19 @@ function ProposalCard({ turn, p, onAct, onReview, onShow }: {
       <div className="flex flex-wrap items-center gap-2">
         {busy && <span className="inline-flex items-center gap-1.5 text-xs text-gray-600"><Loader2 className="size-3.5 animate-spin" />{p.state === 'Applying' ? 'Applying…' : p.state === 'Undoing' ? 'Undoing…' : p.state === 'Checking' ? 'ESM is pricing it again…' : 'Discarding…'}</span>}
         {p.state === 'Open' && !stale && <>
-          <button onClick={() => onAct('apply', edits)} className={btn.brand + ' py-1 text-xs'}><Check className="size-3.5" />{p.primary ?? 'Apply'}</button>
-          <button onClick={() => (p.kind === 'cart' ? onReview() : setEditing((x) => !x))} className={btn.neutral + ' py-1 text-xs'}><Eye className="size-3.5" />{reviewLabel}</button>
+          {inOpen ? <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2 py-0.5 text-xs font-medium text-brand"><Check className="size-3" />In the working cart · apply it with the cart</span>
+            : <button onClick={() => onAct('apply', edits)} className={btn.brand + ' py-1 text-xs'}><Check className="size-3.5" />{p.primary ?? 'Apply'}</button>}
+          <button onClick={() => { if (p.kind !== 'cart') setEditing((x) => !x); else if (inOpen || inCart) { setDetails((x) => !x); if (inOpen) onReview(); } else onReview(); }} aria-expanded={p.kind === 'cart' && (inOpen || inCart) ? details : undefined} className={btn.neutral + ' py-1 text-xs'}><Eye className="size-3.5" />{p.kind === 'cart' && (inOpen || inCart) ? (details ? 'Hide plan' : 'Review') : reviewLabel}</button>
         </>}
         {stale && <button onClick={() => onAct('recheck')} className={btn.brand + ' py-1 text-xs'}><RefreshCw className="size-3.5" />Re-check</button>}
-        {(p.state === 'Open' || p.state === 'Failed' || stale) && <button onClick={() => onAct('discard')} className="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800"><Trash2 className="size-3" />Discard</button>}
+        {(p.state === 'Open' || p.state === 'Failed' || stale) && <button onClick={() => onAct('discard')} title={inOpen ? 'Take it out of the working cart' : undefined} className="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800"><Trash2 className="size-3" />{inOpen ? 'Remove from cart' : 'Discard'}</button>}
         {p.state === 'Applied' && <>
           <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"><Check className="size-3" />Applied{p.result?.fromScreen ? ' from the working cart' : ''}</span>
           {!p.result?.fromScreen && <button onClick={() => onAct('undo')} className={btn.neutral + ' py-1 text-xs'}><Undo2 className="size-3.5" />Undo</button>}
         </>}
         {p.state === 'Undone' && <span className="text-xs text-gray-600">Undone · the quote is as before</span>}
-        {p.state === 'Discarded' && <span className="text-xs text-gray-600">{p.expired ? 'Expired' : 'Discarded'} · nothing changed</span>}
-        {p.state === 'Failed' && <span className="text-xs text-red-700">Not applied · nothing changed</span>}
+        {p.state === 'Discarded' && <span className="text-xs text-gray-600">{inOpen ? (p.expired ? 'Expired · the cart is as you left it' : 'Taken out of the working cart') : `${p.expired ? 'Expired' : 'Discarded'} · nothing changed`}</span>}
+        {p.state === 'Failed' && !inOpen && <span className="text-xs text-red-700">Not applied · nothing changed</span>}
       </div>
       {turn.error && <p className="text-xs text-red-700">{turn.error}</p>}
     </div>
@@ -104,7 +120,9 @@ function ProposalCard({ turn, p, onAct, onReview, onShow }: {
  * The coworker, beside the quote. Short replies, one card per proposal, one status line; the screens show the detail.
  * It never changes the quote: Apply on a card does, through the standard ESM operations.
  */
-export default function CoworkerPanel({ open, onClose, turns, statusText, working, context, insights, onAsk, onInsight, onAct, onReview, onShow, onClear, onAttach, onAnswer, startPage }: {
+export default function CoworkerPanel({ open, onClose, turns, statusText, working, context, insights, onAsk, onInsight, onAct, onReview, onShow, onClear, onAttach, onAnswer, startPage, inCart }: {
+  /** a working cart is open on screen */
+  inCart?: boolean;
   /** the start page: no quote yet, the coworker helps create the Enterprise Quote */
   startPage?: boolean;
   open: boolean; onClose: () => void; turns: Turn[]; statusText: string | null; working: boolean;
@@ -167,7 +185,7 @@ export default function CoworkerPanel({ open, onClose, turns, statusText, workin
             {t.error && !t.view?.proposals.length && <p className="flex items-start gap-1.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{t.error}</p>}
             {(t.view?.proposals ?? []).map((p) => p.kind === 'screen' ? <ScreenCard key={p.id} p={p} /> : p.kind === 'document_plan'
               ? <DocumentPlanCard key={p.id} p={p} onAnswer={(a) => onAnswer(t, p, a)} onAct={(op) => onAct(t, p, op)} />
-              : <ProposalCard key={p.id} turn={t} p={p} onAct={(op, edits) => onAct(t, p, op, edits)} onReview={() => onReview(t, p)} onShow={onShow ? () => onShow(p) : undefined} />
+              : <ProposalCard key={p.id} turn={t} p={p} onAct={(op, edits) => onAct(t, p, op, edits)} onReview={() => onReview(t, p)} onShow={onShow ? () => onShow(p) : undefined} inCart={inCart} />
             )}
           </div>
         ))}
