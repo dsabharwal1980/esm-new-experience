@@ -48,7 +48,7 @@ The Location tab lists every location with its group, address, access type and a
 ### Add sites
 
 1. Click Add sites. From a file: drop the customer's Excel or CSV site list (columns are found by their headings: site name, address, town, postcode, site type). One by one: type each site.
-2. ESM creates the locations and skips any address already on the quote. ESM names a new location after its street; the site name you gave is kept by ESM alongside it, and the screens show and search that name. Sites go into the quote group of their type through ESM's group procedures, which also keep the member counts; ESM checks the addresses in the background.
+2. ESM creates the locations and skips any address already on the quote. Locations are kept as ESM keeps them: named after the street, with the house number in the first address line and the street name in Street; the site name you gave is kept in Title, and the screens show and search that name and the full street line ("21 Briggate"). Sites go into the quote group of their type through ESM's group procedures, which also keep the member counts; ESM checks the addresses in the background.
 
 ![Add sites](user-guide/03b-add-sites.png)
 
