@@ -72,11 +72,13 @@ const qtyOf = (v: QuoteLineProduct['variants'][number]) => (v.quantity && v.quan
 const calcQty = (v: QuoteLineProduct['variants'][number]) => (v.quantity && v.quantity > 0 ? v.quantity : 1);
 /** Bundle price per unit: the offer with all its components and add-ons, from the root line's effective totals. */
 const unitBundle = (total: number | null | undefined, v: QuoteLineProduct['variants'][number]) => (total == null ? null : total / calcQty(v));
-const isBundleLine = (v: QuoteLineProduct['variants'][number]) => { const u = unitBundle(v.bundleRecurring, v); return (v.components ?? 0) > 0 && u != null && u - netOf(v.recurringTrail) > 0.005; };
+/* a line's own price is ESM's stored price (rounded by ESM at each step, as it goes onto the quote and orders); the price steps are only the explanation */
+const ownMonthly = (v: QuoteLineProduct['variants'][number]) => (v.recurringNet != null ? Number(v.recurringNet) : netOf(v.recurringTrail));
+const isBundleLine = (v: QuoteLineProduct['variants'][number]) => { const u = unitBundle(v.bundleRecurring, v); return (v.components ?? 0) > 0 && u != null && u - ownMonthly(v) > 0.005; };
 /** Price of a line for totals: a bundle's offer with its components, otherwise the line itself; times the line quantity. */
-const lineMonthly = (v: QuoteLineProduct['variants'][number]) => (isBundleLine(v) ? unitBundle(v.bundleRecurring, v)! : netOf(v.recurringTrail)) * qtyOf(v);
+const lineMonthly = (v: QuoteLineProduct['variants'][number]) => (isBundleLine(v) ? unitBundle(v.bundleRecurring, v)! : ownMonthly(v)) * qtyOf(v);
 const lineOneTime = (v: QuoteLineProduct['variants'][number]) => {
-  const own = v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : (v.oneTimeNet ?? 0); const u = unitBundle(v.bundleOneTime, v);
+  const own = v.oneTimeNet != null ? Number(v.oneTimeNet) : (v.oneTimeTrail.length ? netOf(v.oneTimeTrail) : 0); const u = unitBundle(v.bundleOneTime, v);
   return (isBundleLine(v) && u != null && u > own ? u : own) * qtyOf(v);
 };
 /**
