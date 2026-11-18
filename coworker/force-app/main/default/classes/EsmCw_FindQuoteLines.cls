@@ -111,21 +111,24 @@ public with sharing class EsmCw_FindQuoteLines {
         return cartText == null ? quoteText : cartText + '\nAlready on the quote (applied earlier, not part of the working cart):\n' + quoteText;
     }
 
+    /** How many locations the open working cart goes to when applied (the selection), or null when nothing is selected. */
+    public static Integer cartLocations(Map<String, Object> ctx) {
+        Object selObj = ctx == null ? null : ctx.get('selection');
+        if (!(selObj instanceof Map<String, Object>)) return null;
+        Map<String, Object> sel = (Map<String, Object>) selObj;
+        Set<String> g = new Set<String>(), m = new Set<String>();
+        if (sel.get('groupIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('groupIds')) g.add(String.valueOf(x));
+        if (sel.get('memberIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('memberIds')) m.add(String.valueOf(x));
+        Integer n = m.size();
+        if (!g.isEmpty()) n += [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :g AND Id NOT IN :m];
+        return n > 0 ? n : null;
+    }
+
     /** The working cart the user has open: its offers as they are now, per location, and how many locations they go to when applied. Null when no cart is open. */
     @TestVisible static String cartLines(Map<String, Object> ctx, String offer) {
         String cartId = ctx == null ? null : (String) ctx.get('cartId');
         if (String.isBlank(cartId)) return null;
-        Integer locations = null;
-        Object selObj = ctx.get('selection');
-        if (selObj instanceof Map<String, Object>) {
-            Map<String, Object> sel = (Map<String, Object>) selObj;
-            Set<String> g = new Set<String>(), m = new Set<String>();
-            if (sel.get('groupIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('groupIds')) g.add(String.valueOf(x));
-            if (sel.get('memberIds') instanceof List<Object>) for (Object x : (List<Object>) sel.get('memberIds')) m.add(String.valueOf(x));
-            Integer n = m.size();
-            if (!g.isEmpty()) n += [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :g AND Id NOT IN :m];
-            if (n > 0) locations = n;
-        }
+        Integer locations = cartLocations(ctx);
         List<String> out = new List<String>();
         Integer roots = 0;
         for (QuoteLineItem l : [SELECT Id, Product2.Name, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c

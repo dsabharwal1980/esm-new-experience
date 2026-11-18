@@ -51,7 +51,7 @@ public with sharing class EsmCoworkerTurnJob implements Queueable, Database.Allo
             try {
                 EsmCw_QuoteDiscounts.Input di = new EsmCw_QuoteDiscounts.Input(); di.requestId = r.Id;
                 EsmCoworkerStore.quiet = true;
-                facts = '\nDiscount facts from ESM for this quote (quote these figures exactly; they are current):\n' + EsmCw_QuoteDiscounts.describe(di);
+                facts = '\nDiscount facts from ESM (quote these figures exactly; they are current. Questions about the working cart are answered from the working cart part, questions about the quote from the quote part):\n' + EsmCw_QuoteDiscounts.describe(di);
             } catch (Exception e) { System.debug(LoggingLevel.WARN, e.getMessage()); }
             finally { EsmCoworkerStore.quiet = false; }
         }

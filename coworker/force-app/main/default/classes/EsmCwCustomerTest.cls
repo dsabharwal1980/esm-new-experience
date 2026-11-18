@@ -104,4 +104,30 @@ private class EsmCwCustomerTest {
         System.assert(out.contains('Already on the quote'), out);
         System.assertEquals(null, EsmCw_FindQuoteLines.cartLines(new Map<String, Object>(), null));
     }
+    @IsTest
+    static void workingCartDiscountImpactComesFromTheCartPricing() {
+        ESM_Coworker_Request__c r = request();
+        Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
+        Quote cart = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId()); insert cart;
+        Product2 p = new Product2(Name = 'Fibre Test', IsActive = true); insert p;
+        PricebookEntry pe = new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = p.Id, UnitPrice = 0, IsActive = true); insert pe;
+        String log = JSON.serialize(new Map<String, Object>{ 'LogData' => new Map<String, Object>{
+            'REC_MNTH_STD_PRC' => new List<Object>{ new Map<String, Object>{ 'LogType' => 'ADJUSTMENT', 'DiscountId' => 'a4d000000000001', 'DisplayText' => 'Ten off', 'StartValue' => 100, 'EndValue' => 90 },
+                                                    new Map<String, Object>{ 'LogType' => 'ADJUSTMENT', 'StartValue' => 90, 'EndValue' => 80 } },
+            'OT_STD_PRC' => new List<Object>{ new Map<String, Object>{ 'LogType' => 'ADJUSTMENT', 'DiscountId' => 'a4d000000000002', 'DisplayText' => 'Nov off', 'StartValue' => 0, 'EndValue' => -23 } } } });
+        insert new QuoteLineItem(QuoteId = cart.Id, PricebookEntryId = pe.Id, Product2Id = p.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__PricingLogData__c = log,
+                                 vlocity_cmt__EffectiveRecurringTotal__c = 80, vlocity_cmt__EffectiveOneTimeTotal__c = -23);
+        Map<String, Object> ctx = new Map<String, Object>{ 'cartId' => cart.Id, 'selection' => new Map<String, Object>{ 'groupIds' => new List<Object>(), 'memberIds' => new List<Object>{ 'a', 'b' } } };
+        String out = EsmCw_QuoteDiscounts.cartImpact(ctx, null, new List<Object>{ new Map<String, Object>{ 'name' => 'Not here', 'approvalStatus' => 'Pending' } });
+        System.assert(out.startsWith('In the working cart open on screen (goes to 2 locations)'), out);
+        System.assert(out.contains('Ten off · applied in the cart · takes off 10.00 a month'), out);
+        System.assert(out.contains('20.00 a month'), out);
+        System.assert(out.contains('one-time price negative'), out);
+        System.assert(out.contains('Not here · awaiting approval'), out);
+        System.assert(out.contains('Manual price adjustments'), out);
+        System.assertEquals(null, EsmCw_QuoteDiscounts.cartImpact(new Map<String, Object>(), null, null));
+        update new ESM_Coworker_Request__c(Id = r.Id, Context__c = JSON.serialize(ctx));
+        EsmCw_QuoteDiscounts.Input i = new EsmCw_QuoteDiscounts.Input(); i.requestId = r.Id;
+        System.assert(EsmCw_QuoteDiscounts.run(new List<EsmCw_QuoteDiscounts.Input>{ i })[0].discounts.contains('On the Enterprise Quote itself'));
+    }
 }

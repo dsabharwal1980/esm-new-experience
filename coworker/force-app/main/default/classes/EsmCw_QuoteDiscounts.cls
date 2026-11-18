@@ -3,6 +3,8 @@
  * Applied discounts: what they take off, read from the ESM pricing log of every line (times quantity and locations).
  * Discounts not applied yet (awaiting approval, approved but not applied) and a discount being drafted in the Discounts panel:
  * what they would take off, worked out from list prices as ESM does. Also the quote totals, manual price adjustments and promotions.
+ * When a working cart is open: first what each discount takes off the cart's products (from the cart's ESM pricing, per location and
+ * for the locations the cart goes to), then the quote itself.
  */
 public with sharing class EsmCw_QuoteDiscounts {
     public class Input {
@@ -24,7 +26,7 @@ public with sharing class EsmCw_QuoteDiscounts {
         return outs;
     }
 
-    class Impact { Decimal rec = 0, ot = 0; Integer lines = 0; Decimal locations = 0; Set<String> roots = new Set<String>(); }
+    class Impact { Impact() {} Impact(Decimal r, Decimal o) { rec = r; ot = o; } Decimal rec = 0, ot = 0; Integer lines = 0; Decimal locations = 0; Set<String> roots = new Set<String>(); List<String> products = new List<String>(); Set<String> belowZero = new Set<String>(); }
 
     public static String describe(Input i) {
         ESM_Coworker_Request__c r = EsmCoworkerStore.load(i.requestId);
@@ -123,7 +125,8 @@ public with sharing class EsmCw_QuoteDiscounts {
             String line = name + ' · ' + String.join(gives, ' and ') + ' on ' + (String.isBlank(applies) ? 'the chosen products' : applies) + ' · ' + status;
             if (status == 'applied') {
                 Impact t = byName.containsKey(name.trim().toLowerCase()) ? byName.get(name.trim().toLowerCase()) : byDiscount.get(id.left(15));
-                line += t == null ? ' · takes nothing off the current lines (none of them are covered, or they were priced before it was added)'
+                line += t == null && rootLines == 0 ? ' · takes nothing off yet: there are no lines on the quote'
+                    : t == null ? ' · takes nothing off the current lines (none of them are covered, or they were priced before it was added)'
                     : ' · takes off ' + EsmCoworkerStore.money(t.rec) + ' a month and ' + EsmCoworkerStore.money(t.ot) + ' one-time across ' + t.locations.setScale(0) + ' locations (' + t.lines + ' lines), from the ESM pricing';
             } else if (status != 'rejected') {
                 Decimal rec = 0, ot = 0, locs = 0;
@@ -158,7 +161,83 @@ public with sharing class EsmCw_QuoteDiscounts {
             if (promo.rec + promo.ot != 0) out.add('Promotions take off ' + EsmCoworkerStore.money(promo.rec) + ' a month and ' + EsmCoworkerStore.money(promo.ot) + ' one-time across ' + promo.locations.setScale(0) + ' locations.');
         }
         EsmCoworkerStore.status(r.Id, null);
+        String cart = cartImpact(ctx, want, (List<Object>) dl.get('discounts'));
+        return cart == null ? String.join(out, '\n') : cart + '\nOn the Enterprise Quote itself (lines applied earlier, not the working cart):\n' + String.join(out, '\n');
+    }
+
+    /** What the discounts take off the products in the working cart open on screen, from the cart's ESM pricing. Null when no cart is open. */
+    @TestVisible static String cartImpact(Map<String, Object> ctx, String want, List<Object> quoteDiscounts) {
+        String cartId = ctx == null ? null : (String) ctx.get('cartId');
+        if (String.isBlank(cartId)) return null;
+        Integer locs = EsmCw_FindQuoteLines.cartLocations(ctx);
+        Map<String, Impact> byName = new Map<String, Impact>();
+        List<String> names = new List<String>();
+        Impact manual = new Impact(), promo = new Impact();
+        Decimal rec = 0, ot = 0; Integer roots = 0;
+        for (QuoteLineItem l : [SELECT Product2.Name, Quantity, vlocity_cmt__ParentItemId__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__PricingLogData__c
+                                FROM QuoteLineItem WHERE QuoteId = :cartId ORDER BY vlocity_cmt__LineNumber__c LIMIT 2000]) {
+            if (l.vlocity_cmt__ParentItemId__c == null) {
+                roots++;
+                rec += l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c;
+                ot += l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+            }
+            if (String.isBlank(l.vlocity_cmt__PricingLogData__c) || !l.vlocity_cmt__PricingLogData__c.contains('ADJUSTMENT')) continue;
+            Decimal q = l.Quantity == null ? 1 : l.Quantity;
+            try {
+                Map<String, Object> log = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(l.vlocity_cmt__PricingLogData__c)).get('LogData');
+                if (log == null) continue;
+                for (String key : new List<String>{ 'REC_MNTH_STD_PRC', 'OT_STD_PRC' }) {
+                    if (!(log.get(key) instanceof List<Object>)) continue;
+                    for (Object eo : (List<Object>) log.get(key)) {
+                        Map<String, Object> e = (Map<String, Object>) eo;
+                        if (e.get('LogType') != 'ADJUSTMENT' || e.get('StartValue') == null || e.get('EndValue') == null) continue;
+                        Decimal endV = Decimal.valueOf(String.valueOf(e.get('EndValue')));
+                        Decimal off = (Decimal.valueOf(String.valueOf(e.get('StartValue'))) - endV) * q;
+                        Impact t;
+                        if (e.get('DiscountId') != null && e.get('DisplayText') != null) {
+                            String nm = String.valueOf(e.get('DisplayText')).trim();
+                            t = byName.get(nm.toLowerCase());
+                            if (t == null) { t = new Impact(); byName.put(nm.toLowerCase(), t); names.add(nm); }
+                        } else if (e.get('PromotionId') != null || e.get('AdjustmentType') == 'Promotion') t = promo;
+                        else t = manual;
+                        if (key == 'REC_MNTH_STD_PRC') t.rec += off; else t.ot += off;
+                        t.lines++;
+                        if (!t.products.contains(l.Product2.Name)) t.products.add(l.Product2.Name);
+                        if (key == 'OT_STD_PRC' && endV < 0) t.belowZero.add(l.Product2.Name);
+                    }
+                }
+            } catch (Exception ex) { /* a line without a readable log is skipped */ }
+        }
+        String forN = locs == null ? '' : ' for the ' + locs + ' locations';
+        List<String> out = new List<String>{ 'In the working cart open on screen' + (locs == null ? '' : ' (goes to ' + locs + ' locations)') + ', not on the quote until the user applies it. '
+            + (roots == 0 ? 'The cart has no products yet.' : 'Cart now, after discounts: ' + EsmCoworkerStore.money(rec) + ' a month and ' + EsmCoworkerStore.money(ot) + ' one-time per location'
+            + (locs == null ? '' : ' (' + EsmCoworkerStore.money(rec * locs) + ' a month and ' + EsmCoworkerStore.money(ot * locs) + ' one-time' + forN + ')') + '.') };
+        Decimal allRec = 0, allOt = 0;
+        for (String nm : names) {
+            if (want != null && !nm.containsIgnoreCase(want)) continue;
+            Impact t = byName.get(nm.toLowerCase());
+            allRec += t.rec; allOt += t.ot;
+            out.add(nm + ' · applied in the cart · takes off ' + amounts(t, locs) + ' on ' + t.lines + ' lines: ' + String.join(t.products, ', ')
+                + (t.belowZero.isEmpty() ? '' : ' · on ' + String.join(new List<String>(t.belowZero), ', ') + ' (no one-time charge of their own) it makes the one-time price negative'));
+        }
+        if (quoteDiscounts != null) for (Object o : quoteDiscounts) {
+            Map<String, Object> d = (Map<String, Object>) o;
+            String nm = String.valueOf(d.get('name'));
+            if (byName.containsKey(nm.trim().toLowerCase()) || (want != null && !nm.containsIgnoreCase(want))) continue;
+            out.add(nm + ' · ' + (d.get('approvalStatus') == 'Pending' ? 'awaiting approval, so not applied in the cart yet'
+                : d.get('approvalStatus') == 'Rejected' ? 'rejected' : 'takes nothing off the products in this cart (none of them are covered)'));
+        }
+        if (names.size() > 1 && want == null) out.add('All quote discounts together take off ' + amounts(new Impact(allRec, allOt), locs) + ' in this cart.');
+        if (want == null) {
+            if (promo.rec + promo.ot != 0) out.add('Promotions (not quote discounts) take off ' + amounts(promo, locs) + ' on ' + String.join(promo.products, ', ') + '.');
+            if (manual.rec + manual.ot != 0) out.add('Manual price adjustments (not quote discounts) take off ' + amounts(manual, locs) + ' on ' + String.join(manual.products, ', ') + '.');
+        }
         return String.join(out, '\n');
+    }
+
+    static String amounts(Impact t, Integer locs) {
+        String per = EsmCoworkerStore.money(t.rec) + ' a month and ' + EsmCoworkerStore.money(t.ot) + ' one-time per location';
+        return locs == null ? per : per + ' (' + EsmCoworkerStore.money(t.rec * locs) + ' a month and ' + EsmCoworkerStore.money(t.ot * locs) + ' one-time for the ' + locs + ' locations)';
     }
 
     static Decimal covered(Map<String, Set<String>> placesByProduct, Map<String, Decimal> placeSize, Object productIds) {
