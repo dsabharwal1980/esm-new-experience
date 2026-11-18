@@ -2093,6 +2093,8 @@ global with sharing class EsmCartApi {
      * (esmOfferedProducts); this method only adds what the screen needs on top: monthly and one-time list prices from the quote's
      * price list, catalog names and filterable attributes. If ESM cannot answer, the price-list products are shown and source says so.
      */
+    @TestVisible static String searchKey(String v) { return v == null ? '' : v.toLowerCase().replaceAll('[^a-z0-9]', ''); }
+
     global static Map<String, Object> getCatalog(String quoteId, String search) {
         Quote q = [SELECT Id, vlocity_cmt__PriceListId__c FROM Quote WHERE Id = :quoteId LIMIT 1];
         String searchTerm = String.isBlank(search) ? null : '%' + search + '%';
@@ -2112,9 +2114,15 @@ global with sharing class EsmCartApi {
         if (offered != null) { Set<Id> keep = new Set<Id>(); for (Id x : pids) if (offered.contains(x)) keep.add(x); pids = keep; }
         String soql = 'SELECT Id, Name, ProductCode, Family, Description, vlocity_cmt__IsOrderable__c, vlocity_cmt__JSONAttribute__c, vlocity_cmt__SpecificationType__c ' +
                       'FROM Product2 WHERE IsActive = true AND vlocity_cmt__IsOrderable__c = true AND Id IN :pids';
-        if (searchTerm != null) soql += ' AND (Name LIKE :searchTerm OR vlocity_cmt__Title__c LIKE :searchTerm)';
-        soql += ' ORDER BY Family, Name LIMIT 300';
-        List<Product2> prods = Database.query(soql);
+        // search words match the name or code, ignoring case, spaces and hyphens ("SDWAN" finds "Meraki MX SD-WAN")
+        soql += ' ORDER BY Family, Name LIMIT 2000';
+        List<Product2> prods = new List<Product2>();
+        String key = searchTerm == null ? null : searchKey(search);
+        for (Product2 x : (List<Product2>) Database.query(soql)) {
+            if (key != null && !searchKey(x.Name).contains(key) && !searchKey(x.ProductCode).contains(key)) continue;
+            prods.add(x);
+            if (prods.size() == 300) break;
+        }
         Id pbId = [SELECT Pricebook2Id FROM Quote WHERE Id = :quoteId].Pricebook2Id;
         Map<Id, Id> pbe = new Map<Id, Id>();
         for (PricebookEntry e : [SELECT Id, Product2Id FROM PricebookEntry WHERE Pricebook2Id = :pbId AND Product2Id IN :pids AND IsActive = true]) pbe.put(e.Product2Id, e.Id);

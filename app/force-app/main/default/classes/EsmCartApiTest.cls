@@ -388,6 +388,14 @@ private class EsmCartApiTest {
         Quote q = [SELECT Id FROM Quote LIMIT 1];
         Map<String, Object> all = EsmCartApi.getCatalog(q.Id, null);
         System.assertEquals('Price list (ESM offers unavailable)', all.get('source'), 'tests cannot call ESM; the price list is used and labelled');
+        // search words: case, spaces and hyphens ignored; nothing found for unknown words
+        List<Object> ps = (List<Object>) all.get('products');
+        if (!ps.isEmpty()) {
+            String nm = String.valueOf(((Map<String, Object>) ps[0]).get('name'));
+            System.assert(!((List<Object>) EsmCartApi.getCatalog(q.Id, nm.toUpperCase().replace(' ', '')).get('products')).isEmpty(), nm);
+        }
+        System.assertEquals(0, ((List<Object>) EsmCartApi.getCatalog(q.Id, 'zz-no-such-offer').get('products')).size());
+        System.assertEquals('sdwan', EsmCartApi.searchKey('SD-WAN'));
         EsmCartApi.offersOverride = new Set<Id>();
         Map<String, Object> none = EsmCartApi.getCatalog(q.Id, null);
         System.assertEquals('ESM offers', none.get('source'));
