@@ -19,7 +19,7 @@ KEEP_ORDER_NOTE = 'ESM demo: completed order'          # the demo data's complet
 
 
 def seeded_names():
-    names = {r['Name'] for r in seed.members_for('x')}
+    names = {seed.site_name(r) for r in seed.members_for('x')}   # ESM names a location after its street; the site name is in Title
     return names | {x['name'] for x in C.get('estateUngroupedSites', [])}
 
 
@@ -35,13 +35,13 @@ def wipe_lines(qid, label):
 
 def locations(key, qid):
     keep = seeded_names()
-    extra = [r['Id'] for r in query(f"SELECT Id, Name FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}'") if r['Name'] not in keep]
+    extra = [r['Id'] for r in query(f"SELECT Id, Name, {NS}Title__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}'") if seed.site_name(r) not in keep]
     for i in range(0, len(extra), 200):
         write('DELETE', f"{V}/composite/sobjects?ids={','.join(extra[i:i + 200])}&allOrNone=false")
     ungrouped = 0
     if key == 'estate':
         names = "','".join(x['name'] for x in C.get('estateUngroupedSites', []))
-        for m in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}' AND Name IN ('{names}') AND {NS}QuoteGroupId__c != null"):
+        for m in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}' AND ({NS}Title__c IN ('{names}') OR Name IN ('{names}')) AND {NS}QuoteGroupId__c != null"):
             update(NS + 'QuoteMember__c', m['Id'], {NS + 'QuoteGroupId__c': None}); ungrouped += 1
     groups = {g['name'] for g in C['groups']}
     gone = [g['Id'] for g in query(f"SELECT Id, Name FROM {NS}QuoteGroup__c WHERE {NS}QuoteId__c = '{qid}'") if g['Name'] not in groups]

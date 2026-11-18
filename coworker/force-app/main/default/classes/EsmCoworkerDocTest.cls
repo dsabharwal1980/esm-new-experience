@@ -1,5 +1,10 @@
 @IsTest
 private class EsmCoworkerDocTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     @IsTest
     static void narrowedFromTheDocumentLine() {
         String text = '--- page 1 ---\n2. Requirements\nAll sites\nDigital voice for 2 lines at each regional office\n36 months';
@@ -21,12 +26,12 @@ private class EsmCoworkerDocTest {
 
     @TestSetup
     static void setup() {
-        Account a = new Account(Name = 'Test Retail');
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Test Retail');
         insert a;
         Opportunity o = new Opportunity(Name = 'Test Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
         Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
-        Quote q = new Quote(Name = 'Doc EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Doc EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         if (rts.containsKey('EnterpriseQuote')) q.RecordTypeId = rts.get('EnterpriseQuote').getRecordTypeId();
         insert q;
         String ff = '{"CAT":[{"attributeuniquecode__c":"TERM","attributedisplayname__c":"Contract term","attributeRunTimeInfo":{"values":[{"value":"12 months"},{"value":"24 months"},{"value":"36 months"}],"default":[{"value":"24 months"}]}}]}';
@@ -53,7 +58,7 @@ private class EsmCoworkerDocTest {
             calls.add(key);
             if (key == 'create_WorkingCart') {
                 Quote eq = [SELECT OpportunityId FROM Quote WHERE Id = :String.valueOf(input.get('SalesQuoteId'))];
-                Quote wc = new Quote(Name = 'WC', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId());
+                Quote wc = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = eq.Id);
                 insert wc;
                 return new Map<String, Object>{ 'WorkingCartId' => wc.Id };
             }
@@ -82,7 +87,7 @@ private class EsmCoworkerDocTest {
                 for (Object o : (List<Object>) JSON.deserializeUntyped(String.valueOf(params.get('members')))) {
                     Map<String, Object> m = (Map<String, Object>) o;
                     ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__Title__c = (String) m.get('vlocity_cmt__Title__c'), vlocity_cmt__QuoteId__c = String.valueOf(params.get('quoteId')),
-                        vlocity_cmt__StreetAddress__c = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
+                        vlocity_cmt__Address1__c = (String) m.get('vlocity_cmt__Address1__c'), vlocity_cmt__StreetAddress__c = String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
                 }
                 insert ms;
             }

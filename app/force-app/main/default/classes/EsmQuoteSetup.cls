@@ -195,7 +195,8 @@ global with sharing class EsmQuoteSetup {
             // the group goes to ESM's group procedures after creation, not onto the record
             String gkey = String.isNotBlank(str(r, 'groupId')) ? 'id:' + str(r, 'groupId') : (String.isBlank(str(r, 'groupName')) ? null : 'name:' + str(r, 'groupName').left(80));
             if (type == 'Location') {
-                m.put('vlocity_cmt__StreetAddress__c', str(r, 'street')); m.put('vlocity_cmt__City__c', str(r, 'city'));
+                List<String> st = splitStreet(str(r, 'street'));   // as ESM: house number in Address1, street name in Street
+                m.put('vlocity_cmt__Address1__c', st[0]); m.put('vlocity_cmt__StreetAddress__c', st[1]); m.put('vlocity_cmt__City__c', str(r, 'city'));
                 m.put('vlocity_cmt__PostalCode__c', str(r, 'postcode')); m.put('vlocity_cmt__State__c', str(r, 'state'));
                 m.put('vlocity_cmt__Country__c', String.isBlank(str(r, 'country')) ? 'United Kingdom' : str(r, 'country'));
             } else {
@@ -244,7 +245,7 @@ global with sharing class EsmQuoteSetup {
         List<Map<String, Object>> locs = new List<Map<String, Object>>(), subs = new List<Map<String, Object>>();
         for (Map<String, Object> m : toCreate) (m.get('vlocity_cmt__MemberType__c') == 'Subscriber' ? subs : locs).add(m);
         if (useEsm) {
-            if (!locs.isEmpty()) createAction(quoteId, locs, new List<String>{ 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' });
+            if (!locs.isEmpty()) createAction(quoteId, locs, new List<String>{ 'vlocity_cmt__Address1__c', 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' });
             if (!subs.isEmpty()) createAction(quoteId, subs, new List<String>{ 'Name' });
         } else {
             // unit tests only: the packaged action cannot run in tests
@@ -259,14 +260,14 @@ global with sharing class EsmQuoteSetup {
         }
         // match each requested member to what ESM created: locations by street and postcode, subscribers by name
         Map<String, vlocity_cmt__QuoteMember__c> byKey = new Map<String, vlocity_cmt__QuoteMember__c>();
-        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__MemberType__c FROM vlocity_cmt__QuoteMember__c
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__MemberType__c FROM vlocity_cmt__QuoteMember__c
                                               WHERE vlocity_cmt__QuoteId__c = :quoteId AND CreatedDate >= :since ORDER BY CreatedDate, Id LIMIT 5000]) {
-            String k = memberKey(m.vlocity_cmt__MemberType__c, m.Name, m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__PostalCode__c);
+            String k = memberKey(m.vlocity_cmt__MemberType__c, m.Name, streetLine(m), m.vlocity_cmt__PostalCode__c);
             if (!byKey.containsKey(k)) byKey.put(k, m);
         }
         for (Map<String, Object> m : toCreate) {
             vlocity_cmt__QuoteMember__c found = byKey.get(memberKey(String.valueOf(m.get('vlocity_cmt__MemberType__c')), String.valueOf(m.get('Name')),
-                String.valueOf(m.get('vlocity_cmt__StreetAddress__c')), String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
+                streetLine((String) m.get('vlocity_cmt__Address1__c'), (String) m.get('vlocity_cmt__StreetAddress__c')), String.valueOf(m.get('vlocity_cmt__PostalCode__c'))));
             ids.add(found == null ? null : found.Id);
         }
         return ids;
@@ -338,6 +339,23 @@ global with sharing class EsmQuoteSetup {
 
     // ------------------------------------------------------------------ the customer around the quote (read-only)
     static Decimal amt(Decimal effective, Decimal plain) { return effective != null && effective != 0 ? effective : (plain == null ? 0 : plain); }
+    /**
+     * The address line as ESM keeps it on a location: the house number in Address1 and the street name in Street (ESM then names the
+     * location after the street). "10 High Street" -> ["10", "High Street"]; "49-51 Park Road" -> ["49-51", "Park Road"]; a line without
+     * a leading number stays whole in Street.
+     */
+    public static List<String> splitStreet(String line) {
+        String t = line == null ? '' : line.trim();
+        Matcher mm = Pattern.compile('^(\\d+[A-Za-z]?(?:\\s*[-\u2013/]\\s*\\d+[A-Za-z]?)?)[,\\s]+(.+)$').matcher(t);
+        return mm.matches() ? new List<String>{ mm.group(1), mm.group(2).trim() } : new List<String>{ null, t };
+    }
+    /** The full street line of a location: house number (Address1) and street. */
+    public static String streetLine(vlocity_cmt__QuoteMember__c m) {
+        return m == null ? null : streetLine(m.vlocity_cmt__Address1__c, m.vlocity_cmt__StreetAddress__c);
+    }
+    public static String streetLine(String houseNo, String street) {
+        return String.isBlank(houseNo) ? street : (houseNo + ' ' + (street == null ? '' : street)).trim();
+    }
     static String placeKey(String street, String postcode) { return (street == null ? '' : street.trim().toLowerCase()) + '|' + (postcode == null ? '' : postcode.replace(' ', '').toLowerCase()); }
 
     public static Map<String, Object> account(String quoteId, String product) {
@@ -366,9 +384,9 @@ global with sharing class EsmQuoteSetup {
                               FROM Asset WHERE AccountId = :acc AND Status NOT IN ('Obsolete') LIMIT 20000];
         Map<String, vlocity_cmt__QuoteMember__c> byPlace = new Map<String, vlocity_cmt__QuoteMember__c>();
         Map<Id, vlocity_cmt__QuoteMember__c> bySvc = new Map<Id, vlocity_cmt__QuoteMember__c>();
-        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__ServiceAccountId__c, vlocity_cmt__QuoteGroupId__r.Name
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c, vlocity_cmt__ServiceAccountId__c, vlocity_cmt__QuoteGroupId__r.Name
                                               FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId LIMIT 20000]) {
-            byPlace.put(placeKey(m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__PostalCode__c), m);
+            byPlace.put(placeKey(streetLine(m), m.vlocity_cmt__PostalCode__c), m);   // service accounts keep the full street line
             if (m.vlocity_cmt__ServiceAccountId__c != null) bySvc.put(m.vlocity_cmt__ServiceAccountId__c, m);
         }
         Map<String, Map<String, Object>> byProduct = new Map<String, Map<String, Object>>();
@@ -479,7 +497,7 @@ global with sharing class EsmQuoteSetup {
         String quoteId = o.vlocity_cmt__ParentOrderId__r == null ? o.vlocity_cmt__QuoteId__c : o.vlocity_cmt__ParentOrderId__r.vlocity_cmt__QuoteId__c;
         vlocity_cmt__QuoteMember__c m = null;
         if (quoteId != null && o.vlocity_cmt__DefaultServiceAccountId__c != null)
-            for (vlocity_cmt__QuoteMember__c x : [SELECT Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
+            for (vlocity_cmt__QuoteMember__c x : [SELECT Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
                                                   WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ServiceAccountId__c = :o.vlocity_cmt__DefaultServiceAccountId__c LIMIT 1]) m = x;
         // parents are matched as text: ESM keeps an item's parent as the parent's line reference id (vlocity_cmt__AssetReferenceId__c), not a record id
         Map<String, Map<String, Object>> byId = new Map<String, Map<String, Object>>();
@@ -512,7 +530,7 @@ global with sharing class EsmQuoteSetup {
         return new Map<String, Object>{
             'id' => o.Id, 'number' => o.OrderNumber, 'account' => o.Account == null ? null : o.Account.Name,
             'location' => m != null ? EsmCartApi.siteName(m) : (sa == null ? null : sa.Name),
-            'address' => m != null ? String.join(new List<String>{ m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__City__c, m.vlocity_cmt__PostalCode__c }, ', ').replace('null, ', '')
+            'address' => m != null ? String.join(new List<String>{ streetLine(m), m.vlocity_cmt__City__c, m.vlocity_cmt__PostalCode__c }, ', ').replace('null, ', '')
                         : (sa == null ? null : (sa.ShippingStreet + ', ' + sa.ShippingCity + ', ' + sa.ShippingPostalCode).replace('null, ', '').replace(', null', '')),
             'status' => String.isBlank(o.vlocity_cmt__OrderStatus__c) ? o.Status : o.vlocity_cmt__OrderStatus__c, 'fulfilment' => o.vlocity_cmt__FulfilmentStatus__c,
             'startDate' => o.EffectiveDate, 'monthly' => mo.setScale(2), 'oneTime' => one.setScale(2), 'amount' => (mo + one).setScale(2),

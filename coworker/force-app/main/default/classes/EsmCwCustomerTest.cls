@@ -1,12 +1,17 @@
 @IsTest
 private class EsmCwCustomerTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     static ESM_Coworker_Request__c request() {
-        Account a = new Account(Name = 'Cust Retail'); insert a;
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Cust Retail'); insert a;
         Opportunity o = new Opportunity(Name = 'Cust Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
-        Quote q = new Quote(Name = 'Cust EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId()); insert q;
-        insert new vlocity_cmt__QuoteMember__c(Name = 'DC 1 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberType__c = 'Location', vlocity_cmt__StreetAddress__c = '1 Park Road', vlocity_cmt__PostalCode__c = 'LS2 2AA');
-        Account svc = new Account(Name = 'DC 1 Leeds', ParentId = a.Id, ShippingStreet = '1 Park Road', ShippingPostalCode = 'LS2 2AA'); insert svc;
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Cust EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId()); insert q;
+        insert new vlocity_cmt__QuoteMember__c(Name = 'Park Road', vlocity_cmt__Title__c = 'DC 1 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberType__c = 'Location', vlocity_cmt__Address1__c = '1', vlocity_cmt__StreetAddress__c = 'Park Road', vlocity_cmt__PostalCode__c = 'LS2 2AA');
+        Account svc = new Account(RecordTypeId = rtId('Account', 'Service'), Name = 'DC 1 Leeds', ParentId = a.Id, ShippingStreet = '1 Park Road', ShippingPostalCode = 'LS2 2AA'); insert svc;
         Product2 p = new Product2(Name = 'BT Net 1G', IsActive = true); insert p;
         insert new Asset(Name = 'BT Net 1G', Product2Id = p.Id, AccountId = a.Id, Status = 'Installed', vlocity_cmt__ServiceAccountId__c = svc.Id, vlocity_cmt__RecurringTotal__c = 425);
         ESM_Coworker_Request__c r = new ESM_Coworker_Request__c(Quote__c = q.Id, Request_Text__c = 'x', Status__c = 'Working', Context__c = JSON.serialize(new Map<String, Object>{ 'selection' => new Map<String, Object>() }));
@@ -58,7 +63,7 @@ private class EsmCwCustomerTest {
     }
     @IsTest
     static void startPageWithoutQuote() {
-        insert new Account(Name = 'Start Retail Ltd');
+        insert new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Start Retail Ltd');
         EsmCoworkerApi.runInBackground = false;
         Map<String, Object> made = EsmCoworkerApi.createRequest(new Map<String, Object>{ 'start' => true, 'text' => 'New quote for Start Retail Ltd', 'fileName' => 'rfp.pdf', 'documentText' => 'Start Retail Ltd RFP' });
         ESM_Coworker_Request__c r = EsmCoworkerStore.load(String.valueOf(made.get('requestId')));
@@ -93,7 +98,7 @@ private class EsmCwCustomerTest {
     static void workingCartLinesComeFromTheOpenCart() {
         ESM_Coworker_Request__c r = request();
         Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
-        Quote cart = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId()); insert cart;
+        Quote cart = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = q.Id); insert cart;
         update new ESM_Coworker_Request__c(Id = r.Id, Context__c = JSON.serialize(new Map<String, Object>{ 'cartId' => cart.Id, 'selection' => new Map<String, Object>{ 'groupIds' => new List<Object>(), 'memberIds' => new List<Object>{ 'a' } } }));
         EsmCw_FindQuoteLines.Input i = new EsmCw_FindQuoteLines.Input(); i.requestId = r.Id;
         Test.startTest();
@@ -108,7 +113,7 @@ private class EsmCwCustomerTest {
     static void workingCartDiscountImpactComesFromTheCartPricing() {
         ESM_Coworker_Request__c r = request();
         Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
-        Quote cart = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId()); insert cart;
+        Quote cart = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = q.Id); insert cart;
         Product2 p = new Product2(Name = 'Fibre Test', IsActive = true); insert p;
         PricebookEntry pe = new PricebookEntry(Pricebook2Id = Test.getStandardPricebookId(), Product2Id = p.Id, UnitPrice = 0, IsActive = true); insert pe;
         String log = JSON.serialize(new Map<String, Object>{ 'LogData' => new Map<String, Object>{

@@ -1359,11 +1359,11 @@ global with sharing class EsmCartApi {
             String lt = likeLit(t);
             Set<Id> viaGroup = new Set<Id>();
             for (AggregateResult ar : Database.query('SELECT vlocity_cmt__QuoteGroupId__c g FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null AND (Name LIKE ' + lt + ' OR vlocity_cmt__Title__c LIKE ' + lt +
-                    ' OR vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__PostalCode__c LIKE ' + lt + ' OR vlocity_cmt__StreetAddress__c LIKE ' + lt + ') GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 500'))
+                    ' OR vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__PostalCode__c LIKE ' + lt + ' OR vlocity_cmt__StreetAddress__c LIKE ' + lt + ' OR vlocity_cmt__Address1__c LIKE ' + lt + ') GROUP BY vlocity_cmt__QuoteGroupId__c LIMIT 500'))
                 viaGroup.add((Id) ar.get('g'));
             out += ' AND (Product2.Name LIKE ' + lt + ' OR Product2.ProductCode LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.Name LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c LIKE ' + lt +
                 ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__City__c LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__PostalCode__c LIKE ' + lt +
-                ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__StreetAddress__c LIKE ' + lt + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE ' + lt +
+                ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__StreetAddress__c LIKE ' + lt + ' OR vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Address1__c LIKE ' + lt + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE ' + lt +
                 (viaGroup.isEmpty() ? '' : ' OR vlocity_cmt__QuoteGroupId__c IN ' + idList(viaGroup)) + ')';
         }
         return out;
@@ -1551,11 +1551,24 @@ global with sharing class EsmCartApi {
         Integer ti = 0;
         for (String t : terms(search)) {
             String b = 'term' + ti++; binds.put(b, '%' + t + '%');
-            w += ' AND (Name LIKE :' + b + ' OR vlocity_cmt__Title__c LIKE :' + b + ' OR vlocity_cmt__StreetAddress__c LIKE :' + b + ' OR vlocity_cmt__City__c LIKE :' + b + ' OR vlocity_cmt__PostalCode__c LIKE :' + b + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE :' + b + ')';
+            w += ' AND (Name LIKE :' + b + ' OR vlocity_cmt__Title__c LIKE :' + b + ' OR vlocity_cmt__StreetAddress__c LIKE :' + b + ' OR vlocity_cmt__Address1__c LIKE :' + b + ' OR vlocity_cmt__City__c LIKE :' + b + ' OR vlocity_cmt__PostalCode__c LIKE :' + b + ' OR vlocity_cmt__QuoteGroupId__r.Name LIKE :' + b + ')';
         }
         // a pasted list (from Excel): exact location names, postcodes or street addresses
         List<String> pasted = strList(f, 'list');
-        if (!pasted.isEmpty()) { binds.put('pasted', pasted); w += ' AND (Name IN :pasted OR vlocity_cmt__Title__c IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted)'; }
+        if (!pasted.isEmpty()) {
+            binds.put('pasted', pasted);
+            // a full street line ("10 High Street") matches the house number (Address1) and the street together, as ESM keeps them
+            String lines = '';
+            Integer pi = 0;
+            for (String v : pasted) {
+                List<String> st = EsmQuoteSetup.splitStreet(v);
+                if (st[0] == null || pi >= 100) continue;
+                binds.put('pn' + pi, st[0]); binds.put('ps' + pi, st[1]);
+                lines += ' OR (vlocity_cmt__Address1__c = :pn' + pi + ' AND vlocity_cmt__StreetAddress__c = :ps' + pi + ')';
+                pi++;
+            }
+            w += ' AND (Name IN :pasted OR vlocity_cmt__Title__c IN :pasted OR vlocity_cmt__PostalCode__c IN :pasted OR vlocity_cmt__StreetAddress__c IN :pasted' + lines + ')';
+        }
         // specific locations (for example the ones a coworker card covers): these locations and every location of these quote groups
         List<String> onlyIds = strList(f, 'ids'), idGroups = strList(f, 'idGroups');
         if (!onlyIds.isEmpty() || !idGroups.isEmpty()) {
@@ -1628,11 +1641,11 @@ global with sharing class EsmCartApi {
         binds.put('pageSize', pageSize); binds.put('offsetRows', Math.min(2000, (page - 1) * pageSize));
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
         for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds(
-            'SELECT Id, Name, vlocity_cmt__Title__c, CreatedDate, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'SELECT Id, Name, vlocity_cmt__Title__c, CreatedDate, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
             'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ' +
             'FROM vlocity_cmt__QuoteMember__c WHERE ' + w + memberOrder(str(f, 'sort')) + ' LIMIT :pageSize OFFSET :offsetRows', binds, AccessLevel.SYSTEM_MODE)) {
             rows.add(new Map<String, Object>{
-                'id' => m.Id, 'name' => siteName(m), 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'id' => m.Id, 'name' => siteName(m), 'street' => EsmQuoteSetup.streetLine(m), 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
                 'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c, 'country' => m.vlocity_cmt__Country__c,
                 'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c, 'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c,
                 'addressStatus' => m.vlocity_cmt__AddressValidationResult__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name, 'groupId' => m.vlocity_cmt__QuoteGroupId__c,
@@ -1652,9 +1665,9 @@ global with sharing class EsmCartApi {
         Map<String, Integer> inGroups = new Map<String, Integer>();
         Integer ungrouped = 0;
         List<String> ungroupedIds = new List<String>();
-        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__PostalCode__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 10000', binds, AccessLevel.SYSTEM_MODE)) {
+        for (vlocity_cmt__QuoteMember__c m : (List<vlocity_cmt__QuoteMember__c>) Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w + ' LIMIT 10000', binds, AccessLevel.SYSTEM_MODE)) {
             ids.add(m.Id);
-            for (String v : new List<String>{ m.Name, m.vlocity_cmt__Title__c, m.vlocity_cmt__PostalCode__c, m.vlocity_cmt__StreetAddress__c }) if (v != null) seen.add(v.toLowerCase());
+            for (String v : new List<String>{ m.Name, m.vlocity_cmt__Title__c, m.vlocity_cmt__PostalCode__c, m.vlocity_cmt__StreetAddress__c, EsmQuoteSetup.streetLine(m) }) if (v != null) seen.add(v.toLowerCase());
             String g = m.vlocity_cmt__QuoteGroupId__r.Name;
             if (g == null) { ungrouped++; ungroupedIds.add(m.Id); } else inGroups.put(g, (inGroups.containsKey(g) ? inGroups.get(g) : 0) + 1);
         }
@@ -2035,12 +2048,12 @@ global with sharing class EsmCartApi {
         Integer offsetRows = Math.min(2000, (page - 1) * pageSize);
         List<Map<String, Object>> rows = new List<Map<String, Object>>();
         for (vlocity_cmt__QuoteMember__c m : Database.query(
-            'SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
+            'SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__State__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__Country__c, vlocity_cmt__MaxUploadSpeed__c, ' +
             'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__AddressValidationResult__c, ' +
             'vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE ' + w +
             ' ORDER BY Name LIMIT :pageSize OFFSET :offsetRows')) {
             rows.add(new Map<String, Object>{
-                'id' => m.Id, 'name' => siteName(m), 'street' => m.vlocity_cmt__StreetAddress__c, 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
+                'id' => m.Id, 'name' => siteName(m), 'street' => EsmQuoteSetup.streetLine(m), 'state' => m.vlocity_cmt__State__c, 'maxUpload' => m.vlocity_cmt__MaxUploadSpeed__c,
                 'city' => m.vlocity_cmt__City__c, 'postalCode' => m.vlocity_cmt__PostalCode__c,
                 'country' => m.vlocity_cmt__Country__c, 'connectionType' => m.vlocity_cmt__BroadbandConnectionType__c,
                 'maxDownload' => m.vlocity_cmt__MaxDownloadSpeed__c, 'addressStatus' => m.vlocity_cmt__AddressValidationResult__c,

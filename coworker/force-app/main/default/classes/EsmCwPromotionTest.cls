@@ -1,5 +1,10 @@
 @IsTest
 private class EsmCwPromotionTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     /** Stands in for ESM: removing an applied promotion removes it whole (as ESM does); applying one is recorded. */
     class FakeEsm implements EsmCwEsm.Caller {
         public List<String> calls = new List<String>();
@@ -20,11 +25,11 @@ private class EsmCwPromotionTest {
 
     @IsTest
     static void sharedPromotionIsRemovedWholeAndAppliedAgainThroughEsm() {
-        Account a = new Account(Name = 'Promo Test');
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Promo Test');
         insert a;
         Opportunity o = new Opportunity(Name = 'Promo Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
-        Quote q = new Quote(Name = 'Promo EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Promo EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         insert q;
         Product2 p = new Product2(Name = 'Full Fibre 500 Pro', ProductCode = 'T_FF500P', IsActive = true);
         insert p;

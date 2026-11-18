@@ -57,8 +57,11 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
             if (!needed.contains(Integer.valueOf(String.valueOf(s.get('n'))))) continue;
             String country = String.isNotBlank(String.valueOf(s.get('country') == null ? '' : s.get('country'))) ? String.valueOf(s.get('country')) : quoteCountry;
             // the customer's site name goes to ESM in Title: ESM keeps it and names the location after its street (D-06 resolved)
-            Map<String, Object> m = new Map<String, Object>{ 'Name' => s.get('name'), 'vlocity_cmt__Title__c' => String.valueOf(s.get('name')).left(128), 'vlocity_cmt__MemberType__c' => 'Location', 'vlocity_cmt__StreetAddress__c' => s.get('street'),
+            Map<String, Object> m = new Map<String, Object>{ 'Name' => s.get('name'), 'vlocity_cmt__Title__c' => String.valueOf(s.get('name')).left(128), 'vlocity_cmt__MemberType__c' => 'Location',
                 'vlocity_cmt__City__c' => s.get('town'), 'vlocity_cmt__PostalCode__c' => s.get('postcode') };
+            // as ESM keeps an address: house number in Address1, street name in Street
+            List<String> st = EsmQuoteSetup.splitStreet(s.get('street') == null ? null : String.valueOf(s.get('street')));
+            m.put('vlocity_cmt__Address1__c', st[0]); m.put('vlocity_cmt__StreetAddress__c', st[1]);
             if (String.isNotBlank(country)) m.put('vlocity_cmt__Country__c', country);
             if (s.get('state') != null && String.isNotBlank(String.valueOf(s.get('state')))) m.put('vlocity_cmt__State__c', s.get('state'));
             String t = String.valueOf(s.get('type') == null ? '' : s.get('type')).toLowerCase().removeEnd('s');
@@ -70,12 +73,12 @@ public with sharing class EsmCoworkerPlanJob implements Queueable, Database.Allo
         if (!toCreate.isEmpty()) {
             EsmCoworkerStore.status(r.Id, 'Creating ' + toCreate.size() + ' new locations…');
             EsmCwEsm.action('vlocity_cmt__B2BCmexCreateQuoteMembersInvocable', new Map<String, Object>{ 'quoteId' => quoteId, 'members' => JSON.serialize(toCreate), 'checkDuplicate' => true,
-                'duplicateCheckFields' => new List<String>{ 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' } });
+                'duplicateCheckFields' => new List<String>{ 'vlocity_cmt__Address1__c', 'vlocity_cmt__StreetAddress__c', 'vlocity_cmt__PostalCode__c' } });
             Datetime since = Datetime.newInstance((Long) res.get('cutoff'));
             Map<String, vlocity_cmt__QuoteMember__c> byAddress = new Map<String, vlocity_cmt__QuoteMember__c>();
-            for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
+            for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c
                                                   WHERE vlocity_cmt__QuoteId__c = :quoteId AND CreatedDate >= :since ORDER BY CreatedDate, Id LIMIT 5000]) {
-                String k = (m.vlocity_cmt__StreetAddress__c + '|' + m.vlocity_cmt__PostalCode__c).toLowerCase().deleteWhitespace();
+                String k = (EsmQuoteSetup.streetLine(m) + '|' + m.vlocity_cmt__PostalCode__c).toLowerCase().deleteWhitespace();
                 if (!byAddress.containsKey(k)) byAddress.put(k, m);
             }
             Map<String, Object> created = new Map<String, Object>();

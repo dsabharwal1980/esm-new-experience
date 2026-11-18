@@ -1,12 +1,17 @@
 @IsTest
 private class EsmEligibilityTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     @TestSetup
     static void setup() {
-        Account a = new Account(Name = 'Elig Test');
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Elig Test');
         insert a;
         Opportunity o = new Opportunity(Name = 'Elig Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30));
         insert o;
-        Quote q = new Quote(Name = 'Elig EQ', OpportunityId = o.Id);
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Elig EQ', OpportunityId = o.Id);
         insert q;
         List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
         for (Integer i = 0; i < 30; i++)

@@ -92,6 +92,16 @@ def bulk_create(obj, recs):
     return ids
 
 
+def bulk_update(obj, recs):
+    for i in range(0, len(recs), 200):
+        if DRY:
+            print(f'    [dry run] update {len(recs[i:i + 200])} {obj}'); continue
+        res = call('PATCH', V + '/composite/sobjects', {'allOrNone': True, 'records': [dict(attributes={'type': obj}, **r) for r in recs[i:i + 200]]})
+        bad = [r for r in res if not r.get('success')]
+        if bad:
+            raise RuntimeError(json.dumps(bad[:2]))
+
+
 def ip(name, body):
     return write('POST', f'{IP}/{name}/', body)
 

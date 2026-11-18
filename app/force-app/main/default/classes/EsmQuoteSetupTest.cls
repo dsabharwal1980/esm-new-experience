@@ -1,8 +1,13 @@
 @IsTest
 private class EsmQuoteSetupTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     @TestSetup
     static void setup() {
-        insert new Account(Name = 'Setup Retail Ltd');
+        insert new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Setup Retail Ltd');
         insert new vlocity_cmt__PriceList__c(Name = 'B2B Pricelist', vlocity_cmt__IsActive__c = true, vlocity_cmt__Code__c = 'TEST_B2B_PL');
     }
 
@@ -47,6 +52,14 @@ private class EsmQuoteSetupTest {
         System.assertEquals(2, [SELECT vlocity_cmt__MemberCount__c FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId].vlocity_cmt__MemberCount__c);
         System.assertEquals('EnterpriseQuote', [SELECT RecordType.DeveloperName FROM Quote WHERE Id = :quoteId].RecordType.DeveloperName);
         System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__Title__c = 'Store 1 Leeds'], 'the site name is kept in Title; ESM names the location after its street');
+        vlocity_cmt__QuoteMember__c s1 = [SELECT Name, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__Title__c = 'Store 1 Leeds'];
+        System.assertEquals('1', s1.vlocity_cmt__Address1__c, 'house number in Address1, as ESM');
+        System.assertEquals('High Street', s1.vlocity_cmt__StreetAddress__c);
+        System.assertEquals('High Street', s1.Name);
+        System.assertEquals(new List<String>{ '49-51', 'Park Road' }, EsmQuoteSetup.splitStreet('49-51 Park Road'));
+        System.assertEquals(new List<String>{ '12A', 'Mill Lane' }, EsmQuoteSetup.splitStreet('12A, Mill Lane'));
+        System.assertEquals(new List<String>{ null, 'Unit 4 Trade Park' }, EsmQuoteSetup.splitStreet('Unit 4 Trade Park'));
+        System.assertEquals('10 High Street', EsmQuoteSetup.streetLine('10', 'High Street'));
         // adding the same location again is skipped
         Map<String, Object> again = call('POST', 'addmembers', new Map<String, Object>{ 'quoteId' => quoteId, 'members' => new List<Object>{
             new Map<String, Object>{ 'name' => 'Store 1 Leeds', 'street' => '1 High Street', 'city' => 'Leeds', 'postcode' => 'LS1 1AA' } } }, null);
@@ -59,7 +72,7 @@ private class EsmQuoteSetupTest {
         Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
         Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
-        Quote q = new Quote(Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         insert q;
         vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = 'Stores', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__ExpectedMemberCount__c = 3);
         insert g;
@@ -102,7 +115,7 @@ private class EsmQuoteSetupTest {
         Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
         Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
-        Quote q = new Quote(Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         insert q;
         Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Order.getRecordTypeInfosByDeveloperName();
         Order m = new Order(AccountId = a.Id, EffectiveDate = Date.today(), Status = 'Draft', Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__QuoteId__c = q.Id);
@@ -140,11 +153,12 @@ private class EsmQuoteSetupTest {
         Account a = [SELECT Id FROM Account WHERE Name = 'Setup Retail Ltd'];
         Opportunity o = new Opportunity(Name = 'Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(10), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
-        Quote q = new Quote(Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Q', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         insert q;
-        insert new vlocity_cmt__QuoteMember__c(Name = 'Store 1 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberType__c = 'Location',
-            vlocity_cmt__StreetAddress__c = '1 High Street', vlocity_cmt__PostalCode__c = 'LS1 1AA');
-        Account svc = new Account(Name = 'Store 1 Leeds', ParentId = a.Id, ShippingStreet = '1 High Street', ShippingPostalCode = 'LS11AA');
+        // a location as ESM keeps it: named after its street, house number in Address1, site name in Title
+        insert new vlocity_cmt__QuoteMember__c(Name = 'High Street', vlocity_cmt__Title__c = 'Store 1 Leeds', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__MemberType__c = 'Location',
+            vlocity_cmt__Address1__c = '1', vlocity_cmt__StreetAddress__c = 'High Street', vlocity_cmt__PostalCode__c = 'LS1 1AA');
+        Account svc = new Account(RecordTypeId = rtId('Account', 'Service'), Name = 'Store 1 Leeds', ParentId = a.Id, ShippingStreet = '1 High Street', ShippingPostalCode = 'LS11AA');
         insert svc;
         Product2 p = new Product2(Name = 'BT Net 1G', IsActive = true); insert p;
         insert new Asset(Name = 'BT Net 1G', Product2Id = p.Id, AccountId = a.Id, Status = 'Installed', vlocity_cmt__ServiceAccountId__c = svc.Id, vlocity_cmt__RecurringTotal__c = 425);

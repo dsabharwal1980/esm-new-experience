@@ -6,7 +6,7 @@ Usage:  python3 seed.py all            (every step, in order)
 
 Every step looks records up by name or code and skips anything that already exists, so it is safe to run again.
 """
-import json, os, sys
+import json, os, re, sys
 from sfapi import *
 
 C = CONFIG
@@ -141,14 +141,30 @@ def eligibility():
         print('   Note: CPQ setting ContextRulesEnabled is not True. ESM itself enforces eligibility only when it is True; the new experience reads the matrix either way.')
 
 
+def esm_location(site, number, street):
+    """A location as ESM keeps it: named after its street, the house number in Address1, the street name in Street, the customer's
+    site name in Title (the screens and the coworker show and search the Title)."""
+    return {'Name': street[:80], NS + 'Title__c': site[:128], NS + 'Address1__c': number, NS + 'StreetAddress__c': street}
+
+
+def split_street(line):
+    """'10 High Street' -> ('10', 'High Street'), as the app does when a site is added."""
+    m = re.match(r'^(\d+[A-Za-z]?(?:\s*[-\u2013/]\s*\d+[A-Za-z]?)?)[,\s]+(.+)$', (line or '').strip())
+    return (m.group(1), m.group(2).strip()) if m else (None, (line or '').strip())
+
+
+def site_name(m):
+    return m.get(NS + 'Title__c') or m['Name']
+
+
 def members_for(qid):
     recs, i = [], 0
     for g in C['groups']:
         for k in range(g['count']):
             city, pc = CITIES[i % len(CITIES)]
             copper = i % 21 == 0
-            recs.append({'Name': f"{g['prefix']} {k + 1:04d} {city}", NS + 'QuoteId__c': qid, NS + 'MemberType__c': 'Location',
-                         NS + 'StreetAddress__c': f"{10 + (i % 180)} {STREETS[(i // 10) % len(STREETS)]}", NS + 'City__c': city,
+            recs.append({**esm_location(f"{g['prefix']} {k + 1:04d} {city}", str(10 + (i % 180)), STREETS[(i // 10) % len(STREETS)]),
+                         NS + 'QuoteId__c': qid, NS + 'MemberType__c': 'Location', NS + 'City__c': city,
                          NS + 'PostalCode__c': f"{pc} {1 + i % 9}{'ABDEFGHJLNPQRSTUWXYZ'[i % 20]}{'ABDEFGHJLNPQRSTUWXYZ'[(i * 7) % 20]}",
                          NS + 'Country__c': 'United Kingdom', NS + 'BroadbandConnectionType__c': 'Copper' if copper else 'Fiber',
                          NS + 'MaxDownloadSpeed__c': '80Mbps' if copper else '1000Mbps', NS + 'MaxUploadSpeed__c': '20Mbps' if copper else '220Mbps',
@@ -161,8 +177,12 @@ def demo_quotes():
     step('Demo account, opportunity, Enterprise Quotes, 1,240 locations each and quote groups')
     pl, pb = price_list(), pricebook()
     rt = q1("SELECT Id FROM RecordType WHERE SobjectType = 'Quote' AND DeveloperName = 'EnterpriseQuote'", 'Quote record type EnterpriseQuote (ESM)')['Id']
-    acc = one(f"SELECT Id FROM Account WHERE Name = '{C['account']}'")
-    acc_id = acc['Id'] if acc else create('Account', {'Name': C['account'], 'Industry': 'Retail', NS + 'Status__c': 'Active', NS + 'Active__c': 'Yes'})
+    # the customer is a Billing account, as in ESM (its site accounts are Service accounts)
+    billing = q1("SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND DeveloperName = 'Billing'", 'Account record type Billing (ESM)')['Id']
+    acc = one(f"SELECT Id, RecordTypeId FROM Account WHERE Name = '{C['account']}'")
+    acc_id = acc['Id'] if acc else create('Account', {'Name': C['account'], 'RecordTypeId': billing, 'Industry': 'Retail', NS + 'Status__c': 'Active', NS + 'Active__c': 'Yes'})
+    if acc and acc.get('RecordTypeId') != billing:
+        update('Account', acc_id, {'RecordTypeId': billing})
     opp = one(f"SELECT Id FROM Opportunity WHERE Name = '{C['opportunity']}'")
     opp_id = opp['Id'] if opp else create('Opportunity', {'Name': C['opportunity'], 'AccountId': acc_id, 'StageName': 'Prospecting', 'CloseDate': '2027-12-31', 'Pricebook2Id': pb})
     for key, qname in C['quotes'].items():
@@ -173,22 +193,38 @@ def demo_quotes():
             continue
         if not count(f"SELECT COUNT() FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}'"):
             bulk_create(NS + 'QuoteMember__c', members_for(qid)); print('     1,240 locations created')
-        members = query(f"SELECT Id, Name, {NS}QuoteGroupId__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}'")
+        align_members(qid)
+        members = query(f"SELECT Id, Name, {NS}Title__c, {NS}QuoteGroupId__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}'")
         existing = {r['Name'] for r in query(f"SELECT Name FROM {NS}QuoteGroup__c WHERE {NS}QuoteId__c = '{qid}'")}
         for g in C['groups']:
             if g['name'] in existing:
                 continue
-            ids = [{'Id': m['Id']} for m in members if m['Name'].startswith(g['prefix'] + ' ') and not m[NS + 'QuoteGroupId__c']]
+            ids = [{'Id': m['Id']} for m in members if site_name(m).startswith(g['prefix'] + ' ') and not m[NS + 'QuoteGroupId__c']]
             ip('create_NewGroupAssignMembers', {'GroupName': g['name'], 'MemberType': 'Location', 'SalesQuoteId': qid, 'Members': ids})
             print(f"     group {g['name']}: {len(ids)} locations")
         if key == 'estate':
-            have = {m['Name'] for m in members}
+            have = {site_name(m) for m in members}
             extra = [x for x in C.get('estateUngroupedSites', []) if x['name'] not in have]
             if extra:
-                bulk_create(NS + 'QuoteMember__c', [{'Name': x['name'], NS + 'QuoteId__c': qid, NS + 'MemberType__c': 'Location', NS + 'StreetAddress__c': x['street'],
+                bulk_create(NS + 'QuoteMember__c', [{**esm_location(x['name'], *split_street(x['street'])), NS + 'QuoteId__c': qid, NS + 'MemberType__c': 'Location',
                     NS + 'City__c': x['city'], NS + 'PostalCode__c': x['postcode'], NS + 'Country__c': 'United Kingdom', NS + 'BroadbandConnectionType__c': 'Fiber',
                     NS + 'MaxDownloadSpeed__c': '1000Mbps', NS + 'MaxUploadSpeed__c': '220Mbps', NS + 'AddressValidationResult__c': 'Valid'} for x in extra])
                 print(f"     {len(extra)} Leeds stores added outside any group (the 'not in a group' scenarios)")
+
+
+def align_members(qid):
+    """Locations made before the ESM naming (named after the site, house number inside Street): aligned in place, so their quote
+    groups, lines and service accounts stay. Idempotent."""
+    rows = query(f"SELECT Id, Name, {NS}Title__c, {NS}Address1__c, {NS}StreetAddress__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{qid}' AND {NS}MemberType__c = 'Location' AND {NS}Address1__c = null")
+    fix = []
+    for m in rows:
+        number, street = split_street(m.get(NS + 'StreetAddress__c'))
+        if not number:
+            continue
+        fix.append({'Id': m['Id'], **esm_location(m.get(NS + 'Title__c') or m['Name'], number, street)})
+    bulk_update(NS + 'QuoteMember__c', fix)
+    if fix:
+        print(f'     {len(fix)} locations aligned with ESM (named after the street, house number in Address1, site name in Title)')
 
 
 def working_cart(qid):
@@ -310,18 +346,20 @@ def history():
     qids = [quote_id(k) for k in C['quotes']]
     sites = []
     for item in H['installed']:
-        ms = query(f"SELECT Name, {NS}StreetAddress__c, {NS}City__c, {NS}PostalCode__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{quote_id('demo')}' AND Name LIKE '{item['sites']}' ORDER BY Name LIMIT {item['count']}")
+        ms = query(f"SELECT Name, {NS}Title__c, {NS}Address1__c, {NS}StreetAddress__c, {NS}City__c, {NS}PostalCode__c FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c = '{quote_id('demo')}' AND {NS}Title__c LIKE '{item['sites']}' ORDER BY {NS}Title__c LIMIT {item['count']}")
         sites += [(item, m) for m in ms]
     master = create('Order', {'Name': H['orderName'], 'AccountId': acc, 'RecordTypeId': master_rt, 'EffectiveDate': H['installDate'], 'Status': 'Draft', 'Pricebook2Id': pb,
                               'Description': H['note'], NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated'})
     n, tot = 0, [0, 0]
     for item, m in sites:
-        svc = one(f"SELECT Id FROM Account WHERE ParentId = '{acc}' AND Name = '{m['Name']}'")
-        svc = svc['Id'] if svc else create('Account', {'Name': m['Name'], 'ParentId': acc, 'RecordTypeId': svc_rt, 'ShippingStreet': m[NS + 'StreetAddress__c'],
+        site = site_name(m)
+        line = ' '.join(x for x in (m.get(NS + 'Address1__c'), m.get(NS + 'StreetAddress__c')) if x)
+        svc = one(f"SELECT Id FROM Account WHERE ParentId = '{acc}' AND Name = '{site}'")
+        svc = svc['Id'] if svc else create('Account', {'Name': site, 'ParentId': acc, 'RecordTypeId': svc_rt, 'ShippingStreet': line,
                                                        'ShippingCity': m[NS + 'City__c'], 'ShippingPostalCode': m[NS + 'PostalCode__c'], 'ShippingCountry': 'United Kingdom'})
-        for qm in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c IN ('" + "','".join(qids) + f"') AND Name = '{m['Name']}'"):
+        for qm in query(f"SELECT Id FROM {NS}QuoteMember__c WHERE {NS}QuoteId__c IN ('" + "','".join(qids) + f"') AND {NS}Title__c = '{site}'"):
             update(NS + 'QuoteMember__c', qm['Id'], {NS + 'ServiceAccountId__c': svc})
-        sub = create('Order', {'Name': f"{H['orderName']} – {m['Name']}", 'AccountId': acc, 'RecordTypeId': sub_rt, 'EffectiveDate': H['installDate'], 'Status': 'Draft', 'Pricebook2Id': pb,
+        sub = create('Order', {'Name': f"{H['orderName']} – {site}", 'AccountId': acc, 'RecordTypeId': sub_rt, 'EffectiveDate': H['installDate'], 'Status': 'Draft', 'Pricebook2Id': pb,
                                'Description': H['note'], NS + 'ParentOrderId__c': master, NS + 'DefaultServiceAccountId__c': svc, NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated'})
         oi = create('OrderItem', {'OrderId': sub, 'PricebookEntryId': pbe(item['code']), 'Quantity': 1, 'UnitPrice': 0, NS + 'RecurringCharge__c': item['monthly'],
                                   NS + 'RecurringTotal__c': item['monthly'], NS + 'OneTimeCharge__c': item['oneTime'], NS + 'OneTimeTotal__c': item['oneTime'], NS + 'ServiceAccountId__c': svc})
@@ -337,7 +375,7 @@ def history():
         try:
             update('Order', sub, {'Status': 'Activated'})
         except Exception as e:
-            print(f'   (suborder for {m["Name"]} left as Draft with ESM status Complete: {str(e)[:80]})')
+            print(f'   (suborder for {site_name(m)} left as Draft with ESM status Complete: {str(e)[:80]})')
         n += 1
     update('Order', master, {NS + 'OrderStatus__c': 'Complete', NS + 'FulfilmentStatus__c': 'Activated', NS + 'RecurringTotal2__c': round(tot[0], 2), NS + 'OneTimeTotal2__c': round(tot[1], 2)})
     print(f"   {H['orderName']}: 1 primary order and {n} suborders, completed {H['installDate']}; {n} installed products on {n} service accounts")

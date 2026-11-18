@@ -1,13 +1,18 @@
 @IsTest
 private class EsmCoworkerProposalTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
     @TestSetup
     static void setup() {
-        Account a = new Account(Name = 'Test Retail');
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Test Retail');
         insert a;
         Opportunity o = new Opportunity(Name = 'Test Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
         Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
-        Quote q = new Quote(Name = 'Test EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Test EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         if (rts.containsKey('EnterpriseQuote')) q.RecordTypeId = rts.get('EnterpriseQuote').getRecordTypeId();
         insert q;
         Product2 p = new Product2(Name = 'BT Net 1G', ProductCode = 'TEST_BTNET1G', IsActive = true, Family = 'Connectivity',
@@ -28,7 +33,7 @@ private class EsmCoworkerProposalTest {
             calls.add(key);
             if (key == 'create_WorkingCart') {
                 Quote eq = [SELECT OpportunityId FROM Quote WHERE Id = :String.valueOf(input.get('SalesQuoteId'))];
-                Quote wc = new Quote(Name = 'WC', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId());
+                Quote wc = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = eq.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = eq.Id);
                 insert wc;
                 return new Map<String, Object>{ 'WorkingCartId' => wc.Id };
             }

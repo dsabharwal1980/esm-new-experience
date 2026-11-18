@@ -1,15 +1,20 @@
 @IsTest
 private class EsmCartApiTest {
+    /** Record types as in the org: customer accounts are Billing, site accounts Service; Enterprise Quote, Working Cart, Template Quote. */
+    static Id rtId(String obj, String dev) {
+        Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
+        return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
+    }
 
     @TestSetup
     static void setup() {
-        Account a = new Account(Name = 'Test Retail');
+        Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Test Retail');
         insert a;
         Opportunity o = new Opportunity(Name = 'Test Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
         insert o;
         Id eqRt = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName().containsKey('EnterpriseQuote')
             ? Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName().get('EnterpriseQuote').getRecordTypeId() : null;
-        Quote q = new Quote(Name = 'Test EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
+        Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = 'Test EQ', OpportunityId = o.Id, Pricebook2Id = Test.getStandardPricebookId());
         if (eqRt != null) q.RecordTypeId = eqRt;
         insert q;
         Product2 p = new Product2(Name = 'Full Fibre 500 Pro', ProductCode = 'TEST_FF500', IsActive = true, Family = 'Broadband',
@@ -346,6 +351,7 @@ private class EsmCartApiTest {
     @IsTest
     static void cartTemplates() {
         Quote q = [SELECT Id, OpportunityId, Pricebook2Id FROM Quote LIMIT 1];
+        // stands in for what ESM's save-template service creates (a Template Quote, record type set by ESM; the service cannot run in tests)
         Quote tq = new Quote(Name = 'Retail store template', OpportunityId = q.OpportunityId, Pricebook2Id = q.Pricebook2Id);
         insert tq;
         QuoteLineItem src = [SELECT Product2Id, PricebookEntryId FROM QuoteLineItem LIMIT 1];
@@ -516,7 +522,7 @@ private class EsmCartApiTest {
             insert new vlocity_cmt__PricingVariable__c(Name = 'Recurring adjustment', vlocity_cmt__Code__c = 'REC_MNTH_STD_PRC_ADJ_ABS');
         Quote q = [SELECT Id, OpportunityId, Pricebook2Id FROM Quote WHERE Name = 'Test EQ' LIMIT 1];
         Map<String, Schema.RecordTypeInfo> rts = Schema.SObjectType.Quote.getRecordTypeInfosByDeveloperName();
-        Quote wc = new Quote(Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = q.Pricebook2Id, vlocity_cmt__ParentQuoteId__c = q.Id);
+        Quote wc = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = q.Pricebook2Id, vlocity_cmt__ParentQuoteId__c = q.Id);
         if (rts.containsKey('WorkingCart')) wc.RecordTypeId = rts.get('WorkingCart').getRecordTypeId();
         insert wc;
         Quote wc2 = wc.clone(false, true); wc2.Name = 'WC2';
