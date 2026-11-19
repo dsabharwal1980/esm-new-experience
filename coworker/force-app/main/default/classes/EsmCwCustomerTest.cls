@@ -5,6 +5,14 @@ private class EsmCwCustomerTest {
         Schema.RecordTypeInfo i = Schema.getGlobalDescribe().get(obj).getDescribe().getRecordTypeInfosByDeveloperName().get(dev);
         return i != null && i.isAvailable() ? i.getRecordTypeId() : null;   // a record type the running profile does not have is left to the default
     }
+    /** Runs as the current user with ESM_Coworker_Access, as the coworker's users do (the record and field access come from it). */
+    static User me() {
+        User u = [SELECT Id FROM User WHERE Id = :UserInfo.getUserId()];
+        PermissionSet ps = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Coworker_Access'];
+        if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId = :u.Id AND PermissionSetId = :ps.Id] == 0)
+            System.runAs(u) { insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = ps.Id); }
+        return u;
+    }
     static ESM_Coworker_Request__c request() {
         Account a = new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Cust Retail'); insert a;
         Opportunity o = new Opportunity(Name = 'Cust Opp', AccountId = a.Id, StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Pricebook2Id = Test.getStandardPricebookId());
@@ -20,7 +28,8 @@ private class EsmCwCustomerTest {
     }
 
     @IsTest
-    static void customerOrdersDealAndScreens() {
+    static void customerOrdersDealAndScreens() { System.runAs(me()) { customerOrdersDealAndScreensBody(); } }
+    static void customerOrdersDealAndScreensBody() {
         ESM_Coworker_Request__c r = request();
         Test.startTest();
         EsmCw_Customer.Input ci = new EsmCw_Customer.Input(); ci.requestId = r.Name; ci.productName = 'BT Net';
@@ -44,7 +53,8 @@ private class EsmCwCustomerTest {
         System.assert(after.Context__c.contains('foundIds'), after.Context__c);
     }
     @IsTest
-    static void ordersAlreadyCreated() {
+    static void ordersAlreadyCreated() { System.runAs(me()) { ordersAlreadyCreatedBody(); } }
+    static void ordersAlreadyCreatedBody() {
         ESM_Coworker_Request__c r = request();
         ESM_Coworker_Request__c full = [SELECT Quote__c, Quote__r.OpportunityId FROM ESM_Coworker_Request__c WHERE Id = :r.Id];
         Id acc = [SELECT AccountId FROM Opportunity WHERE Id = :full.Quote__r.OpportunityId].AccountId;
@@ -62,7 +72,8 @@ private class EsmCwCustomerTest {
         System.assert(o.contains('Final orders exist') || o.startsWith('Could not'), o);
     }
     @IsTest
-    static void startPageWithoutQuote() {
+    static void startPageWithoutQuote() { System.runAs(me()) { startPageWithoutQuoteBody(); } }
+    static void startPageWithoutQuoteBody() {
         insert new Account(RecordTypeId = rtId('Account', 'Billing'), Name = 'Start Retail Ltd');
         EsmCoworkerApi.runInBackground = false;
         Map<String, Object> made = EsmCoworkerApi.createRequest(new Map<String, Object>{ 'start' => true, 'text' => 'New quote for Start Retail Ltd', 'fileName' => 'rfp.pdf', 'documentText' => 'Start Retail Ltd RFP' });
@@ -80,7 +91,8 @@ private class EsmCwCustomerTest {
     }
 
     @IsTest
-    static void uncheckedAccessAndEligibleSites() {
+    static void uncheckedAccessAndEligibleSites() { System.runAs(me()) { uncheckedAccessAndEligibleSitesBody(); } }
+    static void uncheckedAccessAndEligibleSitesBody() {
         System.assertEquals(true, EsmCw_CheckEligibility.unchecked(new Map<String, Object>{ 'found' => new Map<String, Object>{ '' => 4 } }));
         System.assertEquals(false, EsmCw_CheckEligibility.unchecked(new Map<String, Object>{ 'found' => new Map<String, Object>{ 'Copper' => 2 } }));
         ESM_Coworker_Request__c r = request();
@@ -95,7 +107,8 @@ private class EsmCwCustomerTest {
         System.assert(pre == null || pre.contains('access check'), pre);
     }
     @IsTest
-    static void workingCartLinesComeFromTheOpenCart() {
+    static void workingCartLinesComeFromTheOpenCart() { System.runAs(me()) { workingCartLinesComeFromTheOpenCartBody(); } }
+    static void workingCartLinesComeFromTheOpenCartBody() {
         ESM_Coworker_Request__c r = request();
         Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
         Quote cart = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = q.Id); insert cart;
@@ -110,7 +123,8 @@ private class EsmCwCustomerTest {
         System.assertEquals(null, EsmCw_FindQuoteLines.cartLines(new Map<String, Object>(), null));
     }
     @IsTest
-    static void workingCartDiscountImpactComesFromTheCartPricing() {
+    static void workingCartDiscountImpactComesFromTheCartPricing() { System.runAs(me()) { workingCartDiscountImpactComesFromTheCartPricingBody(); } }
+    static void workingCartDiscountImpactComesFromTheCartPricingBody() {
         ESM_Coworker_Request__c r = request();
         Quote q = [SELECT Id, OpportunityId FROM Quote LIMIT 1];
         Quote cart = new Quote(RecordTypeId = rtId('Quote', 'WorkingCart'), Name = 'WC', OpportunityId = q.OpportunityId, Pricebook2Id = Test.getStandardPricebookId(), vlocity_cmt__ParentQuoteId__c = q.Id); insert cart;

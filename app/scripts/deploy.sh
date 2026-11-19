@@ -32,7 +32,7 @@ sf apex run --file scripts/add-approver.apex --target-org "$ORG" >/dev/null 2>&1
 
 echo "== 3/4 Deploy ${VALIDATE:+(validate only) }with Apex tests"
 sf project deploy start --manifest manifest/package.xml --target-org "$ORG" \
-  --test-level RunSpecifiedTests --tests EsmCartApiTest --tests EsmQuoteSetupTest --wait 30 $VALIDATE \
+  --test-level RunSpecifiedTests --tests EsmCartApiTest --tests EsmQuoteSetupTest --tests EsmEligibilityTest --tests EsmEligibilityContractTest --wait 30 $VALIDATE \
   || { echo "Deployment failed: nothing was saved. See the test or component errors above and the Troubleshooting section of the guide."; exit 1; }
 
 if [ -n "$VALIDATE" ]; then echo "Validation passed. Run again without --validate-only to deploy."; exit 0; fi

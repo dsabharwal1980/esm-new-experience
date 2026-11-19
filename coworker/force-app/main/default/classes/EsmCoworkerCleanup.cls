@@ -13,9 +13,13 @@ public with sharing class EsmCoworkerCleanup implements Schedulable {
     }
 
     public static void run() {
-        Datetime dayAgo = System.now().addHours(-24);
+        Datetime dayAgo = System.now().addHours(-24), threeDaysAgo = System.now().addDays(-3);
         Integer carts = 0;
-        for (ESM_Coworker_Request__c r : [SELECT Id, Quote__c, Proposals__c FROM ESM_Coworker_Request__c WHERE CreatedDate < :dayAgo AND CreatedDate = LAST_N_DAYS:3 LIMIT 200]) {
+        // a system job: it reads the requests in system mode (the scheduling user may not have the coworker's field access);
+        // the dates are written into the query (a bound Datetime failed here on some orgs)
+        String fmt = 'yyyy-MM-dd\'T\'HH:mm:ss\'Z\'';
+        for (ESM_Coworker_Request__c r : (List<ESM_Coworker_Request__c>) Database.query('SELECT Id, Quote__c, Proposals__c FROM ESM_Coworker_Request__c WHERE CreatedDate < '
+                + dayAgo.formatGmt(fmt) + ' AND CreatedDate >= ' + threeDaysAgo.formatGmt(fmt) + ' LIMIT 200', AccessLevel.SYSTEM_MODE)) {
             if (String.isBlank(r.Proposals__c)) continue;
             List<Object> ps = (List<Object>) JSON.deserializeUntyped(r.Proposals__c);
             Boolean changed = false;
@@ -31,6 +35,6 @@ public with sharing class EsmCoworkerCleanup implements Schedulable {
             if (changed) update new ESM_Coworker_Request__c(Id = r.Id, Proposals__c = JSON.serialize(ps));
         }
         Datetime old = System.now().addDays(-keepDays);
-        delete [SELECT Id FROM ESM_Coworker_Request__c WHERE CreatedDate < :old LIMIT 5000];
+        delete (List<ESM_Coworker_Request__c>) Database.query('SELECT Id FROM ESM_Coworker_Request__c WHERE CreatedDate < ' + old.formatGmt(fmt) + ' LIMIT 5000', AccessLevel.SYSTEM_MODE);
     }
 }

@@ -20,9 +20,15 @@ else echo "   FAIL this org cannot publish Agent Script agents: turn on Agentfor
 echo "$PRE" | grep "USER_DEBUG" | grep -q "CHECK RESULT READY" || { echo "Pre-check failed: fix the FAIL lines, then run again."; exit 1; }
 
 echo "== 2/5 Deploy ${VALIDATE:+(validate only) }the coworker service, object, settings, prompt template and screens, with the coworker tests"
-sf project deploy start --source-dir $D/objects $D/customMetadata $D/classes $D/genAiPromptTemplates $D/uiBundles $D/applications \
-  --target-org "$ORG" --test-level RunSpecifiedTests --tests EsmCoworkerTest --tests EsmCoworkerProposalTest --tests EsmCoworkerDocTest --tests EsmCwCustomerTest --wait 30 $VALIDATE \
+# the tests run as a user with ESM_Coworker_Access; on a new org it does not exist yet, so it goes in with this step, without the
+# agent (published in step 3); step 4 deploys the full permission set
+BOOT=force-app/esm-bootstrap
+rm -rf "$BOOT"; mkdir -p "$BOOT/permissionsets"; trap 'rm -rf "$BOOT"' EXIT
+python3 -c "import re,sys;s=open('$D/permissionsets/ESM_Coworker_Access.permissionset-meta.xml').read();open('$BOOT/permissionsets/ESM_Coworker_Access.permissionset-meta.xml','w').write(re.sub(r'\s*<agentAccesses>.*?</agentAccesses>','',s,flags=re.S))"
+sf project deploy start --source-dir $D/objects $D/customMetadata $D/classes $D/genAiPromptTemplates $D/uiBundles $D/applications "$BOOT" \
+  --target-org "$ORG" --test-level RunSpecifiedTests --tests EsmCoworkerTest --tests EsmCoworkerProposalTest --tests EsmCoworkerDocTest --tests EsmCwCustomerTest --tests EsmCwMatchTest --tests EsmCwPromotionTest --wait 30 $VALIDATE \
   || { echo "Deployment failed: nothing was saved. See the errors above."; exit 1; }
+rm -rf "$BOOT"
 if [ -n "$VALIDATE" ]; then echo "Validation passed. Run again without --validate-only to install."; exit 0; fi
 
 echo "== 3/5 Publish and activate the agent ESM Coworker (Agent Script)"
