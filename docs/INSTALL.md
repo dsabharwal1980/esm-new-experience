@@ -18,11 +18,15 @@ bash install.sh <alias>
 Options: `--skip-catalog`, `--skip-finish`, `--skip-seed`, `--skip-app`, `--skip-coworker`, `--yes` (no questions).
 Each part can also be installed on its own: `bash app/scripts/deploy.sh <alias>`, then `bash coworker/scripts/deploy.sh <alias>` (the coworker uses the app's service, so the app goes first).
 
+## Site check (address and access per location)
+The app checks each new site's address and access with the org's site check (`ESMIntentQualifySites`); without it, new sites stay "access not checked yet" and offers that need a Fibre access (Full Fibre) are not allowed by ESM's eligibility rules. It is not part of this app. If the org does not have it, install the copy from esm264: `bash dependencies/esm-site-check/install.sh <alias>` (mock mode with 7 demo rules; see the script).
+
 ## Give users access
 | Who | Permission sets |
 |---|---|
 | Uses ESM New Experience (Preview) | `ESM_Working_Cart_Access` and their normal ESM permissions |
 | Uses ESM New Experience + Coworker (Preview) | also `ESM_Coworker_Access` and Salesforce's `Prompt Template User` (to read attached documents) |
+| Adds sites (when the site check above is installed) | also `ESM_MCP_User` |
 | Approves custom quote discounts | member of the queue ESM Discount Approvals (Setup > Queues) |
 
 ## Run the demo

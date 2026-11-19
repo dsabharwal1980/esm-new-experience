@@ -1,8 +1,83 @@
-import { useEffect, useState } from 'react';
-import { MapPin, Check, Loader2, AlertTriangle, Eye, EyeOff, Undo2, Trash2, ListChecks } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { MapPin, Check, Loader2, AlertTriangle, Eye, EyeOff, Undo2, Trash2, ListChecks, ChevronDown, ChevronRight, Ban } from 'lucide-react';
 import type { Proposal } from '@/api/coworker';
 import { BUSY } from '@/api/coworker';
 import { btn } from '@/pages/ui';
+
+/** A list that shows the first few entries and opens to all of them. */
+function MoreList({ items, first = 8, render }: { items: any[]; first?: number; render: (x: any, i: number) => React.ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, first);
+  return (
+    <>
+      <ul className="ml-4 grid list-disc gap-0.5 marker:text-gray-400">{shown.map((x, i) => <li key={i}>{render(x, i)}</li>)}</ul>
+      {items.length > first && <button onClick={() => setAll((a) => !a)} className="ml-4 justify-self-start text-[11px] font-medium text-brand hover:underline">{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
+    </>
+  );
+}
+
+/** A heading that opens and closes its section. */
+function Section({ title, tone = 'text-gray-800', icon, open: start = true, children }: { title: React.ReactNode; tone?: string; icon?: React.ReactNode; open?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <div className="grid gap-1">
+      <button onClick={() => setOpen((o) => !o)} className={`flex items-center gap-1 text-left font-semibold ${tone}`}>
+        {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}{icon}{title}
+      </button>
+      {open && <div className="grid gap-1 pl-1">{children}</div>}
+    </div>
+  );
+}
+
+/** "Store 0006 Bristol (access not checked yet)" -> site and reason */
+const siteAndReason = (x: string) => { const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(String(x)); return m ? { site: m[1], why: m[2] } : { site: String(x), why: '' }; };
+
+/** What Apply did, as sections: added, not added (by offer and reason), not created. */
+function AppliedResult({ res }: { res: any }) {
+  const lines = (res.rootIds ?? []).length, created = Object.keys(res.createdMembers ?? {}).length, replaced = (res.replacedIds ?? []).length;
+  const notEligible: Record<string, string[]> = res.notEligible && typeof res.notEligible === 'object' ? res.notEligible : {};
+  const notCreated: string[] = res.notCreated ?? [];
+  const blocked = Object.values(notEligible).reduce((n, v) => n + (v?.length ?? 0), 0);
+  return (
+    <div className="grid gap-2 rounded border border-gray-200 bg-gray-50 p-2 text-xs text-gray-700">
+      <div className="grid gap-0.5">
+        <p className="flex items-center gap-1.5 font-semibold text-green-800"><Check className="size-3.5" />Added to the quote</p>
+        <ul className="ml-4 grid list-disc gap-0.5 marker:text-gray-400">
+          <li><span className="font-medium text-gray-900 tabular-nums">{lines.toLocaleString()}</span> line{lines === 1 ? '' : 's'}</li>
+          {created > 0 && <li><span className="font-medium text-gray-900 tabular-nums">{created.toLocaleString()}</span> new location{created === 1 ? '' : 's'}</li>}
+          {replaced > 0 && <li><span className="font-medium text-gray-900 tabular-nums">{replaced.toLocaleString()}</span> existing line{replaced === 1 ? '' : 's'} replaced (Undo does not bring {replaced === 1 ? 'it' : 'them'} back)</li>}
+        </ul>
+      </div>
+      {blocked > 0 && (
+        <Section tone="text-amber-900" icon={<Ban className="mr-1 size-3.5" />} title={<>Not added: {blocked} site{blocked === 1 ? '' : 's'} · ESM's eligibility rules do not allow {blocked === 1 ? 'it' : 'them'}</>}>
+          {Object.entries(notEligible).map(([offer, sites]) => {
+            const byWhy = new Map<string, string[]>();
+            (sites ?? []).forEach((x) => { const { site, why } = siteAndReason(x); byWhy.set(why, [...(byWhy.get(why) ?? []), site]); });
+            return (
+              <div key={offer} className="grid gap-0.5">
+                <p><span className="font-medium text-gray-900">{offer}</span> · {sites.length} site{sites.length === 1 ? '' : 's'}</p>
+                {[...byWhy.entries()].map(([why, list]) => (
+                  <div key={why} className="grid gap-0.5 pl-2">
+                    {why && <p className="text-gray-600">Reason: {why} ({list.length})</p>}
+                    <MoreList items={list} render={(x) => x} />
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+          {Object.values(notEligible).some((v) => (v ?? []).some((x) => /not checked/i.test(x))) && (
+            <p className="text-gray-600">These sites have no access check yet. Once their access is checked, apply the plan again or add the offer from the Location tab.</p>
+          )}
+        </Section>
+      )}
+      {notCreated.length > 0 && (
+        <Section tone="text-amber-900" title={<>Not created by ESM: {notCreated.length} site{notCreated.length === 1 ? '' : 's'} (left out)</>}>
+          <MoreList items={notCreated} render={(x) => x} />
+        </Section>
+      )}
+    </div>
+  );
+}
 
 type Q = { id: string; kind: 'offer' | 'setting'; label: string; hint?: string; answer: string | null; choices: { value: string; label: string }[] };
 
@@ -55,6 +130,7 @@ export default function DocumentPlanCard({ p, onAnswer, onAct }: {
       {review && (
         <div className="grid gap-2 rounded border border-gray-200 p-2 text-xs">
           <p className="font-semibold text-gray-800">Offers</p>
+          <div className="grid gap-2">
           {(() => {
             /* rows the customer worded differently but that end up as the same offer and settings are one line here */
             const groups = new Map<string, { key: string; l: any; values: string[]; on: number; nw: number; rows: string[]; words: string[]; had: number; mode?: string }>();
@@ -69,33 +145,42 @@ export default function DocumentPlanCard({ p, onAnswer, onAct }: {
               groups.set(k, g);
             }
             return [...groups.values()].map((g) => (
-              <div key={g.key} className={'grid ' + (g.l.leave ? 'text-gray-400 line-through' : 'text-gray-700')}>
-                <span><span className="font-medium text-gray-900">{g.l.leave ? `"${g.l.wording}" · left out` : g.l.productName ?? `"${g.l.wording}" (choose)`}</span>{g.values.length ? ' · ' + g.values.join(', ') : ''}</span>
-                <span className="text-gray-500">{g.l.leave ? 'not added: ' : ''}{g.on.toLocaleString()} on the quote + {g.nw.toLocaleString()} new
-                  {g.l.productName && g.words.length ? ` · asked as ${g.words.map((w) => `"${w}"`).join(', ')}` : ''} · from row{g.rows.length > 1 ? 's' : ''} {g.rows.join(', ')}</span>
-                {g.had > 0 && <span className={g.mode === 'choose' ? 'text-amber-800' : 'text-gray-600'}>{g.had.toLocaleString()} already {g.had === 1 ? 'has' : 'have'} this kind of product: {g.mode === 'add' ? 'added alongside' : g.mode === 'skip' ? 'skipped' : g.mode === 'replace' ? 'their own lines are replaced' : 'choose above'}</span>}
+              <div key={g.key} className={'grid gap-0.5 ' + (g.l.leave ? 'text-gray-400' : 'text-gray-700')}>
+                <p><span className={'font-medium ' + (g.l.leave ? 'line-through' : 'text-gray-900')}>{g.l.leave ? `"${g.l.wording}"` : g.l.productName ?? `"${g.l.wording}" (choose)`}</span>
+                  {g.l.leave ? ' · left out' : g.values.length ? ' · ' + g.values.join(', ') : ''}</p>
+                <ul className="ml-4 grid list-disc gap-0.5 marker:text-gray-400">
+                  <li><span className="tabular-nums">{(g.on + g.nw).toLocaleString()}</span> site{g.on + g.nw === 1 ? '' : 's'}: {g.on.toLocaleString()} on the quote, {g.nw.toLocaleString()} new{g.l.leave ? ' (not added)' : ''}</li>
+                  {g.l.productName && g.words.length > 0 && <li>Asked as {g.words.map((w) => `"${w}"`).join(', ')}</li>}
+                  {g.rows.length > 0 && <li>From {g.rows.join('; ')}</li>}
+                  {g.had > 0 && <li className={g.mode === 'choose' ? 'text-amber-800' : ''}>{g.had.toLocaleString()} already {g.had === 1 ? 'has' : 'have'} this kind of product: {g.mode === 'add' ? 'added alongside' : g.mode === 'skip' ? 'skipped' : g.mode === 'replace' ? 'their own lines are replaced' : 'choose above'}</li>}
+                </ul>
               </div>
             ));
           })()}
+          </div>
           {(pl.newSites ?? []).length > 0 && (() => {
             /* a new site is created only if at least one of its services goes ahead */
             const needed = new Set<number>(); lines.filter((l) => !l.leave).forEach((l) => (l.newRows ?? []).forEach((n: number) => needed.add(Number(n))));
             const make = pl.newSites.filter((s: any) => needed.has(Number(s.n))), skip = pl.newSites.filter((s: any) => !needed.has(Number(s.n)));
             return <>
-              <p className="font-semibold text-gray-800">New sites ({make.length}{skip.length ? ` of ${pl.newSites.length}` : ''}) · created on Apply, address checked by ESM</p>
-              <p className="text-gray-600">{make.slice(0, 12).map((s: any) => s.name).join(', ')}{make.length > 12 ? ` and ${make.length - 12} more` : ''}</p>
-              {skip.length > 0 && <p className="text-gray-500">Not created: {skip.map((s: any) => s.name).join(', ')} – {skip.length === 1 ? 'its only service is' : 'their only services are'} left out.</p>}
+              <Section open={false} title={<>New sites ({make.length}{skip.length ? ` of ${pl.newSites.length}` : ''}) · created on Apply, address checked by ESM</>}>
+                <MoreList items={make} first={10} render={(s: any) => <><span className="text-gray-900">{s.name}</span>{s.postcode ? <span className="text-gray-500"> · {s.postcode}</span> : null}</>} />
+              </Section>
+              {skip.length > 0 && <Section open={false} tone="text-gray-600" title={<>Not created ({skip.length}) · {skip.length === 1 ? 'its only service is' : 'their only services are'} left out</>}>
+                <MoreList items={skip} render={(s: any) => s.name} />
+              </Section>}
             </>;
           })()}
           {(pl.needInput ?? []).length > 0 && <>
-            <p className="font-semibold text-gray-800">Need your input ({pl.needInput.length}) · left out</p>
-            <ul className="grid gap-0.5">{pl.needInput.slice(0, 15).map((x: any) => <li key={x.n} className="text-gray-600"><span className="text-gray-900">{x.name}</span> · {x.why} · {x.source}</li>)}</ul>
+            <Section tone="text-amber-900" title={<>Need your input ({pl.needInput.length}) · left out</>}>
+              <MoreList items={pl.needInput} render={(x: any) => <><span className="text-gray-900">{x.name}</span> · {x.why}<span className="text-gray-500"> · {x.source}</span></>} />
+            </Section>
           </>}
         </div>
       )}
 
       {p.error && <p className="flex items-start gap-1.5 text-xs text-red-700"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" />{p.error}</p>}
-      {p.result?.summary && p.state === 'Applied' && <p className="text-xs text-gray-700">{p.result.summary}</p>}
+      {p.state === 'Applied' && p.result && <AppliedResult res={p.result} />}
 
       <div className="flex flex-wrap items-center gap-2">
         {busy && <span className="inline-flex items-center gap-1.5 text-xs text-gray-600"><Loader2 className="size-3.5 animate-spin" />{p.state === 'Undoing' ? 'Undoing…' : 'Applying the plan…'}</span>}

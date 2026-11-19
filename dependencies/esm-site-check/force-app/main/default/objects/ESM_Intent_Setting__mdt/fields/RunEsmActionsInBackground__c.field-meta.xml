@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>RunEsmActionsInBackground__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Interim workaround: when checked, intent tools run Integration-Procedure-based ESM actions (create group, add products, bulk pricing, orders) in a background job, because the CME procedure engine fails in Hosted MCP (Slack/Claude) sessions. Uncheck once the CME package handles sessionless calls.</description>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Run ESM Actions In Background</label>
+    <type>Checkbox</type>
+</CustomField>

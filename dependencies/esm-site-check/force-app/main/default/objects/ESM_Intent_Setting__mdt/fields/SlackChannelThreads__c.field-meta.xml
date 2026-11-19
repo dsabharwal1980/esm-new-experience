@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>SlackChannelThreads__c</fullName>
+    <defaultValue>true</defaultValue>
+    <description>Also post each job update in the team channel, as a reply in one thread per quote, mentioning the user.</description>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Slack Channel Threads</label>
+    <type>Checkbox</type>
+</CustomField>

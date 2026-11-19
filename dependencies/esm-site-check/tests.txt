@@ -1,0 +1,1 @@
+ --tests ESMCardsTest --tests ESMIntentCoreTest --tests ESMIntentAttributesTest --tests ESMIntentConfigureOfferTest --tests ESMIntentPlaybookTest --tests ESMIntentToolsTest --tests ESMMockQualificationServiceTest --tests ESMQuoteValidationTest

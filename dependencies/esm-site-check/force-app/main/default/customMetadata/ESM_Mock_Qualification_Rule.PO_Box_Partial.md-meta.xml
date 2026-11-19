@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>PO Box partial</label>
+    <protected>false</protected>
+    <values>
+        <field>AddressMessage__c</field>
+        <value xsi:type="xsd:string">PO Box is not an installable address - provide a street address</value>
+    </values>
+    <values>
+        <field>AddressResult__c</field>
+        <value xsi:type="xsd:string">Partial</value>
+    </values>
+    <values>
+        <field>IsDefault__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>MatchField__c</field>
+        <value xsi:type="xsd:string">Street</value>
+    </values>
+    <values>
+        <field>MatchType__c</field>
+        <value xsi:type="xsd:string">Contains</value>
+    </values>
+    <values>
+        <field>MaxDownload__c</field>
+        <value xsi:type="xsd:string">0</value>
+    </values>
+    <values>
+        <field>MaxUpload__c</field>
+        <value xsi:type="xsd:string">0</value>
+    </values>
+    <values>
+        <field>Pattern__c</field>
+        <value xsi:type="xsd:string">PO Box</value>
+    </values>
+    <values>
+        <field>Priority__c</field>
+        <value xsi:type="xsd:double">20.0</value>
+    </values>
+    <values>
+        <field>Reason__c</field>
+        <value xsi:type="xsd:string">PO Box cannot be served</value>
+    </values>
+    <values>
+        <field>ServiceablePercent__c</field>
+        <value xsi:nil="true"/>
+    </values>
+    <values>
+        <field>Serviceable__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Technology__c</field>
+        <value xsi:type="xsd:string">None</value>
+    </values>
+</CustomMetadata>

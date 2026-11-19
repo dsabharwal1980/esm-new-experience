@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>SlackBotEnabled__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>On once the ESM Slack Bot token is entered in Setup: job updates go as a personal DM and as a thread reply (with mention) in the team channel. Off: the incoming webhook is used.</description>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Slack Bot Enabled</label>
+    <type>Checkbox</type>
+</CustomField>

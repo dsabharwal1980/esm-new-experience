@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomNotificationType xmlns="http://soap.sforce.com/2006/04/metadata">
+    <customNotifTypeName>ESM Quote Job Update</customNotifTypeName>
+    <description>Tells the user when background work on an enterprise quote (groups, products, pricing, orders) finishes.</description>
+    <desktop>true</desktop>
+    <masterLabel>ESM Quote Job Update</masterLabel>
+    <mobile>true</mobile>
+    <slack>false</slack>
+</CustomNotificationType>
