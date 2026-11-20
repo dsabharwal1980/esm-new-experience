@@ -258,6 +258,8 @@ export const api = {
   /** applies an approved custom discount to the Enterprise Quote (approving and applying are separate); reprice afterwards */
   applyDiscount: (quoteId: string, discountId: string) => post<DiscountList>(`${BASE}/applydiscount`, { cartId: quoteId, discountId }),
   /** After a working cart is applied: its discount changes reach the Enterprise Quote. */
+  /** after an apply: ESM copied the cart's discounts onto the quote; copies of discounts already there are removed */
+  removeCopiedDiscounts: (quoteId: string) => post<{ removed: number }>(`${BASE}/removecopieddiscounts`, { quoteId }),
   syncDiscounts: (quoteId: string, add: DiscountDef[], remove: string[]) => post<{ added: number; removed: number }>(`${BASE}/syncdiscounts`, { quoteId, add, remove }),
 
   /* ---------- standard ESM procedures ---------- */

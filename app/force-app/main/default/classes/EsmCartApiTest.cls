@@ -548,4 +548,21 @@ private class EsmCartApiTest {
         System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :onQuote.Id]);
         System.assert(already);
     }
+
+    @IsTest
+    static void copiedDiscountsAreRemovedAfterApply() {
+        Quote q = [SELECT Id FROM Quote WHERE Name = 'Test EQ' LIMIT 1];
+        vlocity_cmt__QuoteDiscount__c original = new vlocity_cmt__QuoteDiscount__c(Name = 'Nov 20 Discount 1', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__AppliesToAllItems__c = true);
+        insert original;
+        insert new vlocity_cmt__QuoteDiscount__c(Name = 'Nov 20 Discount 1', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__AppliesToAllItems__c = true);   // ESM's copy from the cart
+        insert new vlocity_cmt__QuoteDiscount__c(Name = 'Other discount', vlocity_cmt__QuoteId__c = q.Id, vlocity_cmt__AppliesToAllItems__c = true);
+        Test.startTest();
+        Integer n = EsmCartApi.removeCopiedDuplicates(q.Id);
+        Test.stopTest();
+        System.assertEquals(1, n, 'only the copy goes');
+        List<vlocity_cmt__QuoteDiscount__c> left = [SELECT Id, Name FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :q.Id AND Name IN ('Nov 20 Discount 1', 'Other discount') ORDER BY Name];
+        System.assertEquals(2, left.size());
+        System.assertEquals(original.Id, left[0].Id, 'the original stays');
+        System.assertEquals(0, EsmCartApi.removeCopiedDuplicates(q.Id), 'nothing left to remove');
+    }
 }

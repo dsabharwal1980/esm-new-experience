@@ -445,6 +445,7 @@ global with sharing class EsmCartApi {
             else if (a == 'adddiscount') out = addDiscount(b);
             else if (a == 'removediscount') out = removeDiscount(b);
             else if (a == 'syncdiscounts') out = syncDiscounts(b);
+            else if (a == 'removecopieddiscounts') out = new Map<String, Object>{ 'removed' => removeCopiedDuplicates(String.valueOf(b.get('quoteId'))) };
             else if (a == 'reprice') out = startReprice(String.valueOf(b.get('cartId')));
             else if (a == 'decidediscount') out = decideDiscount(b);
             else if (a == 'bulkeligibility') out = bulkEligibility(b);
@@ -1108,6 +1109,32 @@ global with sharing class EsmCartApi {
      * After a working cart is applied: its discount changes reach the Enterprise Quote. Added discounts are created on the quote,
      * removed ones (matched by name) are deleted there, then the quote is priced once. Nothing happens if the cart was cancelled.
      */
+    /**
+     * ESM's apply copies the working cart's discounts onto the Enterprise Quote. A discount that was already on the quote (the cart only
+     * held a copy, to show its effect) then appears twice. The newer duplicates (same name, template, products and pricing) are removed
+     * with ESM's delete; the oldest stays, with its approval history. Returns how many were removed (the caller reprices when > 0).
+     */
+    public static Integer removeCopiedDuplicates(String quoteId) {
+        Map<String, Id> keep = new Map<String, Id>();
+        List<Id> extra = new List<Id>();
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Id, Name, vlocity_cmt__DiscountTemplateId__c, vlocity_cmt__AppliesToAllItems__c,
+                                                       (SELECT vlocity_cmt__AdjustmentValue__c, vlocity_cmt__PricingVariableId__c FROM vlocity_cmt__QuoteDiscountPricing__r ORDER BY vlocity_cmt__PricingVariableId__c),
+                                                       (SELECT vlocity_cmt__ProductId__c FROM vlocity_cmt__QuoteDiscountItems__r ORDER BY vlocity_cmt__ProductId__c)
+                                                FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId ORDER BY CreatedDate, Id LIMIT 200]) {
+            List<String> parts = new List<String>{ d.Name, String.valueOf(d.vlocity_cmt__DiscountTemplateId__c), String.valueOf(d.vlocity_cmt__AppliesToAllItems__c) };
+            for (vlocity_cmt__QuoteDiscountPricing__c p : d.vlocity_cmt__QuoteDiscountPricing__r) parts.add(p.vlocity_cmt__PricingVariableId__c + '=' + p.vlocity_cmt__AdjustmentValue__c);
+            for (vlocity_cmt__QuoteDiscountItem__c i : d.vlocity_cmt__QuoteDiscountItems__r) parts.add(String.valueOf(i.vlocity_cmt__ProductId__c));
+            String k = String.join(parts, '|');
+            if (keep.containsKey(k)) extra.add(d.Id); else keep.put(k, d.Id);
+        }
+        for (Id x : extra) {
+            recallIfPending(x);
+            if (Test.isRunningTest()) delete new vlocity_cmt__QuoteDiscount__c(Id = x);   // unit tests only: ESM's delete cannot run in tests
+            else cpqJson('deleteCartDiscount', new Map<String, Object>{ 'cartId' => quoteId, 'id' => x, 'price' => false });
+        }
+        return extra.size();
+    }
+
     public static Map<String, Object> syncDiscounts(Map<String, Object> b) {
         String quoteId = String.valueOf(b.get('quoteId'));
         Integer added = 0, removed = 0;
@@ -1127,7 +1154,8 @@ global with sharing class EsmCartApi {
                 submitForApproval(q.Id, def.get('reason') == null ? null : String.valueOf(def.get('reason')));   // copied onto the quote by the standard apply: send it for approval now
             added++;
         }
-        return new Map<String, Object>{ 'added' => added, 'removed' => removed };   // the UI then reprices the quote in batches
+        Integer duplicates = removeCopiedDuplicates(quoteId);
+        return new Map<String, Object>{ 'added' => added, 'removed' => removed, 'duplicatesRemoved' => duplicates };   // the UI then reprices the quote in batches
     }
 
     // ================= price waterfall support =================

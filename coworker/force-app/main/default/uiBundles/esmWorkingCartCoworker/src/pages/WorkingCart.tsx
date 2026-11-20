@@ -344,7 +344,11 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   async function applyAll() {
     let ok = false;
     for (const c of configs) ok = (await applyConfig(c)) || ok;
-    if (ok) await syncDiscounts();
+    if (ok && pendingCount(pendingDisc)) await syncDiscounts();   // also removes copies ESM made of discounts already on the quote
+    else if (ok) {
+      /* ESM's apply copies the cart's discounts onto the quote: copies of discounts that are already there are removed, then the quote is repriced */
+      try { const r = await api.removeCopiedDiscounts(ctx.quote.id); if (r.removed) await api.repriceAll(ctx.quote.id); } catch { /* the quote keeps both; Discounts shows them */ }
+    }
     if (ok) onApplied?.();
     const c = configs[0];
     if (c && (c.target.connectionType || c.target.city || c.target.groupIds.length || c.target.excludeIds?.length)) {

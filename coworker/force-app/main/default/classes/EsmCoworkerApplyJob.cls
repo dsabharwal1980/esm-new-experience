@@ -98,6 +98,9 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
         for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2Id IN :productIds AND CreatedDate >= :cutoff LIMIT 10000]) roots.add(l.Id);
         res.put('rootIds', roots);
         res.put('appliedAt', System.now().getTime());
+        // ESM's apply copies the cart's discounts onto the quote: copies of discounts already on the quote are removed, then the quote is repriced
+        try { Integer dup = EsmCartApi.removeCopiedDuplicates(quoteId); res.put('duplicateDiscountsRemoved', dup); if (dup > 0 && !Test.isRunningTest()) EsmCartApi.startReprice(quoteId); }
+        catch (Exception e) { System.debug(LoggingLevel.WARN, 'duplicate discounts: ' + e.getMessage()); }
         EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => roots.isEmpty() ? 'Failed' : 'Applied', 'result' => res,
             'error' => roots.isEmpty() ? 'ESM added no lines; nothing changed on the quote.' : null }, null);
         next(new EsmCoworkerApplyJob(requestId, pid, 'discardcart'), 0);
