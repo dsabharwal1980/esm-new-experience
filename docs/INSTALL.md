@@ -18,6 +18,9 @@ bash install.sh <alias>
 Options: `--skip-catalog`, `--skip-finish`, `--skip-seed`, `--skip-app`, `--skip-coworker`, `--yes` (no questions).
 Each part can also be installed on its own: `bash app/scripts/deploy.sh <alias>`, then `bash coworker/scripts/deploy.sh <alias>` (the coworker uses the app's service, so the app goes first).
 
+## Standard Cart APIs (needed for the product rules)
+The working cart runs ESM's product rules (for example BT Net Managed: 10 Gbps access sets the 10 Gbps port, the Enterprise HA router and the Advanced licence; Dual resilience adds the Backup 4G router) only when the org uses the Standard Cart APIs. In a new org: Vlocity CMT Administration > Enable Features > enable **Standard Salesforce libraries and cache with the CPQ Cart-Based APIs**, then run **Generate EPC Compile Data** for the B2B Pricelist (EPC Jobs) and wait until it shows Completed. Found on the second install (sfcom7, 20 Nov): without it the rules did not run.
+
 ## Site check (address and access per location)
 The app checks each new site's address and access with the org's site check (`ESMIntentQualifySites`); without it, new sites stay "access not checked yet" and offers that need a Fibre access (Full Fibre) are not allowed by ESM's eligibility rules. It is not part of this app. If the org does not have it, install the copy from esm264: `bash dependencies/esm-site-check/install.sh <alias>` (mock mode with 7 demo rules; see the script).
 
