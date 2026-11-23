@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Large monthly change</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">The monthly total changes by more than 10,000.</value>
+    </values>
+    <values>
+        <field>Stage__c</field>
+        <value xsi:type="xsd:string">after_try</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">ADAPTER</value>
+    </values>
+    <values>
+        <field>Target__c</field>
+        <value xsi:type="xsd:string">EsmHA_Quote</value>
+    </values>
+    <values>
+        <field>Op__c</field>
+        <value xsi:type="xsd:string">atMost</value>
+    </values>
+    <values>
+        <field>Input__c</field>
+        <value xsi:type="xsd:string">{"value": "${cart.monthlyDelta}", "limit": 10000, "message": "Changes the monthly total by more than \u00a310,000"}</value>
+    </values>
+    <values>
+        <field>Severity__c</field>
+        <value xsi:type="xsd:string">Warn</value>
+    </values>
+</CustomMetadata>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Draft a quote discount</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Drafts a custom quote discount on the whole quote or one offer. Shows what it takes off with ESM prices; above the person's authority it goes to ESM's approval with the reason, and prices change only once approved.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "value", "type": "number", "required": true, "min": 0.01, "description": "How much: 8 for 8%, or 20 for \u00a320 off"}, {"name": "method", "type": "text", "options": ["percent", "amount"], "default": "percent"}, {"name": "charge", "type": "text", "options": ["recurring", "oneTime"], "default": "recurring"}, {"name": "offer", "type": "text", "description": "Only this offer; empty for every eligible line"}, {"name": "name", "type": "text"}, {"name": "reason", "type": "text", "description": "Why, for the approver"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "offer", "input": {"offer": "${inputs.offer}", "onQuote": true}, "output": "offer", "when": "${inputs.offer}", "label": "Find the offer"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Discount", "op": "preview", "input": {"value": "${inputs.value}", "method": "${inputs.method}", "charge": "${inputs.charge}", "offer": "${offer}", "name": "${inputs.name}", "reason": "${inputs.reason}"}, "output": "discount", "label": "What it takes off (ESM prices)"}, {"stage": "apply", "kind": "ADAPTER", "target": "EsmHA_Discount", "op": "create", "input": {"value": "${inputs.value}", "method": "${inputs.method}", "charge": "${inputs.charge}", "offer": "${offer}", "name": "${inputs.name}", "reason": "${inputs.reason}"}, "output": "created", "label": "ESM creates the discount", "undo": {"kind": "ADAPTER", "target": "EsmHA_Discount", "op": "remove", "input": {"created": "${created}"}}}, {"stage": "verify", "kind": "ADAPTER", "target": "EsmHA_Discount", "op": "verify", "input": {"created": "${created}"}, "output": "readBack"}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">discountProposal</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">23</value>
+    </values>
+</CustomMetadata>

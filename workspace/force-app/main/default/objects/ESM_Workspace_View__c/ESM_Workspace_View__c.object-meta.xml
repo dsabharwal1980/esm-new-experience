@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Workspace View</label>
+    <pluralLabel>ESM Workspace Views</pluralLabel>
+    <description>A saved view of the ESM Agentic Workspace: the widgets, their inputs and layout (a recipe). Shared views are rebuilt with each viewer's own access.</description>
+    <nameField>
+        <label>View name</label>
+        <type>Text</type>
+
+    </nameField>
+    <deploymentStatus>Deployed</deploymentStatus>
+    <sharingModel>Private</sharingModel>
+    <externalSharingModel>Private</externalSharingModel>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableActivities>false</enableActivities>
+    <enableHistory>false</enableHistory>
+    <enableFeeds>false</enableFeeds>
+    <enableBulkApi>true</enableBulkApi>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+</CustomObject>

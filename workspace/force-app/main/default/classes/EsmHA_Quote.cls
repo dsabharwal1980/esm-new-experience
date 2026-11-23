@@ -1,0 +1,228 @@
+/**
+ * Harness adapter for reading an Enterprise Quote: overview, sites, breakdowns, lines, price build, discounts, eligibility, order
+ * readiness, similar quotes and harness history. Everything is read with the user's own access; prices, discounts and eligibility
+ * come from the ESM services the app already uses (EsmCartApi), never computed here.
+ */
+public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
+
+    public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
+        String quoteId = input.get('quoteId') != null ? String.valueOf(input.get('quoteId')) : ctx.quoteId;
+        if (String.isBlank(quoteId)) throw new EsmHarness.HarnessException('No quote given.');
+        if (op == 'overview') return overview(quoteId);
+        if (op == 'sites') return sites(quoteId, input);
+        if (op == 'breakdown') return breakdown(quoteId, str(input.get('by')), input);
+        if (op == 'lines') return lines(quoteId, str(input.get('search')), intOr(input.get('size'), 25));
+        if (op == 'priceBuild') return priceBuild(quoteId, str(input.get('offer')));
+        if (op == 'discounts') return discounts(quoteId);
+        if (op == 'eligibility') return eligibility(quoteId, str(input.get('offer')), input.get('sites'), ctx);
+        if (op == 'readiness') return readiness(quoteId);
+        if (op == 'similar') return similar(quoteId);
+        if (op == 'history') return history(quoteId, intOr(input.get('size'), 20));
+        if (op == 'asyncCheck') { Boolean running = false; try { running = EsmHarnessEsm.svc.asyncRunning(quoteId); } catch (Exception e) { running = false; }
+            return new Map<String, Object>{ 'ok' => !running, 'message' => running ? 'ESM is still processing a background job on this quote; try again in a few minutes.' : 'No ESM background job running' }; }
+        if (op == 'atMost') { Decimal v = EsmHarness.toDecimal(input.get('value')), lim = EsmHarness.toDecimal(input.get('limit'));
+            Boolean ok = v == null || lim == null || v.abs() <= lim;
+            return new Map<String, Object>{ 'ok' => ok, 'message' => ok ? 'Within ' + lim : String.valueOf(input.get('message')) }; }
+        if (op == 'countNotChecked') { Map<String, Object> o = overview(quoteId); return new Map<String, Object>{ 'count' => o.get('notChecked') }; }
+        throw new EsmHarness.HarnessException('EsmHA_Quote has no operation ' + op);
+    }
+
+    /* ---------------------------------------------------------------- overview */
+    public static Map<String, Object> overview(String quoteId) {
+        Quote q = [SELECT Id, Name, Account.Name, Status, vlocity_cmt__PriceListId__r.Name, CreatedDate FROM Quote WHERE Id = :quoteId WITH USER_MODE];
+        Integer sites = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE];
+        Map<String, Object> access = new Map<String, Object>();
+        Integer notChecked = 0, noAccess = 0;
+        for (AggregateResult ar : [SELECT vlocity_cmt__BroadbandConnectionType__c t, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE GROUP BY vlocity_cmt__BroadbandConnectionType__c]) {
+            String t = (String) ar.get('t'); Integer n = (Integer) ar.get('n');
+            access.put(t == null ? 'Not checked' : t, n);
+            if (t == null) notChecked += n; else if (t == 'None') noAccess += n;
+        }
+        List<Object> groups = new List<Object>();
+        for (vlocity_cmt__QuoteGroup__c g : [SELECT Id, Name, vlocity_cmt__MemberCount__c, vlocity_cmt__ExpectedMemberCount__c FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE ORDER BY Name])
+            groups.add(new Map<String, Object>{ 'id' => g.Id, 'name' => g.Name, 'sites' => g.vlocity_cmt__MemberCount__c, 'expected' => g.vlocity_cmt__ExpectedMemberCount__c });
+        Decimal rec = 0, ot = 0; Integer roots = 0;
+        for (AggregateResult ar : [SELECT COUNT(Id) n, SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) {
+            roots = (Integer) ar.get('n'); rec = nz((Decimal) ar.get('r')); ot = nz((Decimal) ar.get('o'));
+        }
+        Integer carts = [SELECT COUNT() FROM Quote WHERE vlocity_cmt__ParentQuoteId__c = :quoteId AND RecordType.DeveloperName = 'WorkingCart' WITH USER_MODE];
+        Integer pending = 0, discounts = 0;
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 500]) {
+            discounts++;
+            if (d.vlocity_cmt__ApprovalStatus__c == 'Submitted' || d.vlocity_cmt__ApprovalStatus__c == 'Pending') pending++;
+        }
+        Integer harnessOpen = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Previewed', 'Applying') WITH USER_MODE];
+        return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Account.Name, 'status' => q.Status, 'priceList' => q.vlocity_cmt__PriceListId__r.Name,
+            'sites' => sites, 'access' => access, 'notChecked' => notChecked, 'noAccess' => noAccess, 'groups' => groups, 'rootLines' => roots,
+            'recurringTotal' => rec.setScale(2), 'oneTimeTotal' => ot.setScale(2), 'openCarts' => carts, 'discounts' => discounts, 'pendingDiscounts' => pending,
+            'ruleMessages' => ruleMessages(quoteId), 'openChanges' => harnessOpen };
+    }
+
+    /** Rule and validation messages ESM recorded for the quote (site check toolkit's results object, when installed). */
+    public static Integer ruleMessages(String quoteId) {
+        try {
+            return Database.countQuery('SELECT COUNT() FROM ESM_Validation_Result__c WHERE Quote__c = :quoteId', AccessLevel.USER_MODE);
+        } catch (Exception e) { return 0; }
+    }
+
+    /* ---------------------------------------------------------------- sites */
+    public static Map<String, Object> sites(String quoteId, Map<String, Object> input) {
+        String w = ' WHERE vlocity_cmt__QuoteId__c = :quoteId';
+        Map<String, Object> b = new Map<String, Object>{ 'quoteId' => quoteId };
+        String city = str(input.get('city')), grp = str(input.get('group')), acc = str(input.get('access')), search = str(input.get('search'));
+        if (String.isNotBlank(city)) { w += ' AND vlocity_cmt__City__c = :city'; b.put('city', city); }
+        if (String.isNotBlank(grp)) { w += ' AND vlocity_cmt__QuoteGroupId__r.Name = :grp'; b.put('grp', grp); }
+        if (String.isNotBlank(acc)) {
+            if (acc.equalsIgnoreCase('Not checked')) w += ' AND vlocity_cmt__BroadbandConnectionType__c = null';
+            else { w += ' AND vlocity_cmt__BroadbandConnectionType__c = :acc'; b.put('acc', EsmHarnessSettings.accessValue(acc) == null ? acc : EsmHarnessSettings.accessValue(acc)); }
+        }
+        if (String.isNotBlank(search)) { w += ' AND (Name LIKE :s OR vlocity_cmt__Title__c LIKE :s OR vlocity_cmt__PostalCode__c LIKE :s OR vlocity_cmt__City__c LIKE :s)'; b.put('s', '%' + search + '%'); }
+        Integer total = Database.countQueryWithBinds('SELECT COUNT() FROM vlocity_cmt__QuoteMember__c' + w, b, AccessLevel.USER_MODE);
+        Integer lim = Math.min(intOr(input.get('size'), 50), 500);
+        b.put('lim', lim);
+        List<Object> rows = new List<Object>();
+        for (SObject s : Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, ' +
+                'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c' + w + ' ORDER BY vlocity_cmt__City__c, Name LIMIT :lim', b, AccessLevel.USER_MODE)) {
+            vlocity_cmt__QuoteMember__c m = (vlocity_cmt__QuoteMember__c) s;
+            rows.add(new Map<String, Object>{ 'id' => m.Id, 'site' => m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c,
+                'street' => String.join(new List<String>{ nzs(m.vlocity_cmt__Address1__c), nzs(m.vlocity_cmt__StreetAddress__c == null ? m.Name : m.vlocity_cmt__StreetAddress__c) }, ' ').trim(),
+                'city' => m.vlocity_cmt__City__c, 'postcode' => m.vlocity_cmt__PostalCode__c, 'access' => m.vlocity_cmt__BroadbandConnectionType__c == null ? 'Not checked' : m.vlocity_cmt__BroadbandConnectionType__c,
+                'speed' => m.vlocity_cmt__MaxDownloadSpeed__c, 'group' => m.vlocity_cmt__QuoteGroupId__r == null ? null : m.vlocity_cmt__QuoteGroupId__r.Name });
+        }
+        return new Map<String, Object>{ 'total' => total, 'rows' => rows, 'shown' => rows.size() };
+    }
+
+    public static Map<String, Object> breakdown(String quoteId, String byWhat, Map<String, Object> input) {
+        String f = byWhat == 'group' ? 'vlocity_cmt__QuoteGroupId__r.Name' : byWhat == 'access' ? 'vlocity_cmt__BroadbandConnectionType__c' : 'vlocity_cmt__City__c';
+        String w = ' WHERE vlocity_cmt__QuoteId__c = :quoteId';
+        Map<String, Object> b = new Map<String, Object>{ 'quoteId' => quoteId };
+        String acc = str(input.get('access'));
+        if (String.isNotBlank(acc)) {
+            if (acc.equalsIgnoreCase('Not checked')) w += ' AND vlocity_cmt__BroadbandConnectionType__c = null';
+            else { w += ' AND vlocity_cmt__BroadbandConnectionType__c = :acc'; b.put('acc', EsmHarnessSettings.accessValue(acc) == null ? acc : EsmHarnessSettings.accessValue(acc)); }
+        }
+        List<Object> rows = new List<Object>();
+        Integer top = Math.min(intOr(input.get('top'), 12), 50);
+        for (AggregateResult ar : (List<AggregateResult>) Database.queryWithBinds('SELECT ' + f + ' k, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c' + w + ' GROUP BY ' + f + ' ORDER BY COUNT(Id) DESC LIMIT ' + top, b, AccessLevel.USER_MODE))
+            rows.add(new Map<String, Object>{ 'label' => ar.get('k') == null ? (byWhat == 'access' ? 'Not checked' : 'None') : ar.get('k'), 'value' => ar.get('n') });
+        return new Map<String, Object>{ 'by' => byWhat == null ? 'city' : byWhat, 'rows' => rows };
+    }
+
+    /* ---------------------------------------------------------------- lines and prices (from EsmCartApi) */
+    public static Map<String, Object> lines(String quoteId, String search, Integer size) {
+        Map<String, Object> s = EsmCartApi.getSummaryLines(quoteId, '1', String.valueOf(Math.min(size, 100)), search);
+        List<Object> rows = new List<Object>();
+        for (Object o : (List<Object>) s.get('rows')) {
+            Map<String, Object> r = (Map<String, Object>) o;
+            Map<String, Object> v = (Map<String, Object>) ((List<Object>) r.get('variants'))[0];
+            List<String> settings = new List<String>();
+            for (Object x : (List<Object>) v.get('settings')) if (x instanceof Map<String, Object>) settings.add(String.valueOf(((Map<String, Object>) x).get('label')) + ': ' + String.valueOf(((Map<String, Object>) x).get('value')));
+            rows.add(new Map<String, Object>{ 'lineId' => v.get('lineId'), 'offer' => r.get('name'), 'appliesTo' => v.get('member') != null ? v.get('member') : v.get('site'),
+                'sites' => v.get('count'), 'monthly' => v.get('recurringNet'), 'oneTime' => v.get('oneTimeNet'), 'monthlyTotal' => v.get('bundleRecurring'),
+                'settings' => String.join(settings, ' · '), 'action' => v.get('action'), 'added' => v.get('createdDate') });
+        }
+        return new Map<String, Object>{ 'total' => s.get('total'), 'rows' => rows, 'recurringTotal' => s.get('recurringTotal'), 'oneTimeTotal' => s.get('oneTimeTotal') };
+    }
+
+    public static Map<String, Object> priceBuild(String quoteId, String offer) {
+        Map<String, Object> s = EsmCartApi.getSummaryLines(quoteId, '1', '5', offer);
+        List<Object> rows = (List<Object>) s.get('rows');
+        if (rows.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => (String.isBlank(offer) ? 'No lines' : 'No line for ' + offer) + ' on this quote.' };
+        Map<String, Object> r = (Map<String, Object>) rows[0];
+        Map<String, Object> v = (Map<String, Object>) ((List<Object>) r.get('variants'))[0];
+        return new Map<String, Object>{ 'found' => true, 'offer' => r.get('name'), 'appliesTo' => v.get('member') != null ? v.get('member') : v.get('site'),
+            'monthly' => v.get('recurringNet'), 'oneTime' => v.get('oneTimeNet'), 'monthlySteps' => v.get('recurringTrail'), 'oneTimeSteps' => v.get('oneTimeTrail') };
+    }
+
+    public static Map<String, Object> discounts(String quoteId) {
+        Map<String, Object> d = EsmCartApi.getDiscounts(quoteId);
+        List<Object> rows = new List<Object>();
+        for (Object o : (List<Object>) d.get('discounts')) {
+            Map<String, Object> x = (Map<String, Object>) o;
+            List<String> amounts = new List<String>();
+            if (x.get('pricing') instanceof List<Object>) for (Object p : (List<Object>) x.get('pricing')) {
+                Map<String, Object> pm = (Map<String, Object>) p;
+                Decimal av = EsmHarness.toDecimal(pm.get('value')); av = av == null ? 0 : av.abs();
+                amounts.add((pm.get('method') == 'percent' ? String.valueOf(av) + '%' : EsmHarnessSettings.money(av)) + (pm.get('charge') == 'oneTime' ? ' one-time' : ' monthly'));
+            }
+            rows.add(new Map<String, Object>{ 'id' => x.get('id'), 'name' => x.get('name'), 'amount' => String.join(amounts, ', '), 'appliesTo' => x.get('appliesToAll') == true ? 'All lines' : 'Some offers',
+                'approval' => x.get('approvalStatus'), 'held' => x.get('held'), 'status' => x.get('status'), 'approver' => x.get('approver') });
+        }
+        return new Map<String, Object>{ 'rows' => rows, 'total' => rows.size(), 'approval' => d.get('approval') };
+    }
+
+    /** Which sites cannot take an offer, and why (ESM's eligibility rules through the app's eligibility service). */
+    public static Map<String, Object> eligibility(String quoteId, String offer, Object sites, EsmHarness.Context ctx) {
+        if (String.isBlank(offer)) throw new EsmHarness.HarnessException('Say which offer to check.');
+        List<Map<String, Object>> found = EsmCw_FindProducts.search(quoteId, offer, 5);
+        if (found.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => '"' + offer + '" is not an offer on this quote\'s price list.' };
+        Map<String, Object> p = found[0];
+        for (Map<String, Object> x : found) if (String.valueOf(x.get('name')).equalsIgnoreCase(offer)) p = x;
+        String memberCsv = null, groupCsv = null;
+        if (sites != null && String.isNotBlank(String.valueOf(sites))) {
+            EsmHarnessScope.Scope sc = EsmHarnessScope.resolve(quoteId, sites, ctx == null ? null : ctx.vars.get('selection'));
+            memberCsv = sc.memberIds.isEmpty() ? null : String.join(sc.memberIds, ',');
+            groupCsv = sc.groupIds.isEmpty() ? null : String.join(sc.groupIds, ',');
+        }
+        Map<String, Object> el = EsmCartApi.getEligibility(quoteId, groupCsv, memberCsv, null, null, null);
+        Map<String, Object> e = (Map<String, Object>) ((Map<String, Object>) el.get('products')).get(String.valueOf(p.get('code')));
+        Integer ineligible = e == null ? 0 : (Integer) e.get('ineligible');
+        List<Object> reasons = new List<Object>();
+        if (e != null && e.get('reasons') instanceof List<Object>) for (Object r : (List<Object>) e.get('reasons')) {
+            Map<String, Object> rr = (Map<String, Object>) r;
+            reasons.add(new Map<String, Object>{ 'label' => rr.get('message') == null ? 'Without ' + rr.get('required') : rr.get('message'), 'value' => rr.get('count') });
+        }
+        return new Map<String, Object>{ 'found' => true, 'offer' => p.get('name'), 'code' => p.get('code'), 'checked' => el.get('total'),
+            'ineligible' => ineligible, 'reasons' => reasons, 'count' => ineligible };
+    }
+
+    /* ---------------------------------------------------------------- order readiness */
+    public static Map<String, Object> readiness(String quoteId) {
+        Map<String, Object> o = overview(quoteId);
+        List<Object> items = new List<Object>();
+        items.add(item('Sites checked for access', (Integer) o.get('notChecked'), 'site not checked yet', 'sites not checked yet', 'Warn'));
+        items.add(item('Sites with access', (Integer) o.get('noAccess'), 'site has no access', 'sites have no access', 'Warn'));
+        items.add(item('Working carts applied', (Integer) o.get('openCarts'), 'working cart not applied', 'working carts not applied', 'Warn'));
+        items.add(item('Discounts decided', (Integer) o.get('pendingDiscounts'), 'discount awaiting approval', 'discounts awaiting approval', 'Warn'));
+        items.add(item('Rule messages cleared', (Integer) o.get('ruleMessages'), 'rule message', 'rule messages', 'Warn'));
+        items.add(item('Lines on the quote', (Integer) o.get('rootLines') == 0 ? 1 : 0, 'no lines yet', 'no lines yet', 'Block'));
+        Integer open = 0;
+        for (Object x : items) if (((Map<String, Object>) x).get('ok') == false) open++;
+        return new Map<String, Object>{ 'items' => items, 'open' => open, 'ready' => open == 0, 'count' => open };
+    }
+    static Map<String, Object> item(String label, Integer n, String one, String many, String severity) {
+        return new Map<String, Object>{ 'label' => label, 'ok' => n == null || n == 0, 'count' => n, 'detail' => n == null || n == 0 ? 'Done' : n + ' ' + (n == 1 ? one : many), 'severity' => severity };
+    }
+
+    /* ---------------------------------------------------------------- similar quotes */
+    public static Map<String, Object> similar(String quoteId) {
+        Quote q = [SELECT AccountId FROM Quote WHERE Id = :quoteId WITH USER_MODE];
+        List<Object> rows = new List<Object>();
+        for (Quote o : [SELECT Id, Name, CreatedDate, Status, (SELECT Name, vlocity_cmt__ApprovalStatus__c, vlocity_cmt__Status__c FROM vlocity_cmt__QuoteDiscounts__r LIMIT 5)
+                        FROM Quote WHERE AccountId = :q.AccountId AND Id != :quoteId AND RecordType.DeveloperName = 'EnterpriseQuote' WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 10]) {
+            List<String> ds = new List<String>();
+            for (vlocity_cmt__QuoteDiscount__c d : o.vlocity_cmt__QuoteDiscounts__r) ds.add(d.Name + (d.vlocity_cmt__ApprovalStatus__c == null ? '' : ' (' + d.vlocity_cmt__ApprovalStatus__c + ')'));
+            Integer lines = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :o.Id AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE];
+            rows.add(new Map<String, Object>{ 'id' => o.Id, 'quote' => o.Name, 'created' => o.CreatedDate.date(), 'status' => o.Status, 'lines' => lines, 'discounts' => ds.isEmpty() ? 'None' : String.join(ds, '; ') });
+        }
+        return new Map<String, Object>{ 'rows' => rows, 'total' => rows.size() };
+    }
+
+    /* ---------------------------------------------------------------- harness history */
+    public static Map<String, Object> history(String quoteId, Integer size) {
+        List<Object> rows = new List<Object>();
+        Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
+        for (ESM_Harness_Run__c r : [SELECT Id, Name, Capability__c, Caller__c, Surface__c, Status__c, Message__c, Request_Text__c, CreatedBy.Name, CreatedDate, Ms__c
+                                     FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT :size]) {
+            EsmHarness.Capability c = caps.get(r.Capability__c);
+            rows.add(new Map<String, Object>{ 'id' => r.Id, 'name' => r.Name, 'capability' => c == null ? r.Capability__c : c.label, 'caller' => r.Caller__c, 'surface' => r.Surface__c,
+                'status' => r.Status__c, 'message' => r.Message__c, 'request' => r.Request_Text__c, 'by' => r.CreatedBy.Name, 'when' => r.CreatedDate, 'ms' => r.Ms__c });
+        }
+        return new Map<String, Object>{ 'rows' => rows, 'total' => rows.size() };
+    }
+
+    static String str(Object o) { return o == null ? null : String.valueOf(o).trim(); }
+    static String nzs(String s) { return s == null ? '' : s; }
+    static Integer intOr(Object o, Integer d) { try { return o == null ? d : Integer.valueOf(String.valueOf(o)); } catch (Exception e) { return d; } }
+    static Decimal nz(Decimal d) { return d == null ? 0 : d; }
+}

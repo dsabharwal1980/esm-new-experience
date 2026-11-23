@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Add an offer to sites</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Adds an offer to a set of sites, with settings and a promotion. ESM checks which sites can take it, builds and prices it in a working cart, and on apply copies it to those sites (whole quote groups stay groups).</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "required": true, "description": "Offer name"}, {"name": "sites", "type": "text", "required": true, "description": "Which sites: a city, a quote group, an access technology, \"selected\", or a combination"}, {"name": "settings", "type": "text", "description": "Settings as \"Setting = value; Setting = value\", for example \"Access bandwidth = 1 Gbps\""}, {"name": "promotion", "type": "text", "description": "Promotion name or words"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "offer", "input": {"offer": "${inputs.offer}"}, "output": "offer", "label": "Find the offer"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "sites", "input": {"sites": "${inputs.sites}"}, "output": "sites", "label": "Find the sites"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "setting", "input": {"productId": "${offer.id}", "setting": "${inputs.settings}", "name": "settings"}, "output": "settings", "label": "Check the settings"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "promotion", "input": {"promotion": "${inputs.promotion}", "offer": "${offer.name}"}, "output": "promotion", "label": "Find the promotion"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Offer", "op": "eligible", "input": {"offer": "${offer}", "sites": "${sites}"}, "output": "eligible", "label": "ESM eligibility"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Offer", "op": "prepare", "input": {"offer": "${offer}", "sites": "${sites}", "eligible": "${eligible}", "settings": "${settings}", "promotion": "${promotion}"}, "output": "cart", "label": "ESM working cart and price"}, {"stage": "apply", "kind": "ADAPTER", "target": "EsmHA_Offer", "op": "apply", "input": {"cart": "${cart}"}, "output": "applied", "label": "ESM applies the cart to the sites", "undo": {"kind": "ADAPTER", "target": "EsmHA_Offer", "op": "removeLines", "input": {"cart": "${cart}", "applied": "${applied}"}}}, {"stage": "verify", "kind": "ADAPTER", "target": "EsmHA_Offer", "op": "verify", "input": {"cart": "${cart}"}, "output": "readBack"}, {"stage": "discard", "kind": "ADAPTER", "target": "EsmHA_Offer", "op": "discard", "input": {"cart": "${cart}"}}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job,Offer_Ineligible_Sites,Large_Monthly_Change_Offer</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">WithinLimits</value>
+    </values>
+    <values>
+        <field>Limit__c</field>
+        <value xsi:type="xsd:double">50</value>
+    </values>
+    <values>
+        <field>Limit_Metric__c</field>
+        <value xsi:type="xsd:string">cart.locations</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">cartProposal</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">20</value>
+    </values>
+</CustomMetadata>

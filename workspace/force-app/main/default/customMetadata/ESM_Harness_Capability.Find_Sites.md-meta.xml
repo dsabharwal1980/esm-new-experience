@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Find sites</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Sites (locations) on the quote, filtered by city, quote group, access technology (or not checked) or words in the name, street or postcode.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Read</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "city", "type": "text", "description": "City"}, {"name": "group", "type": "text", "description": "Quote group name"}, {"name": "access", "type": "text", "options": ["Fiber", "Copper", "None", "Not checked"], "description": "Access technology"}, {"name": "search", "type": "text", "description": "Words in the site name, street or postcode"}, {"name": "size", "type": "number", "default": 50, "max": 500}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Quote", "op": "sites", "input": {"city": "${inputs.city}", "group": "${inputs.group}", "access": "${inputs.access}", "search": "${inputs.search}", "size": "${inputs.size}"}, "output": "data"}]</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">sitesTable</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">2</value>
+    </values>
+</CustomMetadata>

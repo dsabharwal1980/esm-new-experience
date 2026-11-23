@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomPermission xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Harness: agents may apply within limits</label>
+    <description>Lets an AI agent apply a prepared change for this user when the harness decides it is low risk and within the capability's limit. Without it, the person always applies.</description>
+    <isLicensed>false</isLicensed>
+</CustomPermission>

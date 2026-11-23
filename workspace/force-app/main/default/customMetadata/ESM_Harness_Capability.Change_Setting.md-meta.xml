@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Change a setting on the quote</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Changes a setting on an offer already on the quote, for some or all of its sites. ESM opens the lines in a working cart, its product rules run and may change related settings, and it prices the result.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "required": true, "description": "Offer on the quote"}, {"name": "setting", "type": "text", "required": true, "description": "\"Setting = value\", for example \"Access bandwidth = 10 Gbps\""}, {"name": "sites", "type": "text", "description": "Which sites; empty for every line of the offer"}, {"name": "wholeGroups", "type": "boolean", "description": "Change shared quote-group lines for the whole group"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;offer&quot;, &quot;input&quot;: {&quot;offer&quot;: &quot;${inputs.offer}&quot;, &quot;onQuote&quot;: true}, &quot;output&quot;: &quot;offer&quot;, &quot;label&quot;: &quot;Find the offer on the quote&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;sites&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${inputs.sites}&quot;}, &quot;output&quot;: &quot;sites&quot;, &quot;when&quot;: &quot;${inputs.sites}&quot;, &quot;label&quot;: &quot;Find the sites&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;lines&quot;, &quot;input&quot;: {&quot;offer&quot;: &quot;${offer}&quot;, &quot;sites&quot;: &quot;${sites}&quot;, &quot;wholeGroups&quot;: &quot;${inputs.wholeGroups}&quot;}, &quot;output&quot;: &quot;lines&quot;, &quot;label&quot;: &quot;Find the lines&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;components&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;offerId&quot;: &quot;${offer.id}&quot;}, &quot;output&quot;: &quot;components&quot;, &quot;label&quot;: &quot;Find the bundle components&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;setting&quot;, &quot;input&quot;: {&quot;productIds&quot;: &quot;${components.productIds}&quot;, &quot;setting&quot;: &quot;${inputs.setting}&quot;}, &quot;output&quot;: &quot;setting&quot;, &quot;label&quot;: &quot;Check the setting and value&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;prepare&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;setting&quot;: &quot;${setting}&quot;, &quot;offer&quot;: &quot;${offer}&quot;}, &quot;output&quot;: &quot;cart&quot;, &quot;label&quot;: &quot;ESM working cart, rules and price&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;applyTarget&quot;, &quot;each&quot;: &quot;${cart.targets}&quot;, &quot;perJob&quot;: 2, &quot;input&quot;: {&quot;item&quot;: &quot;${item}&quot;, &quot;cart&quot;: &quot;${cart}&quot;}, &quot;output&quot;: &quot;applied&quot;, &quot;label&quot;: &quot;ESM copies the edited lines back, per site or group&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;revertTarget&quot;, &quot;input&quot;: {&quot;item&quot;: &quot;${item}&quot;, &quot;cart&quot;: &quot;${cart}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;verify&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;}, &quot;output&quot;: &quot;readBack&quot;}, {&quot;stage&quot;: &quot;discard&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Edit&quot;, &quot;op&quot;: &quot;discard&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;}}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job,Large_Monthly_Change_Edit</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">WithinLimits</value>
+    </values>
+    <values>
+        <field>Limit__c</field>
+        <value xsi:type="xsd:double">50</value>
+    </values>
+    <values>
+        <field>Limit_Metric__c</field>
+        <value xsi:type="xsd:string">cart.lines</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">editProposal</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">21</value>
+    </values>
+</CustomMetadata>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Harness Check</label>
+    <pluralLabel>ESM Harness Checks</pluralLabel>
+    <description>A check the harness runs before a change, after it is tried in a working cart, or after it is applied.</description>
+    <visibility>Public</visibility>
+</CustomObject>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Harness Setting</label>
+    <pluralLabel>ESM Harness Settings</pluralLabel>
+    <description>Org settings of the ESM harness (record "Default"): authority, limits, address format, currency. Nothing customer-specific is in the code.</description>
+    <visibility>Public</visibility>
+</CustomObject>

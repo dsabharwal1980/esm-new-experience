@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Harness Learned Rule</label>
+    <pluralLabel>ESM Harness Learned Rules</pluralLabel>
+    <description>What the harness has learned from people's answers and corrections, for example that "Leeds stores" means the Retail stores group in Leeds. Becomes active after repeated confirmation; can be switched off.</description>
+    <nameField><label>Rule</label><type>AutoNumber</type><displayFormat>LR-{00000}</displayFormat></nameField>
+    <deploymentStatus>Deployed</deploymentStatus>
+    <sharingModel>ReadWrite</sharingModel>
+    <externalSharingModel>Private</externalSharingModel>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableActivities>false</enableActivities>
+    <enableHistory>false</enableHistory>
+    <enableFeeds>false</enableFeeds>
+    <enableBulkApi>true</enableBulkApi>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+</CustomObject>
