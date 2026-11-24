@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Create a quote group</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Creates a quote group with ESM's group procedure and puts the chosen sites in it. Prices do not change. Undo removes the group; the sites stay.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;name&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;Name of the new group&quot;}, {&quot;name&quot;: &quot;sites&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;Which sites: a group, a city, site names, or the selection on screen&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;sites&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${inputs.sites}&quot;}, &quot;output&quot;: &quot;sites&quot;, &quot;label&quot;: &quot;Find the sites&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;members&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${sites}&quot;}, &quot;output&quot;: &quot;members&quot;, &quot;label&quot;: &quot;The sites&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;groupPreview&quot;, &quot;input&quot;: {&quot;name&quot;: &quot;${inputs.name}&quot;, &quot;members&quot;: &quot;${members}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;The new group&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;createGroup&quot;, &quot;input&quot;: {&quot;name&quot;: &quot;${inputs.name}&quot;, &quot;members&quot;: &quot;${members}&quot;}, &quot;output&quot;: &quot;group&quot;, &quot;label&quot;: &quot;ESM creates the group&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;removeGroup&quot;, &quot;input&quot;: {&quot;group&quot;: &quot;${group}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;verifyGroup&quot;, &quot;input&quot;: {&quot;group&quot;: &quot;${group}&quot;, &quot;members&quot;: &quot;${members}&quot;}, &quot;output&quot;: &quot;readBack&quot;}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">WithinLimits</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">34</value>
+    </values>
+</CustomMetadata>

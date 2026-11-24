@@ -144,7 +144,29 @@ private class EsmHarnessTest {
             vlocity_cmt__QuoteDiscount__c d = new vlocity_cmt__QuoteDiscount__c(Name = String.valueOf(b.get('name')), vlocity_cmt__QuoteId__c = String.valueOf(b.get('cartId')));
             insert d; return new Map<String, Object>{ 'createdId' => d.Id };
         }
-        public override Map<String, Object> removeDiscount(String cartId, String discountId) { delete [SELECT Id FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId]; return new Map<String, Object>(); }
+        public override Map<String, Object> removeDiscount(String cartId, String discountId) {
+            vlocity_cmt__QuoteDiscount__c d = [SELECT Id, Name FROM vlocity_cmt__QuoteDiscount__c WHERE Id = :discountId];
+            delete d; return new Map<String, Object>{ 'removed' => new Map<String, Object>{ 'name' => d.Name, 'value' => 8, 'method' => 'percent', 'charge' => 'recurring' } };
+        }
+        public override Map<String, Object> applyTemplate(String quoteId, String templateId) {
+            PricebookEntry e = [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2.Name = 'BT Net Managed' LIMIT 1];
+            QuoteLineItem l = new QuoteLineItem(QuoteId = quoteId, Product2Id = e.Product2Id, PricebookEntryId = e.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__EffectiveRecurringTotal__c = 612);
+            insert l; return new Map<String, Object>{ 'success' => true, 'addedRootLineIds' => new List<Object>{ l.Id } };
+        }
+        public override Map<String, Object> createGroup(String quoteId, String name, List<String> memberIds) {
+            vlocity_cmt__QuoteGroup__c g = new vlocity_cmt__QuoteGroup__c(Name = name, vlocity_cmt__QuoteId__c = quoteId);
+            insert g;
+            List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
+            for (String m : memberIds) ms.add(new vlocity_cmt__QuoteMember__c(Id = m, vlocity_cmt__QuoteGroupId__c = g.Id));
+            update ms; return new Map<String, Object>();
+        }
+        public override Map<String, Object> addToGroup(String quoteId, String groupId, List<String> memberIds) {
+            List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
+            for (String m : memberIds) ms.add(new vlocity_cmt__QuoteMember__c(Id = m, vlocity_cmt__QuoteGroupId__c = groupId));
+            update ms; return new Map<String, Object>();
+        }
+        public override Map<String, Object> removeGroup(String quoteId, String groupId) { delete [SELECT Id FROM vlocity_cmt__QuoteGroup__c WHERE Id = :groupId]; return new Map<String, Object>(); }
+        public override Map<String, Object> repriceStatus(String jobId) { return new Map<String, Object>{ 'done' => true, 'status' => 'Success', 'priced' => 1, 'total' => 1 }; }
         public override Map<String, Object> addMembers(String quoteId, List<Object> members) {
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
             for (Object o : members) { Map<String, Object> m = (Map<String, Object>) o;
@@ -155,10 +177,10 @@ private class EsmHarnessTest {
         }
         public override Map<String, Object> deleteMembers(String quoteId, List<String> memberIds, Boolean withLines) { delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :memberIds]; return new Map<String, Object>(); }
         public override Map<String, Object> deleteLines(String quoteId, List<String> rootIds) { delete [SELECT Id FROM QuoteLineItem WHERE Id IN :rootIds]; return new Map<String, Object>(); }
-        public override Map<String, Object> startReprice(String quoteId) { return new Map<String, Object>(); }
+        public override Map<String, Object> startReprice(String quoteId) { return new Map<String, Object>{ 'done' => false, 'jobId' => 'job-1', 'total' => 1 }; }
         public override List<Map<String, Object>> catalogSearch(String quoteId, String words, Integer max) { return findOffers(quoteId, words, max); }
         public override List<Map<String, Object>> promotionsFor(Set<String> offerNames) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Launch 10% off', 'offers' => new List<String>(offerNames) } }; }
-        public override List<Map<String, Object>> templates(String quoteId, String words) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Retail starter', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed' } }, 'recurring' => 612 } }; }
+        public override List<Map<String, Object>> templates(String quoteId, String words) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'id' => 'tmpl-1', 'name' => 'Retail starter', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed' } }, 'recurring' => 612 } }; }
         public override Map<String, Object> customer(String quoteId, String product) { return new Map<String, Object>{ 'quotes' => new List<Object>(), 'installed' => new List<Object>(), 'orders' => new List<Object>() }; }
         public override Map<String, Object> attention(String quoteId) { return new Map<String, Object>{ 'items' => new List<Object>{ new Map<String, Object>{ 'title' => '1 site not checked' } } }; }
     }
@@ -174,6 +196,90 @@ private class EsmHarnessTest {
     static void fakes() { EsmHarnessEsm.svc = new FakeSvc(); EsmHarness.esm = new FakeEsm(); EsmHarness.runInline = true; }
 
     /* ------------------------------------------------------------ tests */
+
+    @IsTest static void removingAnOfferShowsTheMoneyAndCannotBeUndone() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Remove_Lines', new Map<String, Object>{ 'offer' => 'BT Net Managed' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            System.assertEquals(false, r.get('canUndo'), 'removing lines cannot be undone');
+            Map<String, Object> s = (Map<String, Object>) r.get('summary');
+            System.assertEquals(612, EsmHarness.toDecimal(s.get('monthlyBefore')));
+            System.assertEquals(0, EsmHarness.toDecimal(s.get('monthlyAfter')));
+            ESMCard card = EsmHarnessView.forRun(r);
+            System.assert(EsmHarnessView.text(card).contains('cannot be undone'), EsmHarnessView.text(card));
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c);
+            System.assertEquals(0, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quote().Id AND vlocity_cmt__ParentItemId__c = null]);
+        }
+    }
+
+    @IsTest static void removingSitesTakesTheirLinesAndAsksWhenUnclear() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Remove_Sites', new Map<String, Object>{ 'sites' => 'Regional offices' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            System.assertEquals('Medium', r.get('risk'), 'always the person');
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c);
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__City__c = 'Cardiff']);
+        }
+    }
+
+    @IsTest static void aRemovedDiscountComesBackOnUndo() {
+        System.runAs(me()) {
+            fakes();
+            insert new vlocity_cmt__QuoteDiscount__c(Name = '8% off BT Net Managed', vlocity_cmt__QuoteId__c = quote().Id);
+            Test.startTest();
+            Map<String, Object> q = EsmHarness.prepare('Remove_Discount', new Map<String, Object>{ 'discount' => 'nothing like it' }, ctx());
+            System.assertEquals('Question', q.get('status'), 'an unknown name is asked, with the discounts as choices');
+            Map<String, Object> r = EsmHarness.prepare('Remove_Discount', new Map<String, Object>{ 'discount' => '8%' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            System.assertEquals(true, r.get('canUndo'));
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c]);
+            EsmHarness.undoApplied((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c], 'ESM created it again');
+        }
+    }
+
+    @IsTest static void aGroupIsCreatedAndRemovedAgain() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Create_Group', new Map<String, Object>{ 'name' => 'Leeds flagship', 'sites' => 'Retail stores' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            System.assertEquals('Allow', r.get('decision'), 'no price change and it can be undone');
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c);
+            EsmHarness.undoApplied((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteGroup__c WHERE Name = 'Leeds flagship']);
+            System.assertEquals(3, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__r.Name = 'Retail stores'], 'the sites are back in their group');
+        }
+    }
+
+    @IsTest static void aTemplateAddsLinesAndRepricingFollowsEsm() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> t = EsmHarness.prepare('Apply_Template', new Map<String, Object>{ 'template' => 'Retail starter' }, ctx());
+            System.assertEquals('Previewed', t.get('status'), '' + t);
+            EsmHarness.apply((Id) t.get('runId'), ctx());
+            System.assertEquals('Verified', EsmHarness.load((Id) t.get('runId')).Status__c);
+            Map<String, Object> p = EsmHarness.prepare('Reprice_Quote', new Map<String, Object>(), ctx());
+            System.assertEquals('Allow', p.get('decision'));
+            EsmHarness.apply((Id) p.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(2, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quote().Id AND vlocity_cmt__ParentItemId__c = null]);
+            System.assertEquals('Verified', EsmHarness.load((Id) p.get('runId')).Status__c);
+        }
+    }
 
     @IsTest static void readCapabilitiesReturnQuoteData() {
         System.runAs(me()) {

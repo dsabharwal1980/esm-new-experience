@@ -534,7 +534,19 @@ public with sharing class EsmHarness {
             'caller' => run.Caller__c, 'surface' => run.Surface__c, 'request' => run.Request_Text__c, 'summary' => pv.get('summary'),
             'inputs' => parse(run.Inputs__c), 'questions' => parse(run.Questions__c), 'checks' => parse(run.Checks__c), 'result' => parse(run.Result__c),
             'readBack' => parse(run.Read_Back__c), 'trace' => parse(run.Trace__c), 'undo' => parse(run.Undo__c),
-            'widget' => c == null ? null : c.widget, 'createdDate' => run.CreatedDate, 'ms' => run.Ms__c };
+            'widget' => c == null ? null : c.widget, 'createdDate' => run.CreatedDate, 'ms' => run.Ms__c, 'canUndo' => canUndo(c) };
+    }
+    /** A change can be undone when every apply step has its paired undo step. Removing sites or lines, for example, cannot. */
+    public static Boolean canUndo(Capability c) {
+        if (c == null) return false;
+        Boolean hasApply = false;
+        for (Object o : c.steps) {
+            Map<String, Object> s = (Map<String, Object>) o;
+            if (s.get('stage') != 'apply') continue;
+            hasApply = true;
+            if (!(s.get('undo') instanceof Map<String, Object>)) return false;
+        }
+        return hasApply;
     }
     static Object parse(String s) { return String.isBlank(s) ? null : JSON.deserializeUntyped(s); }
 

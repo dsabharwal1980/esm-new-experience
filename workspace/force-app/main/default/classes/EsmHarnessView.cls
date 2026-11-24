@@ -99,10 +99,11 @@ public with sharing class EsmHarnessView {
         // the next step: one main button
         String decision = str(v.get('decision'));
         if (status == 'Previewed') {
-            callout(c, decision == 'Allow' ? 'Ready to apply' : 'You confirm', decision == 'Allow' ? 'Within the limits agreed for the assistant.' : str(v.get('reason')), decision == 'Allow' ? 'info' : 'warning');
+            callout(c, decision == 'Allow' ? 'Ready to apply' : 'You confirm', (decision == 'Allow' ? 'Within the limits agreed for the assistant.' : str(v.get('reason')))
+                + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), decision == 'Allow' && v.get('canUndo') != false ? 'info' : 'warning');
             message(c, 'Apply', 'primary', 'Apply the prepared change "' + c.title + '".');
             message(c, 'Discard', 'secondary', 'Discard the prepared change "' + c.title + '".');
-        } else if (status == 'Verified' || status == 'Mismatch') {
+        } else if ((status == 'Verified' || status == 'Mismatch') && v.get('canUndo') != false) {
             message(c, 'Undo', 'secondary', 'Undo the change "' + c.title + '".');
         } else if (status == 'Preparing' || status == 'Applying' || status == 'Undoing') {
             note(c, str(v.get('message')));

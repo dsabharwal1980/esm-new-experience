@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Remove a discount</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Removes a quote discount with ESM (a pending approval is recalled first) and reprices the quote. Undo creates the same discount again.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;discount&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;The discount's name&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;discount&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${inputs.discount}&quot;}, &quot;output&quot;: &quot;discount&quot;, &quot;label&quot;: &quot;Find the discount&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;removeDiscountPreview&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;What changes&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;removeDiscount&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;}, &quot;output&quot;: &quot;removed&quot;, &quot;label&quot;: &quot;ESM removes the discount&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;restoreDiscount&quot;, &quot;input&quot;: {&quot;removed&quot;: &quot;${removed}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Manage&quot;, &quot;op&quot;: &quot;verifyDiscountGone&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;}, &quot;output&quot;: &quot;readBack&quot;}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">32</value>
+    </values>
+</CustomMetadata>

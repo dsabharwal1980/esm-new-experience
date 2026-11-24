@@ -85,4 +85,15 @@ public virtual with sharing class EsmHarnessEsm {
     /** ESM's bulk delete of root quote lines (promotions on them are removed through ESM first). */
     public virtual Map<String, Object> deleteLines(String quoteId, List<String> rootIds) { return EsmCwEsm.deleteLines(quoteId, rootIds); }
     public virtual Map<String, Object> startReprice(String quoteId) { return EsmCartApi.startReprice(quoteId); }
+    /** ESM's apply-template on the quote (no pricing; the caller reprices). Returns the root lines it added. */
+    public virtual Map<String, Object> applyTemplate(String quoteId, String templateId) { return EsmCartApi.applyTemplate(new Map<String, Object>{ 'cartId' => quoteId, 'templateId' => templateId }); }
+    /** ESM's group procedures: a new quote group with these sites, and removing a group (its sites stay on the quote). */
+    public virtual Map<String, Object> createGroup(String quoteId, String name, List<String> memberIds) { return EsmCwEsm.createGroup(quoteId, name, memberIds); }
+    /** ESM's AddMem_ToQG: sites into an existing quote group (they take the group's lines). */
+    public virtual Map<String, Object> addToGroup(String quoteId, String groupId, List<String> memberIds) {
+        List<Object> ms = new List<Object>(); for (String m : memberIds) ms.add(new Map<String, Object>{ 'Id' => m });
+        return EsmHarness.esm.ip('AddMem_ToQG', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'QuoteGroupId' => groupId, 'Members' => ms });
+    }
+    public virtual Map<String, Object> removeGroup(String quoteId, String groupId) { return EsmCwEsm.removeGroup(quoteId, groupId); }
+    public virtual Map<String, Object> repriceStatus(String jobId) { return EsmCartApi.repriceStatus(jobId); }
 }
