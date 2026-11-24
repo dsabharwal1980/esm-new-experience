@@ -59,10 +59,13 @@ export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overv
 export const harness = {
   inbox: () => call<Inbox>('GET', '/inbox'),
   me: () => call<Me>('GET', '/me'),
+  plan: (quoteId: string | null, doc: { fileName?: string; text?: string; rows?: unknown[]; customer?: string }) => call<Plan>('POST', '/plan', { quoteId: quoteId ?? '', ...doc }),
   views: (quoteId = '') => call<{ mine: SavedView[]; shared: SavedView[] }>('GET', `/views?quoteId=${quoteId}`),
-  saveView: (quoteId: string, name: string, capability: string, inputs: Record<string, unknown>, shared: boolean, allQuotes: boolean) =>
-    call<SavedView>('POST', '/saveview', { quoteId, name, capability, inputs, shared, allQuotes }),
-  shareView: (id: string, shared: boolean) => call<{ ok: boolean }>('POST', '/shareview', { id, shared }),
+  saveView: (quoteId: string, name: string, capability: string, inputs: Record<string, unknown>, allQuotes: boolean) =>
+    call<SavedView>('POST', '/saveview', { quoteId, name, capability, inputs, allQuotes }),
+  shareView: (id: string, withIds: string[]) => call<{ with: Person[] }>('POST', '/shareview', { id, with: withIds }),
+  shares: (id: string) => call<{ with: Person[] }>('GET', `/shares?id=${id}`),
+  people: (search: string) => call<{ people: Person[] }>('GET', `/people?search=${encodeURIComponent(search)}`),
   removeView: (id: string) => call<{ ok: boolean }>('POST', '/removeview', { id }),
   openView: (quoteId: string, id: string) => call<Answer>('POST', '/openview', { quoteId, id }),
   quotes: (search = '') => call<{ quotes: QuoteRow[] }>('GET', `/quotes?search=${encodeURIComponent(search)}`).then((r) => r.quotes),
@@ -83,3 +86,6 @@ export const harness = {
 export const WORKING = new Set(['Preparing', 'Applying', 'Undoing']);
 
 export type Me = { name: string; title?: string; email?: string; initials: string; mode: string };
+export type PlanStep = { capability: string; label: string; inputs: Record<string, unknown>; why?: string };
+export type Plan = { fileName?: string; customer?: string | null; sites: number; incomplete: number; groups: { name: string; sites: number }[]; steps: PlanStep[]; lead: string };
+export type Person = { id: string; name: string; detail?: string; kind: 'person' | 'group' };

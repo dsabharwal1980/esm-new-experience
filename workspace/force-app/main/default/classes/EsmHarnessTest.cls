@@ -166,6 +166,20 @@ private class EsmHarnessTest {
             update ms; return new Map<String, Object>();
         }
         public override Map<String, Object> removeGroup(String quoteId, String groupId) { delete [SELECT Id FROM vlocity_cmt__QuoteGroup__c WHERE Id = :groupId]; return new Map<String, Object>(); }
+        public override List<Object> accounts(String words) {
+            List<Object> out = new List<Object>();
+            for (Account a : [SELECT Id, Name FROM Account WHERE Name LIKE :('%' + words + '%')]) out.add(new Map<String, Object>{ 'id' => a.Id, 'name' => a.Name, 'quotes' => 2 });
+            return out;
+        }
+        public override List<Object> opportunities(String accountId) {
+            List<Object> out = new List<Object>();
+            for (Opportunity o : [SELECT Id, Name FROM Opportunity WHERE AccountId = :accountId]) out.add(new Map<String, Object>{ 'id' => o.Id, 'name' => o.Name });
+            return out;
+        }
+        public override Map<String, Object> createQuote(Map<String, Object> b) {
+            Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = String.valueOf(b.get('quoteName')), OpportunityId = (Id) String.valueOf(b.get('opportunityId')), Pricebook2Id = Test.getStandardPricebookId());
+            insert q; return new Map<String, Object>{ 'quoteId' => q.Id, 'opportunityId' => b.get('opportunityId'), 'newOpportunity' => false };
+        }
         public override Map<String, Object> repriceStatus(String jobId) { return new Map<String, Object>{ 'done' => true, 'status' => 'Success', 'priced' => 1, 'total' => 1 }; }
         public override Map<String, Object> addMembers(String quoteId, List<Object> members) {
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
@@ -196,6 +210,31 @@ private class EsmHarnessTest {
     static void fakes() { EsmHarnessEsm.svc = new FakeSvc(); EsmHarness.esm = new FakeEsm(); EsmHarness.runInline = true; }
 
     /* ------------------------------------------------------------ tests */
+
+    @IsTest static void aDocumentBecomesAPlanAndTheDealStartsWithoutAQuote() {
+        System.runAs(me()) {
+            fakes();
+            EsmHarnessDocument.parsedOverride = new Map<String, Object>{ 'requirements' => new List<Object>(), 'rows' => new List<Object>{
+                new Map<String, Object>{ 'name' => 'Leeds store', 'street' => '1 Briggate', 'town' => 'Leeds', 'postcode' => 'LS1 6HD', 'type' => 'Retail store', 'service' => 'BT Net Managed', 'bandwidth' => '1 Gbps' },
+                new Map<String, Object>{ 'name' => 'York store', 'street' => '2 Stonegate', 'town' => 'York', 'postcode' => 'YO1 8AW', 'type' => 'Retail store', 'service' => 'BT Net Managed', 'bandwidth' => '1 Gbps' },
+                new Map<String, Object>{ 'name' => 'Head office', 'street' => '3 Park Row', 'town' => 'Leeds', 'postcode' => 'LS1 5HD', 'type' => 'Office', 'service' => 'BT Net Managed', 'bandwidth' => '10 Gbps' } } };
+            Test.startTest();
+            Map<String, Object> p = EsmHarnessApi.handle('POST', 'plan', new Map<String, String>(), new Map<String, Object>{ 'fileName' => 'Harness Retail RFP.pdf', 'text' => 'RFP from Harness Retail for 3 sites, see the schedule below.' });
+            List<Object> steps = (List<Object>) p.get('steps');
+            System.assertEquals('Harness Retail', p.get('customer'), 'the customer the document names');
+            System.assertEquals('Start_Deal', ((Map<String, Object>) steps[0]).get('capability'));
+            System.assertEquals(5, steps.size(), 'deal, two site groups, two offers: ' + steps);
+            Map<String, Object> deal = (Map<String, Object>) steps[0];
+            Map<String, Object> r = EsmHarness.prepare('Start_Deal', (Map<String, Object>) deal.get('inputs'), new EsmHarness.Context(null, 'IDE', 'Workspace'));
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            EsmHarness.apply((Id) r.get('runId'), new EsmHarness.Context(null, 'IDE', 'Workspace'));
+            Test.stopTest();
+            ESM_Harness_Run__c run = EsmHarness.load((Id) r.get('runId'));
+            System.assertEquals('Verified', run.Status__c, run.Message__c);
+            System.assertNotEquals(null, run.Quote__c, 'the run now belongs to the new quote');
+            System.assertEquals('Workspace', run.Surface__c, 'the surface is recorded');
+        }
+    }
 
     @IsTest static void removingAnOfferShowsTheMoneyAndCannotBeUndone() {
         System.runAs(me()) {
@@ -680,12 +719,65 @@ private class EsmHarnessTest {
             Map<String, Object> o = EsmHarnessApi.handle('POST', 'openview', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => vid });
             System.assertEquals(1, ((Map<String, Object>) ((Map<String, Object>) o.get('result')).get('data')).get('total'), 'read again, live');
             System.assertEquals(1, ((List<Object>) EsmHarnessApi.handle('GET', 'views', new Map<String, String>(), null).get('mine')).size(), 'all my views on My day');
-            System.assertEquals(true, EsmHarnessApi.handle('POST', 'shareview', null, new Map<String, Object>{ 'id' => vid, 'shared' => true }).get('ok'));
-            System.assertEquals(true, [SELECT Shared__c FROM ESM_Workspace_View__c WHERE Id = :vid].Shared__c);
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'saveview', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites' }).get('error'), 'only views can be saved');
             System.assertEquals(true, EsmHarnessApi.handle('POST', 'removeview', null, new Map<String, Object>{ 'id' => vid }).get('ok'));
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'openview', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => vid }).get('error'));
             Test.stopTest();
+        }
+    }
+
+    static User colleague() {
+        User u = new User(Alias = 'hcol', Email = 'harness.colleague@example.com', EmailEncodingKey = 'UTF-8', LastName = 'Colleague', FirstName = 'Harness',
+            LanguageLocaleKey = 'en_US', LocaleSidKey = 'en_GB', TimeZoneSidKey = 'Europe/London', Title = 'Account Manager',
+            ProfileId = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1].Id, Username = 'harness.colleague.' + System.currentTimeMillis() + '@example.com');
+        insert u;
+        insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Agentic_Workspace_Access'].Id);
+        return u;
+    }
+
+    @IsTest static void aViewIsSharedOnlyWithThePeopleChosen() {
+        User col;
+        System.runAs(new User(Id = UserInfo.getUserId())) { col = colleague(); }
+        Id vid;
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            List<Object> found = (List<Object>) EsmHarnessApi.handle('GET', 'people', new Map<String, String>{ 'search' => 'Colleague' }, null).get('people');
+            System.assertEquals(1, found.size(), 'people with workspace access can be chosen: ' + found);
+            Map<String, Object> v = EsmHarnessApi.handle('POST', 'saveview', null, new Map<String, Object>{ 'quoteId' => qid, 'name' => 'Leeds sites', 'capability' => 'Find_Sites',
+                'inputs' => new Map<String, Object>{ 'city' => 'Leeds' }, 'shareWith' => new List<Object>{ col.Id } });
+            vid = (Id) String.valueOf(v.get('id'));
+            List<Object> with = (List<Object>) EsmHarnessApi.handle('GET', 'shares', new Map<String, String>{ 'id' => vid }, null).get('with');
+            System.assertEquals(1, with.size());
+            System.assertEquals(true, [SELECT Shared__c FROM ESM_Workspace_View__c WHERE Id = :vid].Shared__c);
+        }
+        System.runAs(col) {
+            List<Object> shared = (List<Object>) EsmHarnessApi.handle('GET', 'views', new Map<String, String>(), null).get('shared');
+            System.assertEquals(1, shared.size(), 'the colleague sees it under Shared with me');
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'shareview', null, new Map<String, Object>{ 'id' => vid, 'with' => new List<Object>() }).get('error'), 'only the owner shares');
+        }
+        System.runAs(me()) { EsmHarnessApi.handle('POST', 'shareview', null, new Map<String, Object>{ 'id' => vid, 'with' => new List<Object>() }); }
+        System.runAs(col) {
+            System.assertEquals(0, ((List<Object>) EsmHarnessApi.handle('GET', 'views', new Map<String, String>(), null).get('shared')).size(), 'private again');
+        }
+    }
+
+    @IsTest static void rememberSurvivesAFollowUpAnswer() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> a1 = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites',
+                'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' },
+                'remember' => new List<Object>{ new Map<String, Object>{ 'kind' => 'offer', 'phrase' => 'BT Net', 'means' => 'BT Net Managed', 'label' => 'BT Net Managed' } } });
+            Id r1 = (Id) ((Map<String, Object>) a1.get('result')).get('runId');
+            Map<String, Object> a2 = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites',
+                'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' }, 'answers' => new Map<String, Object>{ 'sites' => 'city:Leeds' }, 'replaces' => r1 });
+            Test.stopTest();
+            Id r2 = (Id) ((Map<String, Object>) a2.get('result')).get('runId');
+            Map<String, Object> vars = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped([SELECT Preview__c FROM ESM_Harness_Run__c WHERE Id = :r2].Preview__c)).get('vars');
+            System.assertEquals(1, ((List<Object>) vars.get('learnedRules')).size(), 'the earlier Remember is kept and saved');
+            System.assertEquals('Active', [SELECT Status__c FROM ESM_Harness_Learned_Rule__c WHERE Phrase__c = 'bt net' LIMIT 1].Status__c, 'an explicit Remember applies at once');
         }
     }
 

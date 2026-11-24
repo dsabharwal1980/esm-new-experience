@@ -96,4 +96,13 @@ public virtual with sharing class EsmHarnessEsm {
     }
     public virtual Map<String, Object> removeGroup(String quoteId, String groupId) { return EsmCwEsm.removeGroup(quoteId, groupId); }
     public virtual Map<String, Object> repriceStatus(String jobId) { return EsmCartApi.repriceStatus(jobId); }
+    /** A new deal the ESM way (EsmQuoteSetup): customers, their open opportunities, ESM's create-quote action. */
+    public virtual List<Object> accounts(String words) { return (List<Object>) EsmQuoteSetup.accounts(words).get('accounts'); }
+    public virtual List<Object> opportunities(String accountId) { return (List<Object>) EsmQuoteSetup.opportunities(accountId).get('opportunities'); }
+    public virtual Map<String, Object> createQuote(Map<String, Object> b) { return EsmQuoteSetup.createQuote(b); }
+    /** Undo of a new deal: the empty quote goes, and the opportunity too when the deal created it. */
+    public virtual void deleteQuote(String quoteId, String opportunityId) {
+        delete as user [SELECT Id FROM Quote WHERE Id = :quoteId];
+        if (String.isNotBlank(opportunityId)) delete as user [SELECT Id FROM Opportunity WHERE Id = :opportunityId AND Id NOT IN (SELECT OpportunityId FROM Quote)];
+    }
 }

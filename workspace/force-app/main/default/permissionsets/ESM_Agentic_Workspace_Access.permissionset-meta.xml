@@ -44,6 +44,14 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>EsmHA_Deal</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>EsmHarnessDocument</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>EsmHA_Catalog</apexClass>
         <enabled>true</enabled>
     </classAccesses>

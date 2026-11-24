@@ -56,7 +56,8 @@ public with sharing class EsmHarness {
         public List<Object> trace = new List<Object>();
         public Context() {}
         public Context(String quoteId, String caller, String surface) {
-            this.quoteId = quoteId; this.caller = CALLERS.contains(caller) ? caller : 'Agent';   // anything unknown has an agent's rights, never the person's this.surface = surface;
+            this.quoteId = quoteId; this.surface = surface;
+            this.caller = CALLERS.contains(caller) ? caller : 'Agent';   // anything unknown has an agent's rights, never the person's
         }
         public void log(String stage, String step, Boolean ok, Long started, String detail) {
             trace.add(new Map<String, Object>{ 'stage' => stage, 'step' => step, 'ok' => ok, 'ms' => System.currentTimeMillis() - started,
@@ -124,7 +125,7 @@ public with sharing class EsmHarness {
     public static Map<String, Object> read(String name, Map<String, Object> inputs, Context ctx) {
         Long t0 = System.currentTimeMillis();
         Capability c = capability(name);
-        if (c.kind == 'Change' || c.kind == 'Create') throw new HarnessException(c.label + ' changes the quote; prepare it instead.');
+        if (c.kind == 'Change' || c.kind == 'Create' || c.kind == 'Start') throw new HarnessException(c.label + ' changes the quote; prepare it instead.');
         Map<String, Object> vars = baseVars(c, inputs, ctx);
         ctx.log('understand', c.name, true, t0, null);
         Map<String, Object> grounded = runGround(c, vars, ctx);
@@ -144,8 +145,9 @@ public with sharing class EsmHarness {
     public static Map<String, Object> prepare(String name, Map<String, Object> inputs, Context ctx) {
         Long started = System.currentTimeMillis();
         Capability c = capability(name);
-        if (c.kind != 'Change' && c.kind != 'Create') throw new HarnessException(c.label + ' only reads; use read.');
-        if (String.isBlank(ctx.quoteId)) throw new HarnessException('No quote given.');
+        if (c.kind != 'Change' && c.kind != 'Create' && c.kind != 'Start') throw new HarnessException(c.label + ' only reads; use read.');
+        // only a "Start" capability (a new deal) runs before there is a quote
+        if (String.isBlank(ctx.quoteId) && c.kind != 'Start') throw new HarnessException('No quote given.');
         Long t0 = System.currentTimeMillis();
         Map<String, Object> vars = baseVars(c, inputs, ctx);
         ctx.log('understand', 'intent judge: inputs typed and allowed', true, t0, null);
@@ -308,6 +310,9 @@ public with sharing class EsmHarness {
             run.Preview__c = JSON.serialize(pvDone);
             run.Result__c = JSON.serialize(applied);
             run.Read_Back__c = JSON.serialize(verified);
+            // a new deal: the run belongs to the quote ESM just created
+            if (run.Quote__c == null && applied instanceof Map<String, Object> && ((Map<String, Object>) applied).get('quoteId') != null)
+                run.Quote__c = (Id) String.valueOf(((Map<String, Object>) applied).get('quoteId'));
             run.Message__c = left(ok ? 'Applied and read back' : 'Applied, but the read-back differs from the preview', 255);
             EsmHarnessLearning.recordOutcome(run, c, ok);
         } catch (Exception e) {

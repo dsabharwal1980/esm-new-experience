@@ -15,7 +15,7 @@ type Props = {
   onApply?: () => void;
   onDiscard?: () => void;
   onUndo?: () => void;
-  onSave?: (name: string, shared: boolean, allQuotes: boolean) => Promise<void> | void;
+  onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
 };
 
 const pill: Record<string, string> = {
@@ -37,7 +37,6 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   const [remember, setRemember] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveName, setSaveName] = useState(card.title);
-  const [saveShared, setSaveShared] = useState(false);
   const [saveAll, setSaveAll] = useState(false);
   const [saved, setSaved] = useState(false);
   const canSave = !!onSave && answer.kind === 'read' && !!result.capability && result.status !== 'Question';
@@ -65,10 +64,9 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   return (
     <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
       {saving && canSave && (
-        <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => { e.preventDefault(); await onSave!(saveName, saveShared, saveAll); setSaving(false); setSaved(true); }}>
+        <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => { e.preventDefault(); await onSave!(saveName, saveAll); setSaving(false); setSaved(true); }}>
           <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
           <div className="flex flex-wrap items-center gap-4 text-xs text-gray-700">
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveShared} onChange={(e) => setSaveShared(e.target.checked)} />Share with colleagues</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} />For all my quotes</label>
             <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setSaving(false)}>Cancel</button><button type="submit" className={btn.brand} disabled={!saveName.trim()}>Save</button></span>
           </div>

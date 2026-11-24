@@ -112,6 +112,27 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
             if (String.isBlank(part)) continue;
             String k = part.contains('=') ? part.substringBefore('=').trim() : part.substringBefore(':').trim();
             String v = part.contains('=') ? part.substringAfter('=').trim() : part.substringAfter(':').trim();
+            if (!part.contains('=') && !part.contains(':')) {
+                // a bare value from a document ("1 Gbps", "Dual"): the setting whose allowed values include it
+                v = part.trim(); k = null;
+                List<String> fits = new List<String>();
+                for (Id pid : productIds) for (EsmCwSettings.Setting s0 : E.settingsOf(pid))
+                    for (String allowed : s0.values) if (allowed.deleteWhitespace().equalsIgnoreCase(v.deleteWhitespace())) { fits.add(s0.label); break; }
+                if (fits.size() == 1) k = fits[0];
+                else {
+                    // each choice keeps the rest of the settings as they were; "both" sets every setting that allows the value
+                    List<Object> opts = new List<Object>();
+                    for (Id pid : productIds) for (EsmCwSettings.Setting s0 : E.settingsOf(pid)) if (fits.isEmpty() || fits.contains(s0.label)) opts.add(new Map<String, Object>{ 'label' => s0.label, 'value' => text.replace(part, s0.label + ' = ' + v) });
+                    if (fits.size() > 1) {
+                        List<String> all = new List<String>(); for (String f : fits) all.add(f + ' = ' + v);
+                        opts.add(0, new Map<String, Object>{ 'label' => String.join(fits, ' and '), 'value' => text.replace(part, String.join(all, '; ')), 'detail' => 'All of them' });
+                    }
+                    questions.add(new Map<String, Object>{ 'kind' => fits.isEmpty() ? 'Fix' : 'Clarify', 'input' => inputName,
+                        'prompt' => fits.isEmpty() ? '"' + v + '" is not a value of any setting of this offer. Which setting is it for?' : 'Which setting is "' + v + '" for?', 'options' => opts,
+                        'suggested' => opts.isEmpty() ? null : ((Map<String, Object>) opts[0]).get('value') });
+                    continue;
+                }
+            }
             EsmCwSettings.Setting hit = null; Id hitProduct = null;
             for (Id pid : productIds) for (EsmCwSettings.Setting s : E.settingsOf(pid)) if (s.label.equalsIgnoreCase(k) || s.code.equalsIgnoreCase(k)) { hit = s; hitProduct = pid; }
             if (hit == null) {

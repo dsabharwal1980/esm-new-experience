@@ -10,6 +10,7 @@
  *   POST /esmharness/v1/read                 {quoteId, capability, inputs, selection}
  *   POST /esmharness/v1/prepare              {quoteId, capability, inputs, answers, remember, request, selection}
  *   POST /esmharness/v1/apply|discard|undo   {runId}
+ *   POST /esmharness/v1/plan                 {quoteId?, fileName, text | rows, customer?}: a customer document as a plan of changes
  */
 @RestResource(urlMapping='/esmharness/v1/*')
 global with sharing class EsmHarnessApi {
@@ -33,6 +34,8 @@ global with sharing class EsmHarnessApi {
                 if (a == 'inbox') return inbox();
                 if (a == 'me') return me();
                 if (a == 'views') return EsmHarnessViews.all(params.get('quoteId'));
+                if (a == 'people') return EsmHarnessViews.people(params.get('search'));
+                if (a == 'shares') return EsmHarnessViews.sharesOf((Id) params.get('id'));
                 if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
@@ -42,8 +45,9 @@ global with sharing class EsmHarnessApi {
                 if (a == 'ask') return ask(quoteId, str(body.get('text')), body.get('selection'));
                 if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
                 if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
-                if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shared') == true, body.get('allQuotes') == true);
-                if (a == 'shareview') { EsmHarnessViews.share((Id) str(body.get('id')), body.get('shared') == true); return new Map<String, Object>{ 'ok' => true }; }
+                if (a == 'plan') return EsmHarnessDocument.plan(quoteId, body);
+                if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
+                if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
                 if (a == 'openview') {
                     Map<String, Object> r = EsmHarnessViews.recipe((Id) str(body.get('id')));
@@ -259,7 +263,16 @@ global with sharing class EsmHarnessApi {
     static Map<String, Object> prepare(String quoteId, String capability, Map<String, Object> body, Object selection) {
         Map<String, Object> inputs = new Map<String, Object>(mapOf(body.get('inputs')));
         if (body.get('answers') instanceof Map<String, Object>) inputs.put('answers', body.get('answers'));
-        if (body.get('remember') instanceof List<Object>) inputs.put('remember', body.get('remember'));
+        List<Object> remember = body.get('remember') instanceof List<Object> ? new List<Object>((List<Object>) body.get('remember')) : new List<Object>();
+        // a follow-up answer keeps what the person asked to remember from the earlier answers of the same change
+        if (body.get('replaces') != null) {
+            List<ESM_Harness_Run__c> prev = [SELECT Preview__c FROM ESM_Harness_Run__c WHERE Id = :str(body.get('replaces')) WITH USER_MODE];
+            if (!prev.isEmpty() && String.isNotBlank(prev[0].Preview__c)) {
+                Object pv = ((Map<String, Object>) JSON.deserializeUntyped(prev[0].Preview__c)).get('vars');
+                if (pv instanceof Map<String, Object> && ((Map<String, Object>) pv).get('remember') instanceof List<Object>) remember.addAll((List<Object>) ((Map<String, Object>) pv).get('remember'));
+            }
+        }
+        if (!remember.isEmpty()) inputs.put('remember', remember);
         EsmHarness.Context c = context(quoteId, selection, str(body.get('request')));
         Map<String, Object> v = EsmHarness.prepare(capability, inputs, c);
         if (body.get('replaces') != null) EsmHarness.supersede((Id) str(body.get('replaces')), (Id) String.valueOf(v.get('runId')));
@@ -267,7 +280,7 @@ global with sharing class EsmHarnessApi {
     }
 
     static EsmHarness.Context context(String quoteId, Object selection, String request) {
-        EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
+        EsmHarness.Context c = new EsmHarness.Context(String.isBlank(quoteId) ? null : quoteId, 'IDE', SURFACE);
         c.request = request;
         if (selection instanceof List<Object> && !((List<Object>) selection).isEmpty()) c.vars.put('selection', selection);
         return c;

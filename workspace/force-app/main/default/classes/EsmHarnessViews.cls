@@ -1,7 +1,8 @@
 /**
  * Saved views ("My views"): a person pins an answer they want to come back to. A saved view keeps its recipe (the question, and the Read
- * capability with its inputs), not a snapshot: opening it reads the live quote again, with the opener's own access. A view can be shared;
- * shared views are listed for everyone, and are still read with each person's own access. Only reads can be saved.
+ * capability with its inputs), not a snapshot: opening it reads the live quote again, with the opener's own access. Views are private;
+ * the owner shares one with chosen people or public groups through Salesforce sharing (read only), so Salesforce decides who sees it.
+ * What a shared view shows is still read with each person's own access. Only reads can be saved.
  */
 public with sharing class EsmHarnessViews {
 
@@ -13,27 +14,74 @@ public with sharing class EsmHarnessViews {
             : [SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE OwnerId = :me AND (Quote__c = :quoteId OR Quote__c = null) WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30];
         for (ESM_Workspace_View__c v : own)
             mine.add(row(v, null));
-        for (ESM_Workspace_View__c v : new SharedReader().doViews(quoteId)) shared.add(row(v, v.Owner.Name));
+        // views others shared with me (or with a group I am in): Salesforce sharing decides which ones I can see
+        List<ESM_Workspace_View__c> others = String.isBlank(quoteId)
+            ? [SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate, Owner.Name FROM ESM_Workspace_View__c WHERE OwnerId != :me WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20]
+            : [SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate, Owner.Name FROM ESM_Workspace_View__c WHERE OwnerId != :me AND (Quote__c = :quoteId OR Quote__c = null) WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
+        for (ESM_Workspace_View__c v : others) shared.add(row(v, v.Owner.Name));
         return new Map<String, Object>{ 'mine' => mine, 'shared' => shared };
     }
 
-    public static Map<String, Object> save(String quoteId, String title, String capability, Object inputs, Boolean shared, Boolean allQuotes) {
+    public static Map<String, Object> save(String quoteId, String title, String capability, Object inputs, Object shareWith, Boolean allQuotes) {
         EsmHarness.Capability c = EsmHarness.capability(capability);
         if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can be saved; a change is prepared again when needed.');
         String name = String.isBlank(title) ? c.label : title.trim();
         ESM_Workspace_View__c v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true ? null : quoteId,
             Recipe__c = JSON.serialize(new Map<String, Object>{ 'capability' => c.name, 'inputs' => inputs == null ? new Map<String, Object>() : inputs }),
-            Shared__c = shared == true, Pinned__c = allQuotes == true);
+            Shared__c = false, Pinned__c = allQuotes == true);
         insert as user v;
+        List<String> withIds = ids(shareWith);
+        if (!withIds.isEmpty()) shareWith(v.Id, withIds);
         return row([SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE Id = :v.Id WITH USER_MODE], null);
     }
 
-    public static void share(Id viewId, Boolean shared) {
+    /** Shares a view with exactly these people and public groups (read only); an empty list makes it private again. Owner only. */
+    public static Map<String, Object> shareWith(Id viewId, List<String> userOrGroupIds) {
         ESM_Workspace_View__c v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
         if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved a view can share it.');
-        v.Shared__c = shared == true;
+        Set<String> want = new Set<String>(userOrGroupIds);
+        want.remove(UserInfo.getUserId());
+        List<ESM_Workspace_View__Share> drop = new List<ESM_Workspace_View__Share>();
+        Set<String> have = new Set<String>();
+        for (ESM_Workspace_View__Share sh : [SELECT Id, UserOrGroupId FROM ESM_Workspace_View__Share WHERE ParentId = :viewId AND RowCause = 'Manual']) {
+            if (want.contains(sh.UserOrGroupId)) have.add(sh.UserOrGroupId); else drop.add(sh);
+        }
+        List<ESM_Workspace_View__Share> add = new List<ESM_Workspace_View__Share>();
+        for (String id : want) if (!have.contains(id)) add.add(new ESM_Workspace_View__Share(ParentId = viewId, UserOrGroupId = id, AccessLevel = 'Read', RowCause = 'Manual'));
+        if (!drop.isEmpty()) delete drop;
+        if (!add.isEmpty()) insert add;
+        v.Shared__c = !want.isEmpty();
         update as user v;
+        return sharesOf(viewId);
     }
+
+    /** Who a view is shared with: names of the people and groups. Owner only. */
+    public static Map<String, Object> sharesOf(Id viewId) {
+        ESM_Workspace_View__c v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
+        if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved a view can see who it is shared with.');
+        Set<Id> ids = new Set<Id>();
+        for (ESM_Workspace_View__Share sh : [SELECT UserOrGroupId FROM ESM_Workspace_View__Share WHERE ParentId = :viewId AND RowCause = 'Manual']) ids.add(sh.UserOrGroupId);
+        List<Object> out = new List<Object>();
+        for (User u : [SELECT Id, Name, Title FROM User WHERE Id IN :ids]) out.add(new Map<String, Object>{ 'id' => u.Id, 'name' => u.Name, 'detail' => u.Title, 'kind' => 'person' });
+        for (Group g : [SELECT Id, Name FROM Group WHERE Id IN :ids]) out.add(new Map<String, Object>{ 'id' => g.Id, 'name' => g.Name, 'detail' => 'Group', 'kind' => 'group' });
+        return new Map<String, Object>{ 'with' => out };
+    }
+
+    /** People who can use the workspace, and public groups, to share with. */
+    public static Map<String, Object> people(String words) {
+        String w = '%' + (words == null ? '' : words.trim()) + '%';
+        Id me = UserInfo.getUserId();
+        Set<Id> withAccess = new Set<Id>();
+        for (PermissionSetAssignment a : [SELECT AssigneeId FROM PermissionSetAssignment WHERE PermissionSet.Name = 'ESM_Agentic_Workspace_Access' LIMIT 2000]) withAccess.add(a.AssigneeId);
+        List<Object> out = new List<Object>();
+        for (User u : [SELECT Id, Name, Title FROM User WHERE IsActive = true AND UserType = 'Standard' AND Id != :me AND Id IN :withAccess AND Name LIKE :w ORDER BY Name LIMIT 15])
+            out.add(new Map<String, Object>{ 'id' => u.Id, 'name' => u.Name, 'detail' => u.Title, 'kind' => 'person' });
+        for (Group g : [SELECT Id, Name FROM Group WHERE Type = 'Regular' AND Name LIKE :w ORDER BY Name LIMIT 10])
+            out.add(new Map<String, Object>{ 'id' => g.Id, 'name' => g.Name, 'detail' => 'Group', 'kind' => 'group' });
+        return new Map<String, Object>{ 'people' => out };
+    }
+
+    static List<String> ids(Object o) { List<String> out = new List<String>(); if (o instanceof List<Object>) for (Object x : (List<Object>) o) if (x != null) out.add(String.valueOf(x)); return out; }
 
     public static void remove(Id viewId) {
         ESM_Workspace_View__c v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
@@ -44,7 +92,6 @@ public with sharing class EsmHarnessViews {
     /** Opens a saved view: its recipe is read again on the quote, live. A view saved for all quotes is read on the quote that is open. */
     public static Map<String, Object> recipe(Id viewId) {
         List<ESM_Workspace_View__c> vs = [SELECT Id, Name, Recipe__c, Quote__c FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
-        if (vs.isEmpty()) vs = new SharedReader().doById(viewId);
         if (vs.isEmpty()) throw new EsmHarness.HarnessException('That view is no longer there.');
         Map<String, Object> r = (Map<String, Object>) JSON.deserializeUntyped(vs[0].Recipe__c);
         r.put('name', vs[0].Name); r.put('quoteId', vs[0].Quote__c);
@@ -57,20 +104,4 @@ public with sharing class EsmHarnessViews {
             'shared' => v.Shared__c, 'allQuotes' => v.Quote__c == null, 'owner' => owner, 'created' => v.CreatedDate };
     }
 
-    /**
-     * Views other people chose to share. Views are private records; this reads only the ones marked shared, and only their recipe and
-     * name. What a shared view shows is still read with the opener's own access.
-     */
-    without sharing class SharedReader {
-        List<ESM_Workspace_View__c> doViews(String quoteId) {
-            Id me = UserInfo.getUserId();
-            if (String.isBlank(quoteId)) return [SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate, Owner.Name FROM ESM_Workspace_View__c
-                    WHERE Shared__c = true AND OwnerId != :me ORDER BY CreatedDate DESC LIMIT 20];
-            return [SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate, Owner.Name FROM ESM_Workspace_View__c
-                    WHERE Shared__c = true AND OwnerId != :me AND (Quote__c = :quoteId OR Quote__c = null) ORDER BY CreatedDate DESC LIMIT 20];
-        }
-        List<ESM_Workspace_View__c> doById(Id viewId) {
-            return [SELECT Id, Name, Recipe__c, Quote__c FROM ESM_Workspace_View__c WHERE Id = :viewId AND Shared__c = true];
-        }
-    }
 }

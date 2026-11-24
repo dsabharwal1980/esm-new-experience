@@ -33,8 +33,9 @@ public with sharing class EsmHarnessLearning {
         for (Object o : (List<Object>) rem) {
             if (!(o instanceof Map<String, Object>)) continue;
             Map<String, Object> m = (Map<String, Object>) o;
+            // the person asked for it: it applies to them from now on (still checked against real records every time)
             Id rid = confirm(String.valueOf(m.get('kind')), String.valueOf(m.get('phrase')), m.get('context') == null ? null : String.valueOf(m.get('context')),
-                             m.get('means'), m.get('label') == null ? null : String.valueOf(m.get('label')), 'Answered in the workspace');
+                             m.get('means'), m.get('label') == null ? null : String.valueOf(m.get('label')), 'Remembered at the person\'s request', true);
             if (rid != null) used.add(rid);
         }
         vars.put('learnedRules', used);
@@ -42,7 +43,9 @@ public with sharing class EsmHarnessLearning {
     }
 
     /** Adds one confirmation to the rule for a phrase (creating a Candidate), graduating it after GRADUATE confirmations. */
-    public static Id confirm(String kind, String phrase, String context, Object means, String label, String evidence) {
+    public static Id confirm(String kind, String phrase, String context, Object means, String label, String evidence) { return confirm(kind, phrase, context, means, label, evidence, false); }
+    /** explicit: the person ticked "Remember", so their own rule is active at once; otherwise it graduates after GRADUATE confirmations */
+    public static Id confirm(String kind, String phrase, String context, Object means, String label, String evidence, Boolean explicit) {
         String p = norm(phrase);
         if (String.isBlank(p) || String.isBlank(kind) || means == null) return null;
         String ctxKey = context == null ? null : norm(context);
@@ -52,12 +55,13 @@ public with sharing class EsmHarnessLearning {
         String line = System.now().format('yyyy-MM-dd HH:mm') + ' · ' + (evidence == null ? 'confirmed' : evidence);
         if (ex.isEmpty()) {
             ESM_Harness_Learned_Rule__c r = new ESM_Harness_Learned_Rule__c(Kind__c = kind, Phrase__c = p, Context__c = ctxKey, Means__c = meansJson,
-                Means_Label__c = label == null ? null : label.left(255), Seen__c = 1, Status__c = GRADUATE <= 1 ? 'Active' : 'Candidate', Scope__c = 'User', Evidence__c = line);
+                Means_Label__c = label == null ? null : label.left(255), Seen__c = 1, Status__c = explicit || GRADUATE <= 1 ? 'Active' : 'Candidate', Scope__c = 'User', Evidence__c = line);
             insert as user r;
             return r.Id;
         }
         ESM_Harness_Learned_Rule__c r = ex[0];
-        if (r.Means__c != meansJson) { r.Means__c = meansJson; r.Seen__c = 1; r.Status__c = 'Candidate'; r.Means_Label__c = label == null ? null : label.left(255); }
+        if (r.Means__c != meansJson) { r.Means__c = meansJson; r.Seen__c = 1; r.Status__c = explicit ? 'Active' : 'Candidate'; r.Means_Label__c = label == null ? null : label.left(255); }
+        else if (explicit && r.Status__c == 'Candidate') { r.Seen__c = (r.Seen__c == null ? 0 : r.Seen__c) + 1; r.Status__c = 'Active'; }
         else r.Seen__c = (r.Seen__c == null ? 0 : r.Seen__c) + 1;
         if (r.Status__c == 'Candidate' && r.Seen__c >= GRADUATE) r.Status__c = 'Active';
         r.Evidence__c = ((r.Evidence__c == null ? '' : r.Evidence__c + '\n') + line).right(30000);

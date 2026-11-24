@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FileText, Loader2, Search, Sparkles, Users } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users } from 'lucide-react';
+import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { ThreePanels } from './Shell';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
@@ -22,6 +23,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [views, setViews] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [text, setText] = useState('');
+  const [newQuote, setNewQuote] = useState(false);
+  const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(null));
   useEffect(() => {
     harness.inbox().then(setInbox).catch((e) => setError(String(e.message ?? e)));
     harness.views().then(setViews).catch(() => undefined);
@@ -64,6 +67,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Today</p>
         <span className="flex items-center gap-2 rounded-lg bg-blue-50/60 px-2 py-1.5 font-medium"><CalendarCheck className="size-4 text-brand" />My day</span>
+        <button onClick={() => setNewQuote(true)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50"><FilePlus2 className="size-4 text-gray-500" />New quote from a document</button>
       </div>
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Quotes</p>
@@ -106,7 +110,15 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
           </h1>
         )}
         <p className="text-gray-600">Prepared from your recent quotes: changes waiting for you, work in progress, discount approvals and quote checks.</p>
+        {!plan && !newQuote && <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand" onClick={() => setNewQuote(true)}><FilePlus2 className="size-4 text-brand" />New quote from a document</button>}
       </div>
+      {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => setPlan(null)} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
+      {!plan && newQuote && (
+        <section className="grid gap-2">
+          <div className="flex items-center justify-between"><h2 className="font-semibold">New quote from a customer document</h2><button className="text-xs text-gray-500 hover:underline" onClick={() => setNewQuote(false)}>Cancel</button></div>
+          <PlanFromDocument quoteId={null} onPlan={(p) => { setPlan(p); setNewQuote(false); }} />
+        </section>
+      )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       <ol className="grid gap-2">
         {rows.map((g, n) => (

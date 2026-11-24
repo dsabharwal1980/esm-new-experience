@@ -5,6 +5,8 @@ import HarnessCard from './HarnessCard';
 import CapabilityForm from './CapabilityForm';
 import MyDay, { type Open } from './MyDay';
 import SavedViews from './SavedViews';
+import ShareDialog from './ShareDialog';
+import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { ThreePanels, TopBar } from './Shell';
 import { Card, btn } from './ui';
@@ -52,6 +54,10 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
   const [form, setForm] = useState<Capability | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
+  const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
+  const [fromDoc, setFromDoc] = useState(false);
+  const [sharing, setSharing] = useState<SavedView | null>(null);
+  const refreshBriefing = () => harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
   const refreshRuns = useCallback(() => harness.runs(quoteId).then(setRuns).catch(() => undefined), [quoteId]);
@@ -99,7 +105,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
       ? harness.read(quoteId, a.result.capability!, { ...(a.result.inputs ?? {}), [input]: o.value })
       : harness.prepare(quoteId, a.result.capability!, (a.result.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, rem, a.result.runId)), o.label);
   };
-  const changes = catalog.filter((c) => c.kind !== 'Read');
+  const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start');
   const views = catalog.filter((c) => c.kind === 'Read');
   const waiting = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question').slice(0, 3);
   const totals = briefing?.overview?.data as Record<string, any> | undefined;
@@ -113,7 +119,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
       onOpen={(v) => run(() => harness.openView(quoteId, v.id), v.name)}
-      onShare={(v) => harness.shareView(v.id, !v.shared).then(refreshViews).catch((e) => setError(String(e.message ?? e)))}
+      onShare={(v) => setSharing(v)}
       onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} />
   );
 
@@ -152,6 +158,9 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
         </ul>
       )}
 
+      {plan && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} />}
+      {!plan && fromDoc && <Card icon={LayoutGrid} title="Add from a customer document" subtitle="Sites and services from an RFP, site list or email, as steps you apply one by one"
+        actions={<button className="text-xs text-gray-500 hover:underline" onClick={() => setFromDoc(false)}>Cancel</button>}><PlanFromDocument quoteId={quoteId} onPlan={(p) => { setPlan(p); setFromDoc(false); }} /></Card>}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
@@ -161,7 +170,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
           onApply={() => a.result.runId && run(() => harness.apply(quoteId, a.result.runId!))}
           onDiscard={() => a.result.runId && run(() => harness.discard(quoteId, a.result.runId!))}
           onUndo={() => a.result.runId && run(() => harness.undo(quoteId, a.result.runId!))}
-          onSave={async (name, shared, all) => { await harness.saveView(quoteId, name, a.result.capability!, (a.result.inputs ?? {}) as Record<string, unknown>, shared, all); refreshViews(); }} />
+          onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result.capability!, (a.result.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
@@ -173,6 +182,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
             </button>
           ))}
         </div>
+        <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setFromDoc(true)}>Add sites and services from a document</button>
         <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all (${catalog.length})`}</button>
       </Card>
 
@@ -197,6 +207,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
   return (
     <>
       <ThreePanels left={left} center={center} right={right} />
+      {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
         <CapabilityForm capability={form} busy={busy} onClose={() => setForm(null)}
           onRun={(inputs) => { const c = form; setForm(null); run(() => (c.kind === 'Read' ? harness.read(quoteId, c.name, inputs) : harness.prepare(quoteId, c.name, inputs)), c.label); }} />

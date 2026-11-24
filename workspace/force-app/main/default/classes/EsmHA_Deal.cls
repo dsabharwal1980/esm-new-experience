@@ -1,0 +1,94 @@
+/**
+ * Harness adapter: a new deal (the one change that runs before there is a quote).
+ *   customer (ground)  the customer by name, or the one a document names; asks when several match
+ *   preview  (try)     customer, opportunity (the open one, a chosen one, or a new one), quote name, price list; nothing is created
+ *   create   (apply)   ESM's create-quote action; returns the new quote
+ *   remove   (undo)    the empty quote goes again, and the opportunity when the deal created it
+ *   verify             the quote exists, as an Enterprise Quote for that customer
+ */
+public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
+    static EsmHarnessEsm E { get { return EsmHarnessEsm.svc; } }
+
+    public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
+        switch on op {
+            when 'customer' { return customer(str(input.get('customer')), str(input.get('document'))); }
+            when 'preview' { return preview(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
+            when 'create' { return create(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
+            when 'remove' { Map<String, Object> c = EsmHA_Offer.mapOf(input.get('created')); E.deleteQuote(str(c.get('quoteId')), c.get('newOpportunity') == true ? str(c.get('opportunityId')) : null); return new Map<String, Object>{ 'removed' => true }; }
+            when 'verify' { return verify(EsmHA_Offer.mapOf(input.get('created'))); }
+        }
+        throw new EsmHarness.HarnessException('EsmHA_Deal has no operation ' + op);
+    }
+
+    Map<String, Object> customer(String words, String document) {
+        String w = String.isBlank(words) ? customerIn(document) : words;
+        if (String.isBlank(w)) return question('Clarify', 'customer', 'Which customer is the quote for?', new List<Object>());
+        List<Object> hits = E.accounts(w);
+        Map<String, Object> exact = null;
+        for (Object o : hits) if (String.valueOf(((Map<String, Object>) o).get('name')).equalsIgnoreCase(w.trim())) exact = (Map<String, Object>) o;
+        if (exact == null && hits.size() == 1) exact = (Map<String, Object>) hits[0];
+        if (exact != null) return new Map<String, Object>{ 'id' => exact.get('id'), 'name' => exact.get('name'), 'quotes' => exact.get('quotes'), 'label' => String.valueOf(exact.get('name')) };
+        List<Object> options = new List<Object>();
+        for (Object o : hits) { Map<String, Object> a = (Map<String, Object>) o; options.add(new Map<String, Object>{ 'label' => a.get('name'), 'value' => a.get('name'), 'detail' => (a.get('city') == null ? '' : a.get('city') + ' · ') + a.get('quotes') + ' quotes' }); }
+        return question(hits.isEmpty() ? 'Fix' : 'Clarify', 'customer', hits.isEmpty() ? 'No customer matches "' + w + '". What is the customer called in Salesforce?' : 'Which customer do you mean by "' + w + '"?', options);
+    }
+
+    /** The customer a document names: the longest account name (with an opportunity) found in its text. */
+    public static String customerIn(String text) {
+        if (String.isBlank(text)) return null;
+        String t = text.toLowerCase(), best = null;
+        for (Account a : [SELECT Name FROM Account WHERE Id IN (SELECT AccountId FROM Opportunity) WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 2000]) {
+            String n = a.Name.toLowerCase();
+            if (n.length() >= 4 && t.contains(n) && (best == null || a.Name.length() > best.length())) best = a.Name;
+        }
+        return best;
+    }
+
+    /** Which opportunity: the named one, the only open one, or a new one named after the quote. */
+    Map<String, Object> opportunityFor(Map<String, Object> account, String words, String quoteName) {
+        List<Object> opps = E.opportunities(String.valueOf(account.get('id')));
+        Boolean wantsNew = String.isNotBlank(words) && words.trim().toLowerCase().startsWith('new');
+        if (!wantsNew) {
+            for (Object o : opps) { Map<String, Object> op = (Map<String, Object>) o;
+                if (String.isNotBlank(words) && String.valueOf(op.get('name')).toLowerCase().contains(words.trim().toLowerCase())) return new Map<String, Object>{ 'id' => op.get('id'), 'name' => op.get('name') }; }
+            if (String.isBlank(words) && opps.size() == 1) { Map<String, Object> op = (Map<String, Object>) opps[0]; return new Map<String, Object>{ 'id' => op.get('id'), 'name' => op.get('name') }; }
+        }
+        String name = wantsNew && words.trim().length() > 4 && words.contains(':') ? words.substringAfter(':').trim() : (String.isBlank(quoteName) ? account.get('name') + ' – new opportunity' : quoteName);
+        return new Map<String, Object>{ 'id' => null, 'name' => name, 'isNew' => true, 'open' => opps.size() };
+    }
+
+    static String nameFor(Map<String, Object> account, String quoteName) {
+        return String.isNotBlank(quoteName) ? quoteName.trim().left(80) : (account.get('name') + ' – ' + System.today().format()).left(80);
+    }
+
+    Map<String, Object> preview(Map<String, Object> account, String opportunity, String quoteName) {
+        Map<String, Object> opp = opportunityFor(account, opportunity, quoteName);
+        String name = nameFor(account, quoteName);
+        List<Object> facts = new List<Object>{ 'Customer: ' + account.get('name') + ' (' + account.get('quotes') + ' quotes so far)',
+            opp.get('isNew') == true ? 'A new opportunity "' + opp.get('name') + '"' + (Integer.valueOf(opp.get('open')) > 0 ? ' (' + opp.get('open') + ' open ones exist; name one to use it instead)' : '') : 'On the opportunity ' + opp.get('name'),
+            'ESM creates the Enterprise Quote "' + name + '" on the B2B price list', 'Undo removes the empty quote again' };
+        return new Map<String, Object>{ 'kind' => 'deal', 'title' => 'New quote for ' + account.get('name'), 'facts' => facts, 'quoteName' => name, 'opportunity' => opp };
+    }
+
+    Map<String, Object> create(Map<String, Object> account, String opportunity, String quoteName) {
+        Map<String, Object> opp = opportunityFor(account, opportunity, quoteName);
+        Map<String, Object> b = new Map<String, Object>{ 'accountId' => account.get('id'), 'quoteName' => nameFor(account, quoteName) };
+        if (opp.get('id') != null) b.put('opportunityId', opp.get('id')); else b.put('newOpportunity', new Map<String, Object>{ 'name' => opp.get('name') });
+        Map<String, Object> out = E.createQuote(b);
+        return new Map<String, Object>{ 'quoteId' => out.get('quoteId'), 'opportunityId' => out.get('opportunityId'), 'newOpportunity' => out.get('newOpportunity'), 'name' => b.get('quoteName') };
+    }
+
+    Map<String, Object> verify(Map<String, Object> created) {
+        String id = str(created.get('quoteId'));
+        List<Quote> qs = id == null ? new List<Quote>() : [SELECT Name, Account.Name, Opportunity.Account.Name FROM Quote WHERE Id = :id WITH USER_MODE];
+        Boolean ok = !qs.isEmpty();
+        return new Map<String, Object>{ 'ok' => ok, 'quoteId' => id, 'details' => ok ? 'The quote "' + qs[0].Name + '" is ready' : 'ESM did not create the quote' };
+    }
+
+    static Map<String, Object> question(String kind, String input, String prompt, List<Object> options) {
+        Map<String, Object> q = new Map<String, Object>{ 'kind' => kind, 'input' => input, 'prompt' => prompt, 'options' => options };
+        if (!options.isEmpty()) q.put('suggested', ((Map<String, Object>) options[0]).get('value'));
+        return new Map<String, Object>{ 'questions' => new List<Object>{ q } };
+    }
+    static String str(Object o) { return o == null || String.isBlank(String.valueOf(o)) ? null : String.valueOf(o); }
+}
