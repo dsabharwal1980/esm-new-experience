@@ -35,6 +35,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'me') return me();
                 if (a == 'views') return EsmHarnessViews.all(params.get('quoteId'));
                 if (a == 'people') return EsmHarnessViews.people(params.get('search'));
+                if (a == 'options') return EsmHarnessOptions.view(params.get('group'), String.isBlank(params.get('budget')) ? null : Decimal.valueOf(params.get('budget')));
                 if (a == 'shares') return EsmHarnessViews.sharesOf((Id) params.get('id'));
                 if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
@@ -46,6 +47,11 @@ global with sharing class EsmHarnessApi {
                 if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
                 if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
                 if (a == 'plan') return EsmHarnessDocument.plan(quoteId, body);
+                if (a == 'options') {
+                    List<Object> vals = body.get('values') instanceof List<Object> ? (List<Object>) body.get('values') : new List<Object>();
+                    return EsmHarnessOptions.prepare(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), str(body.get('vary')), vals, context(quoteId, body.get('selection'), str(body.get('request'))));
+                }
+                if (a == 'chooseoption') return EsmHarnessOptions.choose(str(body.get('group')), (Id) str(body.get('runId')), new EsmHarness.Context(quoteId, 'IDE', SURFACE));
                 if (a == 'prep') return EsmHarnessPrep.run(String.isBlank(quoteId) ? null : (Id) quoteId);
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
@@ -265,13 +271,14 @@ global with sharing class EsmHarnessApi {
     public static List<Map<String, Object>> runs(String quoteId, Integer n) {
         List<Map<String, Object>> out = new List<Map<String, Object>>();
         Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
-        for (ESM_Harness_Run__c r : [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name FROM ESM_Harness_Run__c
+        for (ESM_Harness_Run__c r : [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name, Option_Group__c, Option_Label__c FROM ESM_Harness_Run__c
                                      WHERE Quote__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT :n]) {
             String title = null;
             try { Map<String, Object> s = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (s != null) title = (String) s.get('title'); } catch (Exception e) { }
             EsmHarness.Capability c = caps.get(r.Capability__c);
             out.add(new Map<String, Object>{ 'runId' => r.Id, 'title' => title != null ? title : (c == null ? r.Capability__c : c.label), 'status' => r.Status__c,
-                'statusWords' => EsmHarness.statusWords(r.Status__c), 'by' => r.CreatedBy.Name, 'via' => r.Caller__c, 'when' => r.CreatedDate });
+                'statusWords' => EsmHarness.statusWords(r.Status__c), 'by' => r.CreatedBy.Name, 'via' => r.Caller__c, 'when' => r.CreatedDate,
+                'optionGroup' => r.Option_Group__c, 'optionLabel' => r.Option_Label__c });
         }
         return out;
     }

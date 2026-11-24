@@ -6,6 +6,7 @@ import CapabilityForm from './CapabilityForm';
 import MyDay, { type Open } from './MyDay';
 import SavedViews from './SavedViews';
 import ShareDialog from './ShareDialog';
+import OptionsBoard from './OptionsBoard';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { ThreePanels, TopBar } from './Shell';
@@ -26,7 +27,7 @@ export default function Workspace() {
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
       <TopBar />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
         : <MyDay onOpen={open} />}
     </div>
   );
@@ -43,7 +44,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${c.badgeLabel?.toLowerCase()})` : ''}.${money} It's on the page.`;
 }
 
-function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }: { quoteId: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
+function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, onHome }: { quoteId: string; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -57,6 +58,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
   const [fromDoc, setFromDoc] = useState(false);
   const [sharing, setSharing] = useState<SavedView | null>(null);
+  const [optionGroup, setOptionGroup] = useState<string | null>(initialOptions ?? null);
   const refreshBriefing = () => harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
@@ -107,7 +109,10 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
   };
   const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start');
   const views = catalog.filter((c) => c.kind === 'Read');
-  const waiting = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question').slice(0, 3);
+  // options prepared together wait as one row
+  const waitingAll = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question');
+  const optionSets = [...new Set(waitingAll.filter((r) => r.optionGroup).map((r) => r.optionGroup!))];
+  const waiting = waitingAll.filter((r) => !r.optionGroup).slice(0, 3);
   const totals = briefing?.overview?.data as Record<string, any> | undefined;
   const money = (n?: number) => (n == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: briefing?.currency || 'EUR' }).format(Number(n)));
   const ready = answers.find((a) => a.result.status === 'Previewed');
@@ -141,8 +146,17 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
         </div>
       )}
 
-      {(waiting.length > 0 || (briefing?.attention?.length ?? 0) > 0) && (
+      {(waiting.length > 0 || optionSets.length > 0 || (briefing?.attention?.length ?? 0) > 0) && (
         <ul className="grid gap-2">
+          {optionSets.filter((g) => g !== optionGroup).map((g) => {
+            const rs = waitingAll.filter((r) => r.optionGroup === g);
+            return (
+              <li key={g} className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
+                <span className="text-blue-900"><span className="font-semibold">{rs.length} options to compare:</span> {rs.map((r) => r.optionLabel).join(' · ')}</span>
+                <button className={btn.neutral} onClick={() => setOptionGroup(g)}>Compare</button>
+              </li>
+            );
+          })}
           {waiting.map((r) => (
             <li key={r.runId} className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
               <span className="text-blue-900"><span className="font-semibold">Waiting for you:</span> {r.title} <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold text-brand">{r.statusWords}</span></span>
@@ -158,6 +172,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
         </ul>
       )}
 
+      {optionGroup && <OptionsBoard quoteId={quoteId} group={optionGroup} onClose={() => setOptionGroup(null)} onDone={() => { setOptionGroup(null); refreshBriefing(); refreshRuns(); }} />}
       {plan && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} />}
       {!plan && fromDoc && <Card icon={LayoutGrid} title="Add from a customer document" subtitle="Sites and services from an RFP, site list or email, as steps you apply one by one"
         actions={<button className="text-xs text-gray-500 hover:underline" onClick={() => setFromDoc(false)}>Cancel</button>}><PlanFromDocument quoteId={quoteId} onPlan={(p) => { setPlan(p); setFromDoc(false); }} /></Card>}
@@ -210,6 +225,7 @@ function QuoteWorkspace({ quoteId, initialRun, initialAsk, initialView, onHome }
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
         <CapabilityForm capability={form} busy={busy} onClose={() => setForm(null)}
+          onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
           onRun={(inputs) => { const c = form; setForm(null); run(() => (c.kind === 'Read' ? harness.read(quoteId, c.name, inputs) : harness.prepare(quoteId, c.name, inputs)), c.label); }} />
       )}
     </>

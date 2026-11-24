@@ -36,7 +36,6 @@ function Avatar({ me, size = 'size-9' }: { me: Me | null; size?: string }) {
 }
 
 export function TopBar({ status }: { status?: string }) {
-  const me = useMe();
   return (
     <header className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2.5">
       <div className="flex items-center gap-2.5">
@@ -48,12 +47,6 @@ export function TopBar({ status }: { status?: string }) {
         <span className="hidden items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Assistant · ESM harness<span className="size-2 rounded-full bg-green-500" title={status ?? 'Ready'} />
         </span>
-        {me && (
-          <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white py-1 pl-1 pr-3">
-            <Avatar me={me} size="size-7" />
-            <span className="grid leading-tight"><span className="text-xs font-semibold">{me.name.split(' ')[0]}</span><span className="text-[10px] text-gray-500">{me.title}</span></span>
-          </span>
-        )}
       </div>
     </header>
   );

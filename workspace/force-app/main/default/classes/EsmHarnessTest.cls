@@ -211,6 +211,27 @@ private class EsmHarnessTest {
 
     /* ------------------------------------------------------------ tests */
 
+    @IsTest static void optionsArePreparedSideBySideAndChoosingOneDiscardsTheRest() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> o = EsmHarnessApi.handle('POST', 'options', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Draft_Discount',
+                'inputs' => new Map<String, Object>{ 'reason' => 'Competitive', 'offer' => 'BT Net Managed' }, 'vary' => 'value', 'values' => new List<Object>{ 3, 4 } });
+            String g = String.valueOf(o.get('group'));
+            System.assertEquals(2, ((List<Object>) o.get('options')).size(), '' + o);
+            Map<String, Object> v = EsmHarnessApi.handle('GET', 'options', new Map<String, String>{ 'group' => g }, null);
+            System.assertEquals(true, v.get('ready'), '' + v);
+            System.assertNotEquals(null, v.get('pick'));
+            Id chosen = (Id) String.valueOf(((Map<String, Object>) ((List<Object>) v.get('options'))[1]).get('runId'));
+            EsmHarnessApi.handle('POST', 'chooseoption', null, new Map<String, Object>{ 'quoteId' => qid, 'group' => g, 'runId' => chosen });
+            Test.stopTest();
+            Integer discarded = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Option_Group__c = :g AND Status__c = 'Discarded'];
+            System.assertEquals(1, discarded, 'the other option is discarded');
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'options', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Draft_Discount', 'vary' => 'value', 'values' => new List<Object>{ 3 } }).get('error'), 'two or three options');
+        }
+    }
+
     @IsTest static void workIsPreparedInAdvanceOnceAndShownOnMyDay() {
         System.runAs(me()) {
             fakes();

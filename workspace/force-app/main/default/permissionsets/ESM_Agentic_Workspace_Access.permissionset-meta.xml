@@ -60,6 +60,10 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>EsmHarnessOptions</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>EsmHA_Catalog</apexClass>
         <enabled>true</enabled>
     </classAccesses>
@@ -135,6 +139,16 @@
         <enabled>true</enabled>
         <name>ESM_Harness_Setting__mdt</name>
     </customMetadataTypeAccesses>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ESM_Harness_Run__c.Option_Group__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>ESM_Harness_Run__c.Option_Label__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
         <field>ESM_Harness_Run__c.Caller__c</field>
