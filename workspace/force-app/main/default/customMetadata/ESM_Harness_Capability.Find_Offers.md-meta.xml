@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Find offers</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Searches the catalog of the quote's price list by words (product name, family or feature), with list prices.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Read</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;search&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;Words to look for, for example \&quot;fibre broadband\&quot;&quot;}, {&quot;name&quot;: &quot;max&quot;, &quot;type&quot;: &quot;number&quot;, &quot;min&quot;: 1, &quot;max&quot;: 25, &quot;default&quot;: 10, &quot;description&quot;: &quot;How many offers at most&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;read&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Catalog&quot;, &quot;op&quot;: &quot;offers&quot;, &quot;input&quot;: {&quot;search&quot;: &quot;${inputs.search}&quot;, &quot;max&quot;: &quot;${inputs.max}&quot;}, &quot;output&quot;: &quot;data&quot;}]</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">offers</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">11</value>
+    </values>
+</CustomMetadata>

@@ -44,11 +44,11 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         String cartId = E.createWorkingCart(quoteId);
         EsmHarness.track(cartId);
         E.addProduct(cartId, String.valueOf(offer.get('pricebookEntryId')), chosen.isEmpty() && promoId == null);
-        QuoteLineItem root = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null ORDER BY CreatedDate DESC LIMIT 1];
+        QuoteLineItem root = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 1];
         List<String> codes = new List<String>(chosen.keySet());
         for (Integer k = 0; k < codes.size(); k++) E.setAttribute(cartId, root.Id, codes[k], String.valueOf(chosen.get(codes[k])), k == codes.size() - 1 && promoId == null);
         if (promoId != null) E.applyPromotion(cartId, promoId);
-        QuoteLineItem priced = [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c FROM QuoteLineItem WHERE Id = :root.Id];
+        QuoteLineItem priced = [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c FROM QuoteLineItem WHERE Id = :root.Id WITH USER_MODE];
         Decimal rec = nz(priced.vlocity_cmt__EffectiveRecurringTotal__c != null ? priced.vlocity_cmt__EffectiveRecurringTotal__c : priced.vlocity_cmt__RecurringCalculatedPrice__c);
         Decimal ot = nz(priced.vlocity_cmt__EffectiveOneTimeTotal__c != null ? priced.vlocity_cmt__EffectiveOneTimeTotal__c : priced.vlocity_cmt__OneTimeCalculatedPrice__c);
         Integer n = elig.get('locations') == null ? 0 : Integer.valueOf(String.valueOf(elig.get('locations')));
@@ -107,7 +107,7 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         Map<String, Object> cart = mapOf(input.get('cart'));
         if (cart.get('cartId') == null) return new Map<String, Object>{ 'discarded' => false };
         String cid = String.valueOf(cart.get('cartId'));
-        List<Quote> wc = [SELECT Id FROM Quote WHERE Id = :cid AND RecordType.DeveloperName = 'WorkingCart' LIMIT 1];
+        List<Quote> wc = [SELECT Id FROM Quote WHERE Id = :cid AND RecordType.DeveloperName = 'WorkingCart' WITH USER_MODE LIMIT 1];
         if (!wc.isEmpty()) E.discardCart(quoteId, wc[0].Id);
         return new Map<String, Object>{ 'discarded' => !wc.isEmpty() };
     }

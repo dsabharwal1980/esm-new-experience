@@ -20,7 +20,7 @@ public with sharing class EsmHX_Status {
             Map<String, Object> r = EsmHarness.view(run, EsmHarness.capabilities().get(run.Capability__c));
             o.json = JSON.serialize(r);
             o.runId = i.runId;
-            o.text = r.get('name') + ': ' + r.get('status') + (r.get('message') == null ? '' : ' · ' + r.get('message'));
+            o.text = '"' + r.get('label') + '": ' + EsmHarness.statusWords(String.valueOf(r.get('status'))) + (r.get('message') == null ? '' : ' · ' + r.get('message'));
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();

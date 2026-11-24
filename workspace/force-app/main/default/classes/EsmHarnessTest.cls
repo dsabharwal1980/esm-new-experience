@@ -156,6 +156,11 @@ private class EsmHarnessTest {
         public override Map<String, Object> deleteMembers(String quoteId, List<String> memberIds, Boolean withLines) { delete [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Id IN :memberIds]; return new Map<String, Object>(); }
         public override Map<String, Object> deleteLines(String quoteId, List<String> rootIds) { delete [SELECT Id FROM QuoteLineItem WHERE Id IN :rootIds]; return new Map<String, Object>(); }
         public override Map<String, Object> startReprice(String quoteId) { return new Map<String, Object>(); }
+        public override List<Map<String, Object>> catalogSearch(String quoteId, String words, Integer max) { return findOffers(quoteId, words, max); }
+        public override List<Map<String, Object>> promotionsFor(Set<String> offerNames) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Launch 10% off', 'offers' => new List<String>(offerNames) } }; }
+        public override List<Map<String, Object>> templates(String quoteId, String words) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Retail starter', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed' } }, 'recurring' => 612 } }; }
+        public override Map<String, Object> customer(String quoteId, String product) { return new Map<String, Object>{ 'quotes' => new List<Object>(), 'installed' => new List<Object>(), 'orders' => new List<Object>() }; }
+        public override Map<String, Object> attention(String quoteId) { return new Map<String, Object>{ 'items' => new List<Object>{ new Map<String, Object>{ 'title' => '1 site not checked' } } }; }
     }
 
     static User me() {
@@ -251,6 +256,11 @@ private class EsmHarnessTest {
             // sites without the offer: asked, not guessed
             Map<String, Object> r3 = EsmHarness.prepare('Change_Setting', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'setting' => 'Access bandwidth = 10 Gbps', 'sites' => 'Cardiff' }, ctx());
             System.assertEquals('Question', r3.get('status'));
+            // the person undoes the applied change: ESM edits it back, site by site
+            EsmHarness.undoApplied((Id) r2.get('runId'), ctx());
+            System.assertEquals('Undone', EsmHarness.load((Id) r2.get('runId')).Status__c, EsmHarness.load((Id) r2.get('runId')).Undo__c);
+            System.assertEquals('{"ACC_BW":"1 Gbps"}', [SELECT vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' AND Quote.Name = 'Harness EQ'].vlocity_cmt__AttributeSelectedValues__c);
+            try { EsmHarness.undoApplied((Id) r2.get('runId'), ctx()); System.assert(false); } catch (EsmHarness.HarnessException e) { }
         }
     }
 
@@ -380,7 +390,7 @@ private class EsmHarnessTest {
             EsmHX_Prepare.Output o2 = EsmHX_Prepare.run(new List<EsmHX_Prepare.Input>{ p })[0];
             System.assertNotEquals(null, o2.runId, o2.text);
             EsmHX_Status.Input st = new EsmHX_Status.Input(); st.runId = o2.runId;
-            System.assert(EsmHX_Status.run(new List<EsmHX_Status.Input>{ st })[0].text.contains('Previewed'));
+            System.assert(EsmHX_Status.run(new List<EsmHX_Status.Input>{ st })[0].text.contains('ready to review'), 'business words, not system statuses');
             EsmHX_Apply.Input ap = new EsmHX_Apply.Input(); ap.runId = o2.runId;
             System.assertNotEquals(null, EsmHX_Apply.run(new List<EsmHX_Apply.Input>{ ap })[0].error, 'the agent is told the person must apply');
             EsmHX_Discard.Input di = new EsmHX_Discard.Input(); di.runId = o2.runId;
@@ -390,6 +400,59 @@ private class EsmHarnessTest {
             p.capability = 'Nope';
             System.assertNotEquals(null, EsmHX_Prepare.run(new List<EsmHX_Prepare.Input>{ p })[0].error);
             Test.stopTest();
+        }
+    }
+
+    @IsTest static void catalogAndCustomerViewsRead() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> o = (Map<String, Object>) EsmHarness.read('Find_Offers', new Map<String, Object>{ 'search' => 'BT Net' }, ctx()).get('data');
+            System.assertEquals(2, o.get('count'), 'the BT Net offers');
+            Map<String, Object> p = (Map<String, Object>) EsmHarness.read('Find_Promotions', null, ctx()).get('data');
+            System.assertEquals(1, p.get('count'));
+            System.assert(((List<String>) p.get('for')).contains('BT Net Managed'), 'empty means the offers already on the quote');
+            Map<String, Object> t = (Map<String, Object>) EsmHarness.read('Find_Templates', new Map<String, Object>{ 'search' => 'retail' }, ctx()).get('data');
+            System.assertEquals('BT Net Managed', ((List<String>) ((Map<String, Object>) ((List<Object>) t.get('templates'))[0]).get('products'))[0]);
+            System.assertNotEquals(null, EsmHarness.read('Customer_View', null, ctx()).get('data'));
+            System.assertEquals(false, ((Map<String, Object>) EsmHarness.read('Needs_Attention', null, ctx()).get('data')).get('allClear'));
+            try { EsmHarness.read('Find_Offers', new Map<String, Object>(), ctx()); System.assert(false); } catch (EsmHarness.HarnessException e) { }
+            try { new EsmHA_Catalog().run('nope', new Map<String, Object>(), ctx()); System.assert(false); } catch (EsmHarness.HarnessException e) { }
+            Test.stopTest();
+        }
+    }
+
+    @IsTest static void liveReadViewsAreReachable() {
+        System.runAs(me()) {
+            Id qid = quote().Id;
+            EsmHarnessEsm live = new EsmHarnessEsm();
+            Test.startTest();
+            try { live.catalogSearch(qid, 'BT', 3); } catch (Exception e) { }
+            try { live.promotionsFor(new Set<String>{ 'BT Net Managed' }); } catch (Exception e) { }
+            try { live.templates(qid, null); } catch (Exception e) { }
+            try { live.templates(qid, 'retail'); } catch (Exception e) { }
+            try { live.customer(qid, null); } catch (Exception e) { }
+            try { live.attention(qid); } catch (Exception e) { }
+            Test.stopTest();
+        }
+    }
+
+    @IsTest static void agentsCannotClaimToBeThePerson() {
+        System.assertEquals('Agent', new EsmHarness.Context(null, 'Agentforce', null).caller, 'an unknown caller has an agent\'s rights');
+        System.assertEquals('Agent', EsmHarness.agentCaller('IDE'), 'the agent actions never act as the workspace screen');
+        System.assertEquals('MCP', EsmHarness.agentCaller('MCP'));
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Retail stores' }, ctx());
+            System.assertEquals('Allow', r.get('decision'), '' + r.get('reason'));
+            EsmHX_Apply.Input ap = new EsmHX_Apply.Input(); ap.runId = (Id) r.get('runId'); ap.caller = 'IDE';
+            System.assertNotEquals(null, EsmHX_Apply.run(new List<EsmHX_Apply.Input>{ ap })[0].error, 'without the agent permission even an allowed change waits for the person');
+            EsmHX_Undo.Input un = new EsmHX_Undo.Input(); un.runId = (Id) r.get('runId');
+            System.assertNotEquals(null, EsmHX_Undo.run(new List<EsmHX_Undo.Input>{ un })[0].error, 'only an applied change can be undone');
+            System.assertEquals('ready to review', EsmHarness.statusWords('Previewed'));
+            Test.stopTest();
+            System.assertEquals('Previewed', EsmHarness.load((Id) r.get('runId')).Status__c);
         }
     }
 

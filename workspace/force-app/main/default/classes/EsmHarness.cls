@@ -35,6 +35,17 @@ public with sharing class EsmHarness {
     @TestVisible static Map<String, Adapter> adapterOverrides = new Map<String, Adapter>();
 
     public static final Set<String> CALLERS = new Set<String>{ 'IDE', 'Agent', 'MCP', 'Test', 'Prepare' };
+    /** The caller for the agent actions: an agent or MCP client can name itself, but can never claim to be the person's workspace screen. */
+    public static String agentCaller(String requested) { return requested == 'MCP' ? 'MCP' : 'Agent'; }
+    /** A run's status in business words, for people (screens, cards, replies). */
+    public static String statusWords(String status) {
+        Map<String, String> w = new Map<String, String>{ 'Question' => 'needs your answer', 'Preparing' => 'being prepared by ESM', 'Previewed' => 'ready to review',
+            'Blocked' => 'stopped by a safety check', 'Failed' => 'could not be prepared', 'No change' => 'nothing to change', 'Applying' => 'being applied',
+            'Verified' => 'applied and checked', 'Mismatch' => 'applied, but the check found a difference', 'Failed, undone' => 'failed and was undone',
+            'Failed, undo incomplete' => 'failed; some steps could not be undone', 'Discarded' => 'discarded', 'Undoing' => 'being undone', 'Undone' => 'undone',
+            'Undo incomplete' => 'partly undone' };
+        return w.containsKey(status) ? w.get(status) : (status == null ? '' : status.toLowerCase());
+    }
 
     public class Context {
         public String quoteId;
@@ -45,7 +56,7 @@ public with sharing class EsmHarness {
         public List<Object> trace = new List<Object>();
         public Context() {}
         public Context(String quoteId, String caller, String surface) {
-            this.quoteId = quoteId; this.caller = CALLERS.contains(caller) ? caller : 'IDE'; this.surface = surface;
+            this.quoteId = quoteId; this.caller = CALLERS.contains(caller) ? caller : 'Agent';   // anything unknown has an agent's rights, never the person's this.surface = surface;
         }
         public void log(String stage, String step, Boolean ok, Long started, String detail) {
             trace.add(new Map<String, Object>{ 'stage' => stage, 'step' => step, 'ok' => ok, 'ms' => System.currentTimeMillis() - started,
@@ -291,6 +302,10 @@ public with sharing class EsmHarness {
             List<Object> after = runChecks(c, 'after_apply', vars, ctx);
             checkResults.addAll(after);
             run.Status__c = ok && !blocked(after) ? 'Verified' : 'Mismatch';
+            vars.put('_done', done);   // kept so the person can undo the change later
+            Map<String, Object> pvDone = (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
+            pvDone.put('vars', strip(vars));
+            run.Preview__c = JSON.serialize(pvDone);
             run.Result__c = JSON.serialize(applied);
             run.Read_Back__c = JSON.serialize(verified);
             run.Message__c = left(ok ? 'Applied and read back' : 'Applied, but the read-back differs from the preview', 255);
@@ -375,25 +390,108 @@ public with sharing class EsmHarness {
     /** Undoes completed apply steps in reverse order, each with its paired undo step through ESM. True when every undo succeeded. */
     @TestVisible static Boolean undo(Capability c, List<Map<String, Object>> done, Map<String, Object> vars, Context ctx, List<Object> undoLog) {
         Boolean clean = true;
-        for (Integer i = done.size() - 1; i >= 0; i--) {
-            Map<String, Object> s = done[i];
-            if (!(s.get('undo') instanceof Map<String, Object>)) { undoLog.add(new Map<String, Object>{ 'step' => stepLabel(s), 'ok' => false, 'detail' => 'No undo defined' }); clean = false; continue; }
-            Map<String, Object> u = (Map<String, Object>) s.get('undo');
-            Long t = System.currentTimeMillis();
-            try {
-                if (s.containsKey('_item')) { vars.put('item', s.get('_item')); vars.put('itemResult', s.get('_result')); }
-                Object input = resolve(u.get('input'), vars);
-                runStep(String.valueOf(u.get('kind')), String.valueOf(u.get('target')), u.get('op') == null ? null : String.valueOf(u.get('op')),
-                        input instanceof Map<String, Object> ? (Map<String, Object>) input : new Map<String, Object>(), ctx, vars);
-                undoLog.add(new Map<String, Object>{ 'step' => stepLabel(s), 'ok' => true });
-                ctx.log('undo', stepLabel(s), true, t, null);
-            } catch (Exception e) {
-                clean = false;
-                undoLog.add(new Map<String, Object>{ 'step' => stepLabel(s), 'ok' => false, 'detail' => e.getMessage().left(200) });
-                ctx.log('undo', stepLabel(s), false, t, e.getMessage());
+        for (Integer i = done.size() - 1; i >= 0; i--) if (!undoOne(done[i], vars, ctx, undoLog)) clean = false;
+        return clean;
+    }
+
+    /** Undoes one completed step (or one item of a "for each" step) with its paired undo step through ESM. */
+    static Boolean undoOne(Map<String, Object> s, Map<String, Object> vars, Context ctx, List<Object> undoLog) {
+        String label = stepLabel(s) + (s.containsKey('_item') ? ' (one item)' : '');
+        if (!(s.get('undo') instanceof Map<String, Object>)) { undoLog.add(new Map<String, Object>{ 'step' => label, 'ok' => false, 'detail' => 'No undo defined' }); return false; }
+        Map<String, Object> u = (Map<String, Object>) s.get('undo');
+        Long t = System.currentTimeMillis();
+        try {
+            if (s.containsKey('_item')) { vars.put('item', s.get('_item')); vars.put('itemResult', s.get('_result')); }
+            Object input = resolve(u.get('input'), vars);
+            runStep(String.valueOf(u.get('kind')), String.valueOf(u.get('target')), u.get('op') == null ? null : String.valueOf(u.get('op')),
+                    input instanceof Map<String, Object> ? (Map<String, Object>) input : new Map<String, Object>(), ctx, vars);
+            undoLog.add(new Map<String, Object>{ 'step' => label, 'ok' => true });
+            ctx.log('undo', label, true, t, null);
+            return true;
+        } catch (Exception e) {
+            undoLog.add(new Map<String, Object>{ 'step' => label, 'ok' => false, 'detail' => e.getMessage().left(200) });
+            ctx.log('undo', label, false, t, e.getMessage());
+            return false;
+        }
+    }
+
+    /* ================================================================== undo an applied change */
+
+    /**
+     * The person undoes a change that was applied: every completed step (each item of a "for each" step) is reversed in reverse order
+     * with its undo step through ESM, a few per background job. An agent may ask only with the agent permission.
+     */
+    public static Map<String, Object> undoApplied(Id runId, Context ctx) {
+        ESM_Harness_Run__c run = load(runId);
+        Capability c = capability(run.Capability__c);
+        if (run.Status__c != 'Verified' && run.Status__c != 'Mismatch') throw new HarnessException('Only an applied change can be undone; this one is ' + run.Status__c.toLowerCase() + '.');
+        if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who made this change can undo it.');
+        if (ctx.caller != 'IDE' && !FeatureManagement.checkPermission('ESM_Harness_Agent_Apply')) throw new HarnessException('Needs the person to undo it in the workspace.');
+        run.Status__c = 'Undoing';
+        run.Message__c = 'Undoing through ESM';
+        update as user run;
+        if (Test.isRunningTest() && runInline) undoNow(run.Id, ctx.caller, ctx.surface);
+        else System.enqueueJob(new UndoJob(run.Id, ctx.caller, ctx.surface));
+        return view(load(run.Id), c);
+    }
+
+    public class UndoJob implements Queueable, Database.AllowsCallouts {
+        Id runId; String caller, surface;
+        public UndoJob(Id runId, String caller, String surface) { this.runId = runId; this.caller = caller; this.surface = surface; }
+        public void execute(QueueableContext qc) { undoNow(runId, caller, surface); }
+    }
+
+    public static void undoNow(Id runId, String caller, String surface) {
+        Long started = System.currentTimeMillis();
+        ESM_Harness_Run__c run = load(runId);
+        if (run.Status__c != 'Undoing') return;
+        Capability c = capability(run.Capability__c);
+        Context ctx = new Context(run.Quote__c, caller, surface);
+        if (String.isNotBlank(run.Trace__c)) ctx.trace = (List<Object>) JSON.deserializeUntyped(run.Trace__c);
+        Map<String, Object> pv = (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
+        Map<String, Object> vars = (Map<String, Object>) pv.get('vars');
+        vars.put('quoteId', run.Quote__c); vars.put('runId', run.Id);
+        List<Map<String, Object>> done = doneOf(c, vars, run);
+        Integer left = vars.get('_undoLeft') == null ? done.size() : Integer.valueOf(String.valueOf(vars.get('_undoLeft')));
+        List<Object> undoLog = String.isBlank(run.Undo__c) ? new List<Object>() : (List<Object>) JSON.deserializeUntyped(run.Undo__c);
+        Integer per = 1;
+        if (System.isQueueable() && AsyncInfo.hasMaxStackDepth()) per = Math.max(1, (Integer) Math.ceil(Decimal.valueOf(left) / Math.max(1, AsyncInfo.getMaximumQueueableStackDepth() - AsyncInfo.getCurrentQueueableStackDepth() + 1)));
+        Integer n = 0;
+        while (left > 0 && (n < per || Test.isRunningTest())) { undoOne(done[left - 1], vars, ctx, undoLog); left--; n++; }
+        run.Undo__c = JSON.serialize(undoLog);
+        run.Trace__c = JSON.serialize(ctx.trace);
+        run.Ms__c = (run.Ms__c == null ? 0 : run.Ms__c) + (System.currentTimeMillis() - started);
+        if (left > 0) {
+            vars.put('_undoLeft', left); pv.put('vars', vars); run.Preview__c = JSON.serialize(pv);
+            run.Message__c = 'Undoing through ESM: ' + (done.size() - left) + ' of ' + done.size() + ' done';
+            update as user run;
+            System.enqueueJob(new UndoJob(run.Id, caller, surface));
+            return;
+        }
+        Boolean clean = true;
+        for (Object o : undoLog) if (((Map<String, Object>) o).get('ok') == false) clean = false;
+        run.Status__c = clean ? 'Undone' : 'Undo incomplete';
+        run.Message__c = clean ? 'Undone through ESM' : 'Some steps could not be undone; see the undo log';
+        update as user run;
+    }
+
+    /** The completed steps of an applied run: as recorded, or rebuilt from the definition and the result (for runs applied before it was recorded). */
+    static List<Map<String, Object>> doneOf(Capability c, Map<String, Object> vars, ESM_Harness_Run__c run) {
+        List<Map<String, Object>> done = new List<Map<String, Object>>();
+        if (vars.get('_done') instanceof List<Object>) { for (Object o : (List<Object>) vars.get('_done')) done.add((Map<String, Object>) o); return done; }
+        for (Object o : c.steps) {
+            Map<String, Object> s = (Map<String, Object>) o;
+            if (String.valueOf(s.get('stage')) != 'apply') continue;
+            if (s.get('each') == null) { if (s.get('output') != null && String.isNotBlank(run.Result__c)) vars.put(String.valueOf(s.get('output')), JSON.deserializeUntyped(run.Result__c)); done.add(s); continue; }
+            Object items = resolve(s.get('each'), vars);
+            List<Object> results = String.isBlank(run.Result__c) ? new List<Object>() : (JSON.deserializeUntyped(run.Result__c) instanceof List<Object> ? (List<Object>) JSON.deserializeUntyped(run.Result__c) : new List<Object>());
+            if (items instanceof List<Object>) for (Integer i = 0; i < ((List<Object>) items).size(); i++) {
+                Map<String, Object> d = new Map<String, Object>(s);
+                d.put('_item', ((List<Object>) items)[i]); d.put('_result', i < results.size() ? results[i] : null);
+                done.add(d);
             }
         }
-        return clean;
+        return done;
     }
 
     /** Throws the preview away: whatever the try stage built (a working cart) is removed through ESM. */

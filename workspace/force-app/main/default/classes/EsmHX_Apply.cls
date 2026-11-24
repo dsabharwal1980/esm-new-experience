@@ -18,11 +18,11 @@ public with sharing class EsmHX_Apply {
         for (Input i : inputs) {
             Output o = new Output();
             try {
-            EsmHarness.Context ctx = new EsmHarness.Context(null, String.isBlank(i.caller) ? 'Agent' : i.caller, i.surface);
+            EsmHarness.Context ctx = new EsmHarness.Context(null, EsmHarness.agentCaller(i.caller), i.surface);
             Map<String, Object> r = EsmHarness.apply((Id) i.runId, ctx);
             o.json = JSON.serialize(r);
             o.runId = i.runId;
-            o.text = 'Applying through ESM in the background (' + r.get('name') + '). The quote is read back when it finishes; the status shows Verified or Mismatch.';
+            o.text = 'Applying "' + r.get('label') + '" through ESM in the background. The quote is read back when it finishes; check its status in a few seconds.';
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();

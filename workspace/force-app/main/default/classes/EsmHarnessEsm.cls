@@ -19,6 +19,12 @@ public virtual with sharing class EsmHarnessEsm {
         return EsmCw_FindProducts.search(quoteId, words, max);
     }
     public virtual Map<String, Object> resolveSettings(Id productId, String text) { return EsmCwSettings.resolve(productId, text); }
+    /** Read views reused from ESM and the app: catalog search with list prices, promotions in date, approved cart templates, the customer, and the quote's checks. */
+    public virtual List<Map<String, Object>> catalogSearch(String quoteId, String words, Integer max) { return EsmCw_FindProducts.search(quoteId, words, max); }
+    public virtual List<Map<String, Object>> promotionsFor(Set<String> offerNames) { return EsmCwPromotions.available(offerNames); }
+    public virtual List<Map<String, Object>> templates(String quoteId, String words) { return String.isBlank(words) ? EsmCwTemplates.all(quoteId) : EsmCwTemplates.search(quoteId, words); }
+    public virtual Map<String, Object> customer(String quoteId, String product) { return EsmQuoteSetup.account(quoteId, product); }
+    public virtual Map<String, Object> attention(String quoteId) { return EsmCoworkerApi.insights(quoteId); }
     public virtual Map<String, Object> matchPromotion(String words, String offer) { return EsmCwPromotions.match(words, offer); }
     public virtual String promotionNames(List<Map<String, Object>> ps) { return EsmCwPromotions.names(ps); }
     public virtual Map<String, Object> eligible(String quoteId, List<String> memberIds, List<String> groupIds, String productCode) {
@@ -71,7 +77,7 @@ public virtual with sharing class EsmHarnessEsm {
     /** ESM's bulk delete of quote members (and their lines when asked). */
     public virtual Map<String, Object> deleteMembers(String quoteId, List<String> memberIds, Boolean withLines) {
         List<Object> ids = new List<Object>(); for (String i : memberIds) ids.add(new Map<String, Object>{ 'Id' => i });
-        String qn = [SELECT Name FROM Quote WHERE Id = :quoteId].Name;
+        String qn = [SELECT Name FROM Quote WHERE Id = :quoteId WITH USER_MODE].Name;
         return EsmHarness.esm.ip('ESM_BulkDeleteMembers', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'SalesQuoteName' => qn, 'memberIds' => ids, 'deleteAssociatedQLI' => withLines });
     }
     public virtual Map<String, Object> removeDiscount(String cartId, String discountId) { return EsmCartApi.removeDiscount(new Map<String, Object>{ 'cartId' => cartId, 'discountId' => discountId }); }

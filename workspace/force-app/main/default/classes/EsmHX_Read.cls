@@ -17,7 +17,7 @@ public with sharing class EsmHX_Read {
     }
 
     static EsmHarness.Context ctx(String quoteId, String caller, String surface, String request, String selection) {
-        EsmHarness.Context c = new EsmHarness.Context(quoteId, String.isBlank(caller) ? 'Agent' : caller, surface);
+        EsmHarness.Context c = new EsmHarness.Context(quoteId, EsmHarness.agentCaller(caller), surface);
         c.request = request;
         if (String.isNotBlank(selection)) { List<Object> sel = new List<Object>(); for (String x : EsmHarness.splitList(selection)) sel.add(x); c.vars.put('selection', sel); }
         return c;

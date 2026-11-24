@@ -17,10 +17,10 @@ public with sharing class EsmHX_Discard {
         for (Input i : inputs) {
             Output o = new Output();
             try {
-            Map<String, Object> r = EsmHarness.discard((Id) i.runId, new EsmHarness.Context(null, String.isBlank(i.caller) ? 'Agent' : i.caller, null));
+            Map<String, Object> r = EsmHarness.discard((Id) i.runId, new EsmHarness.Context(null, EsmHarness.agentCaller(i.caller), null));
             o.json = JSON.serialize(r);
             o.runId = i.runId;
-            o.text = 'Discarded ' + r.get('name') + '. Nothing changed on the quote.';
+            o.text = 'Discarded "' + r.get('label') + '". Nothing changed on the quote.';
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();

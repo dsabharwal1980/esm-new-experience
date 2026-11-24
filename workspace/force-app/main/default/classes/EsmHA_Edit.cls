@@ -102,7 +102,7 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
         for (String c : codes) asked.add(labels.get(c) + ' ' + chosen.get(c));
         Map<String, String> ownerName = new Map<String, String>();
         Set<String> ownerIds = new Set<String>(); for (Object o : owner.values()) ownerIds.add(String.valueOf(o));
-        for (Product2 p : [SELECT Id, Name FROM Product2 WHERE Id IN :ownerIds]) ownerName.put(String.valueOf(p.Id), p.Name);
+        for (Product2 p : [SELECT Id, Name FROM Product2 WHERE Id IN :ownerIds WITH USER_MODE]) ownerName.put(String.valueOf(p.Id), p.Name);
 
         // every target's current configuration and price, in two reads
         List<Object> targets = lns.get('targets') instanceof List<Object> ? (List<Object>) lns.get('targets') : new List<Object>();
@@ -168,7 +168,7 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             setAll(cartId, chosen, owner);
             Map<String, Map<String, String>> after = values(cartId, null, false);
             Decimal ra = 0, oa = 0;
-            for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null]) { ra += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); oa += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
+            for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { ra += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); oa += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
             Decimal dRec = ra - (Decimal) sample.get('monthlyBefore'), dOt = oa - (Decimal) sample.get('oneTimeBefore');
             for (Map<String, Object> t : grp) { recAfter += (Decimal) t.get('monthlyBefore') + dRec; otAfter += (Decimal) t.get('oneTimeBefore') + dOt; t.put('monthlyDelta', dRec); }
             Map<String, Map<String, String>> b0 = cfgOfSig.get(sig);
@@ -201,9 +201,9 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
 
     /** Sets the values on every line of the owning component in the cart; ESM runs its rules on each and prices once at the end. */
     static void setAll(String cartId, Map<String, Object> values, Map<String, Object> owner) {
-        List<QuoteLineItem> cartLines = [SELECT Id, Product2Id, vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId LIMIT 5000];
+        List<QuoteLineItem> cartLines = [SELECT Id, Product2Id, vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId WITH USER_MODE LIMIT 5000];
         Map<String, String> rootByRef = new Map<String, String>();
-        for (QuoteLineItem l : [SELECT Id, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null]) rootByRef.put(l.vlocity_cmt__AssetReferenceId__c, l.Id);
+        for (QuoteLineItem l : [SELECT Id, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) rootByRef.put(l.vlocity_cmt__AssetReferenceId__c, l.Id);
         List<String> codes = new List<String>(values.keySet());
         Integer calls = 0, total = 0;
         for (String code : codes) for (QuoteLineItem l : cartLines) if (String.valueOf(l.Product2Id) == String.valueOf(owner.get(code))) total++;
@@ -275,9 +275,9 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
         List<QuoteLineItem> ls;
         if (byRoots) {
             Set<String> refs = new Set<String>();
-            for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :roots]) refs.add(l.vlocity_cmt__RootItemId__c);
-            ls = [SELECT Product2.Name, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteOrCartId AND vlocity_cmt__RootItemId__c IN :refs ORDER BY vlocity_cmt__LineNumber__c LIMIT 5000];
-        } else ls = [SELECT Product2.Name, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteOrCartId ORDER BY vlocity_cmt__LineNumber__c LIMIT 5000];
+            for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :roots WITH USER_MODE]) refs.add(l.vlocity_cmt__RootItemId__c);
+            ls = [SELECT Product2.Name, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteOrCartId AND vlocity_cmt__RootItemId__c IN :refs WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 5000];
+        } else ls = [SELECT Product2.Name, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteOrCartId WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 5000];
         for (QuoteLineItem l : ls) {
             if (out.containsKey(l.Product2.Name)) continue;
             Map<String, String> m = new Map<String, String>();
@@ -290,7 +290,7 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
 
     static Map<String, String> settingLabels(Set<String> productNames) {
         Map<String, String> out = new Map<String, String>();
-        for (Product2 p : [SELECT Id, Name FROM Product2 WHERE Name IN :productNames LIMIT 60])
+        for (Product2 p : [SELECT Id, Name FROM Product2 WHERE Name IN :productNames WITH USER_MODE LIMIT 60])
             for (EsmCwSettings.Setting s : E.settingsOf(p.Id)) out.put(p.Name + '|' + s.code, s.label);
         return out;
     }
