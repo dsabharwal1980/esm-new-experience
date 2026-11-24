@@ -64,8 +64,20 @@ global with sharing class EsmHarnessApi {
             }
             return new Map<String, Object>{ 'error' => 'Unknown request ' + method + ' ' + a };
         } catch (Exception e) {
-            return new Map<String, Object>{ 'error' => e.getMessage() };
+            return new Map<String, Object>{ 'error' => friendly(e.getMessage()) };
         }
+    }
+
+    /** Whether the person can read ESM's quote data (an ESM licence and permission set). */
+    public static Boolean hasEsmAccess() {
+        Schema.SObjectField f = Schema.SObjectType.Quote.fields.getMap().get('vlocity_cmt__effectiverecurringtotal__c');
+        return f != null && f.getDescribe().isAccessible();
+    }
+    /** ESM data the person cannot read: say so plainly instead of the platform's message. */
+    @TestVisible static String friendly(String m) {
+        if (m != null && m.contains('vlocity_cmt__') && (m.contains('No such column') || m.contains('sObject type') || m.containsIgnoreCase('insufficient access') || m.contains('not supported')))
+            return 'Your user cannot read ESM quote data yet: it needs an ESM licence and the ESM permission sets. Views shared with you still open with the access you have.';
+        return m;
     }
 
     /* ------------------------------------------------------------------ */
@@ -88,8 +100,11 @@ global with sharing class EsmHarnessApi {
      */
     static Map<String, Object> inbox() {
         Id me = UserInfo.getUserId();
-        Map<Id, Quote> quotes = new Map<Id, Quote>([SELECT Id, Name, Status, LastModifiedDate, vlocity_cmt__EffectiveRecurringTotal__c, Opportunity.Account.Name FROM Quote
-            WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :me WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MY_QUOTES]);
+        // the monthly figure is an ESM field: a person without ESM access still gets My day, without it
+        String fields = 'Id, Name, Status, LastModifiedDate, Opportunity.Account.Name' + (hasEsmAccess() ? ', vlocity_cmt__EffectiveRecurringTotal__c' : '');
+        Integer lim = MY_QUOTES;
+        Map<Id, Quote> quotes = new Map<Id, Quote>((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE RecordType.DeveloperName = \'EnterpriseQuote\' AND OwnerId = :me ORDER BY LastModifiedDate DESC LIMIT :lim',
+            new Map<String, Object>{ 'me' => me, 'lim' => lim }, AccessLevel.USER_MODE));
         List<Object> items = new List<Object>();
         Map<Id, Integer> things = new Map<Id, Integer>();
         // changes that wait for the person, or that ESM is still working on (any quote)
@@ -98,7 +113,7 @@ global with sharing class EsmHarnessApi {
         List<ESM_Harness_Run__c> open = [SELECT Id, Quote__c, Capability__c, Status__c, Preview__c, CreatedDate FROM ESM_Harness_Run__c
             WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing', 'Applying', 'Undoing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
         for (ESM_Harness_Run__c r : open) if (!quotes.containsKey(r.Quote__c)) extra.add(r.Quote__c);
-        if (!extra.isEmpty()) quotes.putAll([SELECT Id, Name, Status, LastModifiedDate, vlocity_cmt__EffectiveRecurringTotal__c, Opportunity.Account.Name FROM Quote WHERE Id IN :extra WITH USER_MODE]);
+        if (!extra.isEmpty()) quotes.putAll((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE Id IN :extra', new Map<String, Object>{ 'extra' => extra }, AccessLevel.USER_MODE));
         for (ESM_Harness_Run__c r : open) {
             Quote q = quotes.get(r.Quote__c);
             if (q == null) continue;
@@ -130,7 +145,7 @@ global with sharing class EsmHarnessApi {
         }
         List<Object> mine = new List<Object>();
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
-            'modified' => q.LastModifiedDate, 'monthly' => q.vlocity_cmt__EffectiveRecurringTotal__c, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
+            'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
         Integer total = 0;
         for (Integer n : things.values()) total += n;
         String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');

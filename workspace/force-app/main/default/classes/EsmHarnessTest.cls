@@ -649,6 +649,8 @@ private class EsmHarnessTest {
             System.assertEquals(false, ((Map<String, Object>) b.get('policy')).get('agentMay'), 'without the agent permission the assistant only suggests');
             Map<String, Object> who = EsmHarnessApi.handle('GET', 'me', new Map<String, String>(), null);
             System.assertEquals(UserInfo.getName(), who.get('name'));
+            System.assert(EsmHarnessApi.friendly('No such column \'vlocity_cmt__X__c\' on entity \'Quote\'').contains('ESM licence'));
+            System.assertEquals('other', EsmHarnessApi.friendly('other'));
             System.assertEquals('Suggest', who.get('mode'));
             System.assert(((List<Object>) ((Map<String, Object>) b.get('policy')).get('always')).contains('Creating orders'));
             // Ask: the model understands, the harness does the work
