@@ -7,7 +7,7 @@
  */
 public with sharing class EsmHarnessView {
     public static final Integer TOP = 3;
-    static final Set<String> MONEY = new Set<String>{ 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'total', 'price', 'amount', 'takesoff',
+    static final Set<String> MONEY = new Set<String>{ 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
     static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid' };
     static final List<String> NAME_KEYS = new List<String>{ 'name', 'title', 'label', 'site', 'offer', 'product', 'number', 'key', 'setting', 'component' };
@@ -35,7 +35,7 @@ public with sharing class EsmHarnessView {
                 else if (scalar(v) && !SKIP.contains(k.toLowerCase()) && String.valueOf(v) != c.subtitle) { if (dec(v) != null) numbers.add(k); else texts.add(k); }
             }
             // figures first (numbers and money), then short facts
-            for (String k : numbers) if (c.stats.size() < TOP) stat(c, words(k), value(k, d.get(k)), null);
+            for (String k : numbers) if (c.stats.size() < TOP && dec(d.get(k)) != 0) stat(c, words(k), value(k, d.get(k)), null);
             for (String k : texts) if (c.stats.size() < TOP) stat(c, words(k), value(k, d.get(k)), null);
             if (breakdown != null) breakdownItems(c, words(breakdownKey), breakdown);
             if (rows0 != null) listItems(c, words(listKey), rows0);
@@ -175,8 +175,8 @@ public with sharing class EsmHarnessView {
             Map<String, Object> m = (Map<String, Object>) o;
             String name = first(m, NAME_KEYS), detail = first(m, DETAIL_KEYS), val = null;
             for (String k : m.keySet()) if (MONEY.contains(k.toLowerCase()) && m.get(k) != null) { val = value(k, m.get(k)); break; }
-            if (val == null && m.get('count') != null) val = str(m.get('count'));
-            if (val == null && m.get('sites') != null && scalar(m.get('sites'))) val = m.get('sites') + ' sites';
+            if (val == null && m.get('count') != null) val = value('count', m.get('count'));
+            if (val == null && m.get('sites') != null && scalar(m.get('sites'))) val = value('sites', m.get('sites')) + ' sites';
             if (val != null && name != null && name.contains(val)) val = null;   // the number is already in the title
             item(c, 'utility:record', 'primary', name == null ? title : name, detail, val);
             n++;
@@ -191,11 +191,11 @@ public with sharing class EsmHarnessView {
         Integer n = 0;
         for (String k : m.keySet()) {
             if (n == TOP) break;
-            ESMCardItem it = item(c, 'utility:chart', 'primary', k, null, str(m.get(k)));
+            ESMCardItem it = item(c, 'utility:chart', 'primary', k, title, value('count', m.get(k)));
             if (total > 0) { it.hasBar = true; it.percent = (dec(m.get(k)) * 100 / total).setScale(0); it.barColor = 'primary'; }
             n++;
         }
-        c.itemsTitle = title;
+        if (String.isBlank(c.itemsTitle)) c.itemsTitle = ' ';
     }
 
     static Boolean numericMap(Map<String, Object> m) {
@@ -270,6 +270,10 @@ public with sharing class EsmHarnessView {
     static String value(String key, Object v) {
         if (MONEY.contains(key.toLowerCase()) && dec(v) != null) return EsmHarnessSettings.money(dec(v));
         if (v instanceof Boolean) return (Boolean) v ? 'Yes' : 'No';
+        if ((v instanceof Integer || v instanceof Long || v instanceof Decimal || v instanceof Double) && dec(v) != null) {
+            Decimal x = dec(v);
+            return x == x.round(System.RoundingMode.DOWN) ? EsmHarnessSettings.grouped(x).substringBefore('.') : String.valueOf(x);
+        }
         return str(v);
     }
     static String cap(String s) { return String.isBlank(s) ? s : s.left(1).toUpperCase() + s.substring(1); }

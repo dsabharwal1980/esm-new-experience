@@ -1,0 +1,139 @@
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Info, Loader2, Pencil, Search, type LucideIcon } from 'lucide-react';
+import type { Answer, Option } from '@/api/harness';
+import { WORKING } from '@/api/harness';
+import { Card, btn } from './ui';
+
+/**
+ * One harness result, in the same Lightning style as ESM New Experience: a card with an icon tile, the answer first, the money before
+ * and after, at most three items, a question as choices, one main button, and the reasons only when asked ("Why?").
+ */
+type Props = {
+  answer: Answer;
+  busy?: boolean;
+  onAnswer?: (input: string, option: Option, remember: boolean) => void;
+  onApply?: () => void;
+  onDiscard?: () => void;
+  onUndo?: () => void;
+};
+
+const pill: Record<string, string> = {
+  success: 'bg-green-100 text-green-800',
+  warning: 'bg-amber-100 text-amber-900',
+  error: 'bg-red-100 text-red-800',
+  info: 'bg-blue-50 text-brand',
+};
+const box: Record<string, { cls: string; icon: LucideIcon }> = {
+  success: { cls: 'border-green-200 bg-green-50 text-green-900', icon: CheckCircle2 },
+  warning: { cls: 'border-amber-200 bg-amber-50 text-amber-900', icon: AlertTriangle },
+  error: { cls: 'border-red-200 bg-red-50 text-red-800', icon: AlertTriangle },
+  info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
+};
+
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo }: Props) {
+  const { card, result } = answer;
+  const [why, setWhy] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const status = result.status ?? '';
+  const question = status === 'Question' ? result.questions?.[0] : undefined;
+  const working = WORKING.has(status);
+  const link = card.buttons?.find((b) => b.isLink);
+  const isChange = answer.kind === 'change' || !!result.runId;
+  const callout = box[card.calloutVariant ?? 'info'] ?? box.info;
+
+  const actions = (
+    <span className="flex items-center gap-2">
+      {answer.understood && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
+      {card.hasBadge && (
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.badgeVariant ?? 'info'] ?? pill.info}`}>
+          {working && <Loader2 className="size-3 animate-spin" />}{card.badgeLabel}
+        </span>
+      )}
+    </span>
+  );
+
+  return (
+    <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
+      {card.hasComparison && (
+        <dl className="flex flex-wrap items-end gap-x-8 gap-y-2 rounded border border-gray-200 bg-gray-50 px-3 py-2">
+          <div className="grid gap-0.5"><dt className="text-xs text-gray-500">Now</dt><dd className="font-bold tabular-nums">{card.nowRecurring}</dd><dd className="text-[11px] text-gray-500">{card.nowOneTime}</dd></div>
+          <div className="grid gap-0.5"><dt className="text-xs text-gray-500">After</dt><dd className="font-bold tabular-nums">{card.afterRecurring}</dd><dd className="text-[11px] text-gray-500">{card.afterOneTime}</dd></div>
+          {card.hasDelta && <span className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.deltaVariant ?? 'info']}`}>{card.deltaLabel}</span>}
+        </dl>
+      )}
+
+      {card.hasStats && (
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          {card.stats!.map((s) => (
+            <div key={s.label} className="grid gap-0.5"><dt className="text-xs text-gray-500">{s.label}</dt><dd className="font-bold tabular-nums">{s.value}</dd>{s.detail?.trim() && <dd className="text-[11px] text-gray-500">{s.detail}</dd>}</div>
+          ))}
+        </dl>
+      )}
+
+      {card.hasCallout && (
+        <div className={`flex items-start gap-2 rounded border p-3 ${callout.cls}`}>
+          <callout.icon className="mt-0.5 size-4 shrink-0" />
+          <div><p className="font-semibold">{card.calloutTitle}</p><p>{card.calloutText}</p></div>
+        </div>
+      )}
+
+      {question && onAnswer && (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-2">
+            {(question.options ?? []).filter((o) => o.value !== null).map((o) => (
+              <button key={String(o.value)} className={o.value === question.suggested ? btn.brand : btn.neutral} disabled={busy} onClick={() => onAnswer(question.input, o, remember && !!question.learn)}>
+                {o.label}{o.detail ? <span className="opacity-75">({o.detail})</span> : null}
+              </button>
+            ))}
+          </div>
+          {question.learn && (
+            <label className="flex items-center gap-2 text-xs text-gray-600">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember what "{question.learn.phrase}" means next time
+            </label>
+          )}
+        </div>
+      )}
+
+      {card.hasItems && (
+        <div className="grid gap-1">
+          {card.itemsTitle?.trim() && <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{card.itemsTitle}</p>}
+          <ul className="divide-y divide-gray-100 rounded border border-gray-200">
+            {card.items!.map((it, i) => (
+              <li key={i} className="px-3 py-2">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0"><p className="truncate font-medium">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
+                  {it.value?.trim() && <span className="shrink-0 tabular-nums text-gray-700">{it.value}</span>}
+                </div>
+                {it.hasBar && <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className="h-1.5 rounded-full bg-brand" style={{ width: `${it.percent ?? 0}%` }} /></div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {card.hasNote && card.note?.trim() && <p className="text-xs text-gray-500">{card.note}</p>}
+
+      {card.hasSections && (
+        <div>
+          <button className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline" onClick={() => setWhy(!why)}>
+            {why ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />} Why?
+          </button>
+          {why && card.sections!.map((s) => (
+            <div key={s.title} className="mt-2 rounded border border-gray-200 bg-gray-50 p-3">
+              <p className="text-xs font-semibold text-gray-700">{s.subtitle}</p>
+              <ul className="mt-1 list-disc pl-5 text-xs text-gray-600">{s.body.split('\n').filter(Boolean).map((l, i) => <li key={i}>{l}</li>)}</ul>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(status === 'Previewed' || status === 'Verified' || status === 'Mismatch' || link?.url) && (
+        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3">
+          {link?.url && <a href={link.url} target="_blank" rel="noreferrer" className="mr-auto inline-flex items-center gap-1 text-xs text-brand hover:underline">Open quote <ExternalLink className="size-3.5" /></a>}
+          {status === 'Previewed' && onDiscard && <button className={btn.neutral} disabled={busy} onClick={onDiscard}>Discard</button>}
+          {status === 'Previewed' && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
+          {(status === 'Verified' || status === 'Mismatch') && onUndo && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
+        </footer>
+      )}
+    </Card>
+  );
+}

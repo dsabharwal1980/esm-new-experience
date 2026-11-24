@@ -1,0 +1,54 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { btn } from './ui';
+import type { Capability } from '@/api/harness';
+
+/**
+ * A form built from the capability's definition: one field per declared input, in plain words. Nothing here is specific to a
+ * capability, so a new definition appears here without new code. Values are checked by the harness, which asks when unsure.
+ */
+export default function CapabilityForm({ capability, busy, onClose, onRun }: { capability: Capability; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const inputs = (capability.inputs ?? []).filter((d) => d.type !== 'rows');
+  const missing = inputs.some((d) => d.required && !values[d.name]?.trim());
+  const set = (k: string, v: string) => setValues((p) => ({ ...p, [k]: v }));
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
+      <div className="w-full max-w-lg rounded-md border border-gray-200 bg-white p-5 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="text-base font-bold">{capability.label}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{capability.description}</p>
+          </div>
+          <button onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-muted-foreground" /></button>
+        </div>
+        <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); if (!missing) onRun(Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()))); }}>
+          {inputs.length === 0 && <p className="text-sm text-muted-foreground">Nothing to fill in.</p>}
+          {inputs.map((d) => (
+            <label key={d.name} className="block">
+              <span className="text-sm font-medium text-slate-800">{label(d.name)}{d.required ? ' *' : ''}</span>
+              {d.options && d.options.length > 0 ? (
+                <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)}>
+                  <option value="">Choose…</option>
+                  {d.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : (
+                <input className="mt-1 w-full rounded border border-gray-300 px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)} placeholder={d.description} />
+              )}
+            </label>
+          ))}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className={btn.neutral} onClick={onClose}>Cancel</button>
+            <button type="submit" className={btn.brand} disabled={busy || missing}>{capability.kind === 'Read' ? 'Show' : 'Prepare'}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/** "wholeGroups" -> "Whole groups" */
+function label(name: string) {
+  const w = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}

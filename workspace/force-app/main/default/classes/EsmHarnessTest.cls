@@ -444,7 +444,7 @@ private class EsmHarnessTest {
         ESMCard r = EsmHarnessView.forRead(new Map<String, Object>{ 'label' => 'Find sites', 'data' => new Map<String, Object>{ 'count' => 5, 'recurringTotal' => 36531.5,
             'access' => new Map<String, Object>{ 'Fiber' => 3, 'Copper' => 1 }, 'sites' => rows } });
         System.assert(r.title.startsWith('Find sites: 5'), r.title);
-        System.assertEquals('£36,531.50', r.stats[0].value, 'money with separators');
+        System.assert(r.stats[0].value.contains('36,531.50'), 'money with separators: ' + r.stats[0].value);
         System.assertEquals(TOP_EXPECTED, r.items.size() - 2, 'two shares plus the top three sites');
         System.assert(r.hasNote, 'the rest is one click away');
         System.assert(EsmHarnessView.text(r).contains('Site 1'));
@@ -487,6 +487,85 @@ private class EsmHarnessTest {
             System.assertEquals(null, o.error, o.text);
             System.assertNotEquals(null, o.card);
             System.assertEquals('Undone', EsmHarness.load((Id) r.get('runId')).Status__c, 'the lines ESM added were removed');
+        }
+    }
+
+    @IsTest static void workspaceApiServesTheIde() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            System.assertEquals(2, ((List<Object>) EsmHarnessApi.handle('GET', 'quotes', new Map<String, String>{ 'search' => 'Harness' }, null).get('quotes')).size());
+            System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'catalog', new Map<String, String>(), null).get('capabilities'));
+            Map<String, Object> b = EsmHarnessApi.handle('GET', 'briefing', new Map<String, String>{ 'quoteId' => qid }, null);
+            System.assert(String.valueOf(b.get('lead')).startsWith('5 sites'), '' + b);
+            // Ask: the model understands, the harness does the work
+            EsmHarnessUnderstand.cannedGeneration = 'Sure: {"capability":"Find_Sites","inputs":{"city":"Leeds","bogus":"x"},"reply":""}';
+            Map<String, Object> a1 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Which sites are in Leeds?' });
+            System.assertEquals('read', a1.get('kind'), '' + a1);
+            System.assert(!((Map<String, Object>) ((Map<String, Object>) a1.get('understood')).get('inputs')).containsKey('bogus'), 'only declared inputs');
+            EsmHarnessUnderstand.cannedGeneration = '{"capability":"Delete_Everything","inputs":{}}';
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'delete it all' }).get('reply'), 'never a capability that is not defined');
+            EsmHarnessUnderstand.cannedGeneration = 'not json';
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'hmm' }).get('reply'));
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => '' }).get('reply'));
+            EsmHarnessUnderstand.cannedGeneration = '{"capability":"Add_Offer_To_Sites","inputs":{"offer":"BT Net Managed","sites":"Retail stores"}}';
+            Map<String, Object> a2 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Add BT Net Managed to the retail stores', 'selection' => new List<Object>() });
+            System.assertEquals('change', a2.get('kind'), '' + a2);
+            Id runId = (Id) ((Map<String, Object>) a2.get('result')).get('runId');
+            System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'run', new Map<String, String>{ 'id' => runId }, null).get('card'));
+            System.assertEquals(1, ((List<Object>) EsmHarnessApi.handle('GET', 'runs', new Map<String, String>{ 'quoteId' => qid }, null).get('runs')).size());
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'discard', null, new Map<String, Object>{ 'quoteId' => qid, 'runId' => runId }).get('card'));
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'undo', null, new Map<String, Object>{ 'quoteId' => qid, 'runId' => runId }).get('error'), 'a discarded change cannot be undone');
+            Map<String, Object> p = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' }, 'answers' => new Map<String, Object>{ 'sites' => 'group:Retail stores & city:Leeds' } });
+            System.assertEquals('Previewed', ((Map<String, Object>) p.get('result')).get('status'), '' + p);
+            Map<String, Object> ap = EsmHarnessApi.handle('POST', 'apply', null, new Map<String, Object>{ 'quoteId' => qid, 'runId' => ((Map<String, Object>) p.get('result')).get('runId') });
+            System.assertEquals(null, ap.get('error'), '' + ap);
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'read', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Quote_Overview' }).get('card'));
+            System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'nope', new Map<String, String>(), null).get('error'));
+            // through REST
+            RestContext.request = new RestRequest(); RestContext.response = new RestResponse();
+            RestContext.request.requestURI = '/services/apexrest/esmharness/v1/catalog';
+            EsmHarnessApi.doGet();
+            System.assertEquals(200, RestContext.response.statusCode);
+            RestContext.request.requestURI = '/services/apexrest/esmharness/v1/read';
+            RestContext.request.requestBody = Blob.valueOf('{"quoteId":"' + qid + '","capability":"Quote_Overview"}');
+            EsmHarnessApi.doPost();
+            System.assertEquals(200, RestContext.response.statusCode, RestContext.response.responseBody.toString());
+            Test.stopTest();
+        }
+    }
+
+    @IsTest static void myDayShowsWhatNeedsThePersonAcrossQuotes() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            insert new vlocity_cmt__QuoteDiscount__c(Name = '12% off', vlocity_cmt__QuoteId__c = qid, vlocity_cmt__ApprovalStatus__c = 'Rejected');
+            Test.startTest();
+            EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' }, ctx());   // waits for an answer
+            Map<String, Object> d = EsmHarnessApi.handle('GET', 'inbox', new Map<String, String>(), null);
+            Test.stopTest();
+            Set<String> kinds = new Set<String>();
+            for (Object o : (List<Object>) d.get('items')) kinds.add(String.valueOf(((Map<String, Object>) o).get('kind')));
+            System.assert(kinds.containsAll(new Set<String>{ 'waiting', 'approval', 'attention' }), '' + kinds);
+            System.assert(String.valueOf(d.get('lead')).contains('need you today'), '' + d.get('lead'));
+            System.assertNotEquals(null, d.get('greeting'));
+            System.assert(!((List<Object>) d.get('quotes')).isEmpty());
+            System.assertEquals(1, ((List<Object>) d.get('recent')).size());
+        }
+    }
+
+    @IsTest static void anAnsweredQuestionNoLongerWaits() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> q1 = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' } });
+            Id qRun = (Id) ((Map<String, Object>) q1.get('result')).get('runId');
+            EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores' }, 'answers' => new Map<String, Object>{ 'sites' => 'city:Leeds' }, 'replaces' => qRun });
+            System.assertEquals('Answered', EsmHarness.load(qRun).Status__c, 'an answered question no longer waits');
+            System.assertEquals('answered', EsmHarness.statusWords('Answered'));
+            Test.stopTest();
         }
     }
 

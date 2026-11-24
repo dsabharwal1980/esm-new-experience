@@ -1,0 +1,75 @@
+/**
+ * The workspace's only connection to Salesforce: the harness (Apex REST /esmharness/v1). Everything the screen shows comes back from
+ * the harness as a result plus the same card every other surface gets, so the workspace, Agentforce and other AI assistants agree.
+ */
+import { createDataSDK } from '@salesforce/platform-sdk';
+
+const BASE = '/services/apexrest/esmharness/v1';
+
+let fetcher: Promise<typeof fetch> | null = null;
+function getFetch(): Promise<typeof fetch> {
+  if (!fetcher) {
+    const inSalesforce = typeof (globalThis as any).SFDC_ENV !== 'undefined';
+    fetcher = inSalesforce
+      ? createDataSDK().then((s: any) => (s.fetch ? s.fetch.bind(s) : fetch.bind(window))).catch(() => fetch.bind(window))
+      : Promise.resolve(fetch.bind(window));
+  }
+  return fetcher;
+}
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const f = await getFetch();
+  const res = await f(BASE + path, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let json: any = null;
+  try { json = text ? JSON.parse(text) : null; } catch { throw new Error('The workspace could not read the answer.'); }
+  if (!res.ok || json?.error) throw new Error(json?.error ?? (Array.isArray(json) ? json[0]?.message : null) ?? `Request failed (${res.status})`);
+  return json as T;
+}
+
+/* ---------- what the harness returns ---------- */
+export type CardStat = { label: string; value: string; detail?: string };
+export type CardItem = { icon?: string; title: string; subtitle?: string; value?: string; hasBar?: boolean; percent?: number };
+export type CardSection = { title: string; subtitle?: string; body: string };
+export type CardButton = { label: string; variant?: string; isLink?: boolean; isMessage?: boolean; url?: string; message?: string };
+export type Card = {
+  title: string; subtitle?: string; hasBadge?: boolean; badgeLabel?: string; badgeVariant?: string;
+  hasComparison?: boolean; nowRecurring?: string; nowOneTime?: string; afterRecurring?: string; afterOneTime?: string; hasDelta?: boolean; deltaLabel?: string; deltaVariant?: string;
+  hasStats?: boolean; stats?: CardStat[]; hasCallout?: boolean; calloutTitle?: string; calloutText?: string; calloutVariant?: string;
+  hasItems?: boolean; itemsTitle?: string; items?: CardItem[]; hasNote?: boolean; note?: string; hasSections?: boolean; sections?: CardSection[];
+  hasButtons?: boolean; buttons?: CardButton[];
+};
+export type Option = { label: string; value: string | null; detail?: string; count?: number };
+export type Question = { kind: string; input: string; prompt: string; options?: Option[]; suggested?: string | null; learn?: { kind: string; phrase: string; context?: string } };
+export type Run = {
+  runId?: string; capability?: string; label?: string; status?: string; message?: string; risk?: string; decision?: string; reason?: string;
+  inputs?: Record<string, unknown>; questions?: Question[]; summary?: Record<string, unknown>; quoteId?: string; data?: unknown; widget?: string;
+};
+export type Answer = { kind?: 'read' | 'change'; result: Run; card: Card; understood?: { capability: string; label: string; kind: string; inputs: Record<string, unknown> }; reply?: string };
+export type Capability = { name: string; label: string; description: string; kind: 'Read' | 'Change' | 'Create'; inputs: InputDef[]; sort?: number };
+export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown };
+export type RunRow = { runId: string; title: string; status: string; statusWords: string; by: string; via: string; when: string };
+export type QuoteRow = { id: string; name: string; status?: string; account?: string; modified?: string };
+export type InboxItem = { quoteId: string; quoteName: string; account?: string; kind: 'waiting' | 'working' | 'approval' | 'attention'; title: string; detail?: string; runId?: string; ask?: string; when?: string };
+export type Inbox = { greeting: string; lead: string; items: InboxItem[]; quotes: (QuoteRow & { things: number })[]; recent: { runId: string; quoteId: string; quoteName: string; title: string; statusWords: string; when: string }[] };
+export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overview?: { data?: Record<string, unknown> }; overviewCard?: Card; attention?: { key: string; title: string; ask?: string; count?: number }[]; runs: RunRow[] };
+
+/* ---------- calls ---------- */
+export const harness = {
+  inbox: () => call<Inbox>('GET', '/inbox'),
+  quotes: (search = '') => call<{ quotes: QuoteRow[] }>('GET', `/quotes?search=${encodeURIComponent(search)}`).then((r) => r.quotes),
+  catalog: () => call<{ capabilities: Capability[] }>('GET', '/catalog').then((r) => r.capabilities.sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))),
+  briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
+  runs: (quoteId: string) => call<{ runs: RunRow[] }>('GET', `/runs?quoteId=${quoteId}`).then((r) => r.runs),
+  run: (runId: string) => call<Answer>('GET', `/run?id=${runId}`),
+  ask: (quoteId: string, text: string, selection: string[] = []) => call<Answer>('POST', '/ask', { quoteId, text, selection }),
+  read: (quoteId: string, capability: string, inputs: Record<string, unknown> = {}) => call<Answer>('POST', '/read', { quoteId, capability, inputs }),
+  prepare: (quoteId: string, capability: string, inputs: Record<string, unknown>, answers?: Record<string, unknown>, remember?: unknown[], replaces?: string) =>
+    call<Answer>('POST', '/prepare', { quoteId, capability, inputs, answers, remember, replaces }),
+  apply: (quoteId: string, runId: string) => call<Answer>('POST', '/apply', { quoteId, runId }),
+  discard: (quoteId: string, runId: string) => call<Answer>('POST', '/discard', { quoteId, runId }),
+  undo: (quoteId: string, runId: string) => call<Answer>('POST', '/undo', { quoteId, runId }),
+};
+
+/** Statuses where ESM is still working in the background: the screen follows them. */
+export const WORKING = new Set(['Preparing', 'Applying', 'Undoing']);

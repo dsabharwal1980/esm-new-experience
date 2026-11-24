@@ -1,0 +1,224 @@
+/**
+ * The ESM Agentic Workspace talks to the harness here. The workspace is the person's own screen, so it calls as "IDE": the person
+ * applies what they prepared. Every answer carries the harness result and the same card every other surface gets (EsmHarnessView).
+ *   GET  /esmharness/v1/quotes?search=       Enterprise Quotes the person can see
+ *   GET  /esmharness/v1/catalog              what can be read and changed (the definitions)
+ *   GET  /esmharness/v1/briefing?quoteId=    the answer first: the quote, what needs attention, recent changes
+ *   GET  /esmharness/v1/runs?quoteId=        recent changes on the quote
+ *   GET  /esmharness/v1/run?id=              one change, with its card (for following background work)
+ *   POST /esmharness/v1/ask                  {quoteId, text, selection}: understood by the AI model, then read or prepared
+ *   POST /esmharness/v1/read                 {quoteId, capability, inputs, selection}
+ *   POST /esmharness/v1/prepare              {quoteId, capability, inputs, answers, remember, request, selection}
+ *   POST /esmharness/v1/apply|discard|undo   {runId}
+ */
+@RestResource(urlMapping='/esmharness/v1/*')
+global with sharing class EsmHarnessApi {
+    static final String SURFACE = 'Workspace';
+
+    @HttpGet
+    global static void doGet() {
+        respond(handle('GET', action(), RestContext.request.params, null));
+    }
+    @HttpPost
+    global static void doPost() {
+        Blob b = RestContext.request.requestBody;
+        Map<String, Object> body = b == null || String.isBlank(b.toString()) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(b.toString());
+        respond(handle('POST', action(), RestContext.request.params, body));
+    }
+
+    public static Map<String, Object> handle(String method, String a, Map<String, String> params, Map<String, Object> body) {
+        try {
+            if (method == 'GET') {
+                if (a == 'quotes') return quotes(params.get('search'));
+                if (a == 'inbox') return inbox();
+                if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null) };
+                if (a == 'briefing') return briefing(params.get('quoteId'));
+                if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
+                if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
+            } else {
+                String quoteId = str(body.get('quoteId'));
+                if (a == 'ask') return ask(quoteId, str(body.get('text')), body.get('selection'));
+                if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
+                if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
+                if (a == 'apply' || a == 'discard' || a == 'undo') {
+                    Id runId = (Id) str(body.get('runId'));
+                    EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
+                    Map<String, Object> v = a == 'apply' ? EsmHarness.apply(runId, c) : a == 'discard' ? EsmHarness.discard(runId, c) : EsmHarness.undoApplied(runId, c);
+                    return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) };
+                }
+            }
+            return new Map<String, Object>{ 'error' => 'Unknown request ' + method + ' ' + a };
+        } catch (Exception e) {
+            return new Map<String, Object>{ 'error' => e.getMessage() };
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+
+    static Map<String, Object> quotes(String search) {
+        String pattern = '%' + (search == null ? '' : search.trim()) + '%';
+        List<Object> out = new List<Object>();
+        for (Quote q : [SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote
+                        WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND Name LIKE :pattern WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 25])
+            out.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name, 'modified' => q.LastModifiedDate });
+        return new Map<String, Object>{ 'quotes' => out };
+    }
+
+    public static final Integer MY_QUOTES = 10;
+
+    /**
+     * My day, before opening a quote: across the person's recent quotes, what needs them (changes waiting for an answer or ready to
+     * review, work ESM is still doing, discounts waiting for approval, and the quote checks that flag something), their quotes with how
+     * many things need them, and recent changes. Everything comes from the harness records, ESM's records and the defined checks.
+     */
+    static Map<String, Object> inbox() {
+        Id me = UserInfo.getUserId();
+        Map<Id, Quote> quotes = new Map<Id, Quote>([SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote
+            WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :me WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MY_QUOTES]);
+        List<Object> items = new List<Object>();
+        Map<Id, Integer> things = new Map<Id, Integer>();
+        // changes that wait for the person, or that ESM is still working on (any quote)
+        Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
+        Set<Id> extra = new Set<Id>();
+        List<ESM_Harness_Run__c> open = [SELECT Id, Quote__c, Capability__c, Status__c, Preview__c, CreatedDate FROM ESM_Harness_Run__c
+            WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing', 'Applying', 'Undoing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
+        for (ESM_Harness_Run__c r : open) if (!quotes.containsKey(r.Quote__c)) extra.add(r.Quote__c);
+        if (!extra.isEmpty()) quotes.putAll([SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote WHERE Id IN :extra WITH USER_MODE]);
+        for (ESM_Harness_Run__c r : open) {
+            Quote q = quotes.get(r.Quote__c);
+            if (q == null) continue;
+            String title = null;
+            try { Map<String, Object> s = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (s != null) title = (String) s.get('title'); } catch (Exception e) { }
+            EsmHarness.Capability c = caps.get(r.Capability__c);
+            Boolean waits = r.Status__c == 'Question' || r.Status__c == 'Previewed';
+            items.add(item(q, waits ? 'waiting' : 'working', (title != null ? title : (c == null ? r.Capability__c : c.label)), EsmHarness.statusWords(r.Status__c), r.Id, null, r.CreatedDate));
+            if (waits) count(things, q.Id);
+        }
+        // discounts waiting for approval on the person's quotes
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name, vlocity_cmt__QuoteId__c, vlocity_cmt__ApprovalStatus__c, CreatedDate FROM vlocity_cmt__QuoteDiscount__c
+                                                WHERE vlocity_cmt__QuoteId__c IN :quotes.keySet() AND vlocity_cmt__ApprovalStatus__c IN ('Submitted', 'Pending', 'Rejected') WITH USER_MODE LIMIT 20]) {
+            Quote q = quotes.get(d.vlocity_cmt__QuoteId__c);
+            Boolean rejected = d.vlocity_cmt__ApprovalStatus__c == 'Rejected';
+            items.add(item(q, 'approval', d.Name, rejected ? 'rejected: change it or send it again' : 'waiting for approval', null, 'What discounts are on the quote?', d.CreatedDate));
+            if (rejected) count(things, q.Id);
+        }
+        // the defined quote checks that flag something
+        for (Quote q : quotes.values()) {
+            try {
+                Map<String, Object> at = EsmHarnessEsm.svc.attention(q.Id);
+                if (at.get('items') instanceof List<Object>) for (Object o : (List<Object>) at.get('items')) {
+                    Map<String, Object> m = (Map<String, Object>) o;
+                    items.add(item(q, 'attention', str(m.get('title')), null, null, m.get('ask') == null ? 'What needs attention?' : str(m.get('ask')), null));
+                    count(things, q.Id);
+                }
+            } catch (Exception e) { }
+        }
+        List<Object> mine = new List<Object>();
+        for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
+            'modified' => q.LastModifiedDate, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
+        Integer total = 0;
+        for (Integer n : things.values()) total += n;
+        String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');
+        List<Object> recent = new List<Object>();
+        for (ESM_Harness_Run__c r : [SELECT Id, Quote__c, Quote__r.Name, Capability__c, Status__c, CreatedDate FROM ESM_Harness_Run__c WHERE CreatedById = :me WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 5]) {
+            EsmHarness.Capability c = caps.get(r.Capability__c);
+            recent.add(new Map<String, Object>{ 'runId' => r.Id, 'quoteId' => r.Quote__c, 'quoteName' => r.Quote__r?.Name, 'title' => c == null ? r.Capability__c : c.label, 'statusWords' => EsmHarness.statusWords(r.Status__c), 'when' => r.CreatedDate });
+        }
+        return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent };
+    }
+    static Map<String, Object> item(Quote q, String kind, String title, String detail, Id runId, String ask, Datetime whenAt) {
+        return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Opportunity?.Account?.Name, 'kind' => kind, 'title' => title,
+            'detail' => detail, 'runId' => runId, 'ask' => ask, 'when' => whenAt };
+    }
+    static void count(Map<Id, Integer> m, Id k) { m.put(k, (m.containsKey(k) ? m.get(k) : 0) + 1); }
+    static String greeting() {
+        Integer h = System.now().hour();
+        return (h < 12 ? 'Good morning, ' : h < 18 ? 'Good afternoon, ' : 'Good evening, ') + UserInfo.getFirstName();
+    }
+
+    /** The answer first: one sentence, what needs the person today, and what changed recently. */
+    static Map<String, Object> briefing(String quoteId) {
+        Quote q = [SELECT Id, Name, Status, Opportunity.Account.Name FROM Quote WHERE Id = :quoteId WITH USER_MODE];
+        EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
+        Map<String, Object> overview = safeRead('Quote_Overview', c), attention = safeRead('Needs_Attention', c);
+        Map<String, Object> ov = overview.get('data') instanceof Map<String, Object> ? (Map<String, Object>) overview.get('data') : new Map<String, Object>();
+        Map<String, Object> at = attention.get('data') instanceof Map<String, Object> ? (Map<String, Object>) attention.get('data') : new Map<String, Object>();
+        Integer things = at.get('count') == null ? 0 : Integer.valueOf(String.valueOf(at.get('count')));
+        List<Map<String, Object>> rs = runs(quoteId, 5);
+        Integer waiting = 0;
+        for (Map<String, Object> r : rs) if (r.get('status') == 'Previewed' || r.get('status') == 'Question') waiting++;
+        String lead = (ov.get('sites') == null ? '' : EsmHarnessSettings.grouped(EsmHarness.toDecimal(ov.get('sites'))).substringBefore('.') + ' sites; ')
+            + (things + waiting == 0 ? 'nothing needs you today.' : (things + waiting) + (things + waiting == 1 ? ' thing needs' : ' things need') + ' you today.');
+        return new Map<String, Object>{ 'quote' => new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name },
+            'lead' => lead, 'currency' => EsmHarnessSettings.get().currencyCode, 'overview' => overview, 'overviewCard' => overview.get('data') == null ? null : EsmHarnessView.forRead(overview),
+            'attention' => at.get('items'), 'runs' => rs };
+    }
+    static Map<String, Object> safeRead(String cap, EsmHarness.Context c) {
+        try { return EsmHarness.read(cap, null, c); } catch (Exception e) { return new Map<String, Object>{ 'error' => e.getMessage() }; }
+    }
+
+    public static List<Map<String, Object>> runs(String quoteId, Integer n) {
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
+        for (ESM_Harness_Run__c r : [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name FROM ESM_Harness_Run__c
+                                     WHERE Quote__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT :n]) {
+            String title = null;
+            try { Map<String, Object> s = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (s != null) title = (String) s.get('title'); } catch (Exception e) { }
+            EsmHarness.Capability c = caps.get(r.Capability__c);
+            out.add(new Map<String, Object>{ 'runId' => r.Id, 'title' => title != null ? title : (c == null ? r.Capability__c : c.label), 'status' => r.Status__c,
+                'statusWords' => EsmHarness.statusWords(r.Status__c), 'by' => r.CreatedBy.Name, 'via' => r.Caller__c, 'when' => r.CreatedDate });
+        }
+        return out;
+    }
+
+    static Map<String, Object> runView(Id runId) {
+        ESM_Harness_Run__c r = EsmHarness.load(runId);
+        return EsmHarness.view(r, EsmHarness.capabilities().get(r.Capability__c));
+    }
+
+    static Map<String, Object> ask(String quoteId, String text, Object selection) {
+        Integer selected = selection instanceof List<Object> ? ((List<Object>) selection).size() : 0;
+        Map<String, Object> u = EsmHarnessUnderstand.understand(text, selected);
+        if (u.get('capability') == null) return new Map<String, Object>{ 'reply' => u.get('reply') };
+        Map<String, Object> r = u.get('kind') == 'Read'
+            ? read(quoteId, (String) u.get('capability'), (Map<String, Object>) u.get('inputs'), selection, text)
+            : prepare(quoteId, (String) u.get('capability'), new Map<String, Object>{ 'inputs' => u.get('inputs'), 'request' => text }, selection);
+        r.put('understood', u);
+        return r;
+    }
+
+    static Map<String, Object> read(String quoteId, String capability, Map<String, Object> inputs, Object selection, String request) {
+        EsmHarness.Context c = context(quoteId, selection, request);
+        Map<String, Object> r = EsmHarness.read(capability, inputs, c);
+        return new Map<String, Object>{ 'kind' => 'read', 'result' => r, 'card' => EsmHarnessView.forRead(r) };
+    }
+
+    static Map<String, Object> prepare(String quoteId, String capability, Map<String, Object> body, Object selection) {
+        Map<String, Object> inputs = new Map<String, Object>(mapOf(body.get('inputs')));
+        if (body.get('answers') instanceof Map<String, Object>) inputs.put('answers', body.get('answers'));
+        if (body.get('remember') instanceof List<Object>) inputs.put('remember', body.get('remember'));
+        EsmHarness.Context c = context(quoteId, selection, str(body.get('request')));
+        Map<String, Object> v = EsmHarness.prepare(capability, inputs, c);
+        if (body.get('replaces') != null) EsmHarness.supersede((Id) str(body.get('replaces')), (Id) String.valueOf(v.get('runId')));
+        return new Map<String, Object>{ 'kind' => 'change', 'result' => v, 'card' => EsmHarnessView.forRun(v) };
+    }
+
+    static EsmHarness.Context context(String quoteId, Object selection, String request) {
+        EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
+        c.request = request;
+        if (selection instanceof List<Object> && !((List<Object>) selection).isEmpty()) c.vars.put('selection', selection);
+        return c;
+    }
+
+    static String action() {
+        String uri = RestContext.request.requestURI;
+        return uri.substringAfter('/esmharness/v1/').substringBefore('?').substringBefore('/').toLowerCase();
+    }
+    static void respond(Map<String, Object> out) {
+        RestContext.response.addHeader('Content-Type', 'application/json');
+        RestContext.response.statusCode = out.containsKey('error') ? 400 : 200;
+        RestContext.response.responseBody = Blob.valueOf(JSON.serialize(out, true));
+    }
+    static Map<String, Object> mapOf(Object o) { return o instanceof Map<String, Object> ? (Map<String, Object>) o : new Map<String, Object>(); }
+    static String str(Object o) { return o == null ? null : String.valueOf(o); }
+}

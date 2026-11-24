@@ -43,7 +43,7 @@ public with sharing class EsmHarness {
             'Blocked' => 'stopped by a safety check', 'Failed' => 'could not be prepared', 'No change' => 'nothing to change', 'Applying' => 'being applied',
             'Verified' => 'applied and checked', 'Mismatch' => 'applied, but the check found a difference', 'Failed, undone' => 'failed and was undone',
             'Failed, undo incomplete' => 'failed; some steps could not be undone', 'Discarded' => 'discarded', 'Undoing' => 'being undone', 'Undone' => 'undone',
-            'Undo incomplete' => 'partly undone' };
+            'Undo incomplete' => 'partly undone', 'Answered' => 'answered' };
         return w.containsKey(status) ? w.get(status) : (status == null ? '' : status.toLowerCase());
     }
 
@@ -492,6 +492,15 @@ public with sharing class EsmHarness {
             }
         }
         return done;
+    }
+
+    /** A question that was answered: the answer made a new prepared change, so this one no longer waits for the person. */
+    public static void supersede(Id runId, Id byRunId) {
+        ESM_Harness_Run__c run = load(runId);
+        if (run.Status__c != 'Question' || run.CreatedById != UserInfo.getUserId()) return;
+        run.Status__c = 'Answered';
+        run.Message__c = 'Answered; continued in a new prepared change';
+        update as user run;
     }
 
     /** Throws the preview away: whatever the try stage built (a working cart) is removed through ESM. */

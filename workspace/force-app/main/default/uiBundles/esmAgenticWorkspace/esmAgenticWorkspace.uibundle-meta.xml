@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UIBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>ESM Agentic Workspace: the business workspace over the ESM harness. Answers first, previews with the money before and after, questions instead of guesses, apply and undo.</description>
+    <isActive>true</isActive>
+    <masterLabel>ESM Agentic Workspace (Preview)</masterLabel>
+    <target>CustomApplication</target>
+    <version>1</version>
+</UIBundle>
