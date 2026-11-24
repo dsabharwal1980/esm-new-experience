@@ -9,4 +9,5 @@
     <values><field>Batch_Apply_Over__c</field><value xsi:type="xsd:double">50</value></values>
     <values><field>Postcode_Pattern__c</field><value xsi:type="xsd:string">(?i)[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}</value></values>
     <values><field>Currency_Code__c</field><value xsi:type="xsd:string">GBP</value></values>
+    <values><field>Workspace_Url__c</field><value xsi:nil="true"/></values>
 </CustomMetadata>

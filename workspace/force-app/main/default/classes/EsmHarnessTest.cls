@@ -437,6 +437,59 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void viewFollowsTheDesignPrinciples() {
+        // a read: figures, a breakdown with shares, and only the top three of a list
+        List<Object> rows = new List<Object>();
+        for (Integer i = 1; i <= 5; i++) rows.add(new Map<String, Object>{ 'name' => 'Site ' + i, 'city' => 'Leeds', 'monthly' => 100 * i });
+        ESMCard r = EsmHarnessView.forRead(new Map<String, Object>{ 'label' => 'Find sites', 'data' => new Map<String, Object>{ 'count' => 5, 'recurringTotal' => 36531.5,
+            'access' => new Map<String, Object>{ 'Fiber' => 3, 'Copper' => 1 }, 'sites' => rows } });
+        System.assert(r.title.startsWith('Find sites: 5'), r.title);
+        System.assertEquals('£36,531.50', r.stats[0].value, 'money with separators');
+        System.assertEquals(TOP_EXPECTED, r.items.size() - 2, 'two shares plus the top three sites');
+        System.assert(r.hasNote, 'the rest is one click away');
+        System.assert(EsmHarnessView.text(r).contains('Site 1'));
+        System.assertEquals('One time total', EsmHarnessView.words('oneTimeTotal'));
+        // a question: choices as buttons, the suggestion as the main one
+        ESMCard q = EsmHarnessView.forRun(new Map<String, Object>{ 'status' => 'Question', 'label' => 'Add an offer to sites', 'questions' => new List<Object>{ new Map<String, Object>{
+            'prompt' => 'Which sites?', 'input' => 'sites', 'suggested' => 'a', 'options' => new List<Object>{ new Map<String, Object>{ 'label' => 'A', 'value' => 'a' }, new Map<String, Object>{ 'label' => 'B', 'value' => 'b' }, new Map<String, Object>{ 'label' => 'Other', 'value' => null } } } } });
+        System.assertEquals(2, q.buttons.size());
+        System.assertEquals('primary', q.buttons[0].variant);
+        // a prepared change: the money before and after, one main button, details on demand
+        Map<String, Object> run = new Map<String, Object>{ 'status' => 'Previewed', 'label' => 'Change a setting', 'decision' => 'Confirm', 'reason' => 'Above the limit for agents',
+            'checks' => new List<Object>{ new Map<String, Object>{ 'ok' => true, 'message' => 'No ESM background job running' } },
+            'summary' => new Map<String, Object>{ 'title' => 'Change Router model on 3 sites', 'monthlyBefore' => 100, 'monthlyAfter' => 130, 'locations' => 3,
+                'facts' => new List<Object>{ 'a', 'b', 'c', 'd' } } };
+        ESMCard p = EsmHarnessView.forRun(run);
+        System.assert(p.hasComparison && p.deltaLabel.startsWith('+'), p.deltaLabel);
+        System.assertEquals('primary', p.buttons[0].variant);
+        System.assertEquals(3, p.items.size(), 'three things at most');
+        System.assert(p.hasSections, 'why, on demand');
+        System.assert(!EsmHarnessView.text(p).contains('Previewed'), 'business words');
+        for (String st : new List<String>{ 'Verified', 'Preparing', 'Blocked', 'No change', 'Undone' }) { run.put('status', st); System.assertNotEquals(null, EsmHarnessView.forRun(run).badgeLabel); }
+        ESMCard cat = EsmHarnessView.forCatalog(new List<Map<String, Object>>{ new Map<String, Object>{ 'kind' => 'Read', 'label' => 'Find sites', 'description' => 'x' },
+            new Map<String, Object>{ 'kind' => 'Change', 'label' => 'Change a setting', 'description' => 'y' } }, null);
+        System.assertEquals(1, cat.items.size());
+    }
+    static final Integer TOP_EXPECTED = 3;
+
+    @IsTest static void anAllowedAgentCanUndoTheChange() {
+        User u = me();
+        insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = [SELECT Id FROM PermissionSet WHERE Name = 'ESM_Harness_Agent_Apply'].Id);
+        System.runAs(u) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Retail stores' }, ctx());
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c);
+            EsmHX_Undo.Input un = new EsmHX_Undo.Input(); un.runId = (Id) r.get('runId');
+            EsmHX_Undo.Output o = EsmHX_Undo.run(new List<EsmHX_Undo.Input>{ un })[0];
+            Test.stopTest();
+            System.assertEquals(null, o.error, o.text);
+            System.assertNotEquals(null, o.card);
+            System.assertEquals('Undone', EsmHarness.load((Id) r.get('runId')).Status__c, 'the lines ESM added were removed');
+        }
+    }
+
     @IsTest static void agentsCannotClaimToBeThePerson() {
         System.assertEquals('Agent', new EsmHarness.Context(null, 'Agentforce', null).caller, 'an unknown caller has an agent\'s rights');
         System.assertEquals('Agent', EsmHarness.agentCaller('IDE'), 'the agent actions never act as the workspace screen');

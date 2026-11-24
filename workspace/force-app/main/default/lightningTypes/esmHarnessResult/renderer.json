@@ -1,0 +1,40 @@
+{
+  "renderer": {
+    "componentOverrides": {
+      "$": {
+        "definition": "@widget/c/esmHarnessCard",
+        "attributes": {
+          "title": "{!$attrs.outputValues.card.title}",
+          "subtitle": "{!$attrs.outputValues.card.subtitle}",
+          "icon": "{!$attrs.outputValues.card.icon}",
+          "hasBadge": "{!$attrs.outputValues.card.hasBadge}",
+          "badgeLabel": "{!$attrs.outputValues.card.badgeLabel}",
+          "badgeVariant": "{!$attrs.outputValues.card.badgeVariant}",
+          "hasComparison": "{!$attrs.outputValues.card.hasComparison}",
+          "nowRecurring": "{!$attrs.outputValues.card.nowRecurring}",
+          "nowOneTime": "{!$attrs.outputValues.card.nowOneTime}",
+          "afterRecurring": "{!$attrs.outputValues.card.afterRecurring}",
+          "afterOneTime": "{!$attrs.outputValues.card.afterOneTime}",
+          "hasDelta": "{!$attrs.outputValues.card.hasDelta}",
+          "deltaLabel": "{!$attrs.outputValues.card.deltaLabel}",
+          "deltaVariant": "{!$attrs.outputValues.card.deltaVariant}",
+          "hasStats": "{!$attrs.outputValues.card.hasStats}",
+          "stats": "{!$attrs.outputValues.card.stats}",
+          "hasCallout": "{!$attrs.outputValues.card.hasCallout}",
+          "calloutTitle": "{!$attrs.outputValues.card.calloutTitle}",
+          "calloutText": "{!$attrs.outputValues.card.calloutText}",
+          "calloutVariant": "{!$attrs.outputValues.card.calloutVariant}",
+          "hasItems": "{!$attrs.outputValues.card.hasItems}",
+          "itemsTitle": "{!$attrs.outputValues.card.itemsTitle}",
+          "items": "{!$attrs.outputValues.card.items}",
+          "hasNote": "{!$attrs.outputValues.card.hasNote}",
+          "note": "{!$attrs.outputValues.card.note}",
+          "hasSections": "{!$attrs.outputValues.card.hasSections}",
+          "sections": "{!$attrs.outputValues.card.sections}",
+          "hasButtons": "{!$attrs.outputValues.card.hasButtons}",
+          "buttons": "{!$attrs.outputValues.card.buttons}"
+        }
+      }
+    }
+  }
+}

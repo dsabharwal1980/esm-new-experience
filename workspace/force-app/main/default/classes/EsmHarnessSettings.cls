@@ -10,12 +10,13 @@ public with sharing class EsmHarnessSettings {
     public Integer batchApplyOver = 50;
     public String postcodePattern;
     public String currencyCode;
+    public String workspaceUrl;
 
     @TestVisible static EsmHarnessSettings cached;
     public static EsmHarnessSettings get() {
         if (cached != null) return cached;
         EsmHarnessSettings s = new EsmHarnessSettings();
-        List<ESM_Harness_Setting__mdt> rs = [SELECT Authority_Percent__c, Graduate_After__c, Preview_Hours__c, Max_Edit_Lines__c, Batch_Apply_Over__c, Postcode_Pattern__c, Currency_Code__c
+        List<ESM_Harness_Setting__mdt> rs = [SELECT Authority_Percent__c, Graduate_After__c, Preview_Hours__c, Max_Edit_Lines__c, Batch_Apply_Over__c, Postcode_Pattern__c, Currency_Code__c, Workspace_Url__c
                                              FROM ESM_Harness_Setting__mdt WHERE DeveloperName = 'Default' LIMIT 1];
         if (!rs.isEmpty()) {
             ESM_Harness_Setting__mdt r = rs[0];
@@ -26,6 +27,7 @@ public with sharing class EsmHarnessSettings {
             if (r.Batch_Apply_Over__c != null) s.batchApplyOver = Integer.valueOf(r.Batch_Apply_Over__c);
             s.postcodePattern = r.Postcode_Pattern__c;
             s.currencyCode = r.Currency_Code__c;
+            s.workspaceUrl = r.Workspace_Url__c;
         }
         if (String.isBlank(s.currencyCode)) s.currencyCode = UserInfo.getDefaultCurrency();
         cached = s;
@@ -36,8 +38,24 @@ public with sharing class EsmHarnessSettings {
     public static String money(Decimal d) {
         String code = get().currencyCode;
         Map<String, String> sym = new Map<String, String>{ 'GBP' => '£', 'EUR' => '€', 'USD' => '$' };
-        String amount = d == null ? '0.00' : String.valueOf(d.setScale(2));
+        String amount = grouped(d == null ? 0 : d);
         return sym.containsKey(code) ? sym.get(code) + amount : amount + ' ' + code;
+    }
+
+    /** 36531.5 -> "36,531.50"; negative amounts keep their sign. */
+    public static String grouped(Decimal d) {
+        String raw = String.valueOf(d.abs().setScale(2));
+        String whole = raw.substringBefore('.'), cents = raw.substringAfter('.');
+        String out = '';
+        while (whole.length() > 3) { out = ',' + whole.right(3) + out; whole = whole.left(whole.length() - 3); }
+        return (d < 0 ? '-' : '') + whole + out + '.' + cents;
+    }
+
+    /** "Open in workspace": the configured workspace page for a quote (and a prepared change), or the quote record. */
+    public static String workspaceLink(String quoteId, String runId) {
+        String base = URL.getOrgDomainUrl().toExternalForm();
+        String path = String.isBlank(get().workspaceUrl) ? '/lightning/r/Quote/{quoteId}/view' : get().workspaceUrl;
+        return base + path.replace('{quoteId}', quoteId == null ? '' : quoteId).replace('{runId}', runId == null ? '' : runId);
     }
 
     /**

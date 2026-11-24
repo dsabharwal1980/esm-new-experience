@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<McpServerDefinition xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>ESM harness for any AI assistant: values checked against the org, changes prepared and priced by ESM before applying, read back and undoable. Every call runs as the signed-in person.</description>
+    <masterLabel>ESM Harness</masterLabel>
+    <resources>
+        <description>ESM harness card</description>
+        <resourceName>esmHarnessCardUi</resourceName>
+        <resourceTitle>ESM harness card</resourceTitle>
+        <resourceUri>ui://widget/lightningType/c__esmHarnessResult</resourceUri>
+    </resources>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_FindCapabilities</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_FindCapabilities</operation>
+        </apiDefinition>
+        <descriptionOverride>Read-only: lists what can be read and changed on an ESM Enterprise Quote, each with its inputs. Call it first to choose; never invent a capability. Pass quoteId for the card.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>true</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>true</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>find_capabilities</toolName>
+        <toolTitle>What can I do</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Read</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Read</operation>
+        </apiDefinition>
+        <descriptionOverride>Read-only: runs a Read capability on the quote (sites, lines, prices, discounts, eligibility, offers, promotions, templates, customer, what needs attention). If it returns a question, show the choices and call again with the answer. Present the card; where cards are not shown, present the text.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>true</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>true</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>read</toolName>
+        <toolTitle>Read from the quote</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Prepare</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Prepare</operation>
+        </apiDefinition>
+        <descriptionOverride>Prepares a change through a Change or Create capability. Nothing on the quote changes: every value is checked against the org, questions come back with real choices (ask the person, then call again with answersJson), and ESM builds and prices it in a working cart in the background (status Preparing, then ready to review). Show the card with the money before and after.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>prepare_change</toolName>
+        <toolTitle>Prepare a change</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Status</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Status</operation>
+        </apiDefinition>
+        <descriptionOverride>Read-only: the current state of a prepared or applied change, with its price, checks, decision and read-back. Use it after prepare, apply or undo while ESM works in the background.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>true</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>true</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>change_status</toolName>
+        <toolTitle>Status of a change</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Apply</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Apply</operation>
+        </apiDefinition>
+        <descriptionOverride>Applies a change that is ready to review, through ESM, then reads the quote back. Only when the person asked to apply it. If the decision says the person confirms, tell them to apply it in the workspace instead; the harness refuses otherwise.</descriptionOverride>
+        <destructive>true</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>apply_change</toolName>
+        <toolTitle>Apply a prepared change</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Discard</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Discard</operation>
+        </apiDefinition>
+        <descriptionOverride>Throws away a prepared change; the working cart ESM built for it is removed. The quote was never changed.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>discard_change</toolName>
+        <toolTitle>Discard a prepared change</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Undo</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Undo</operation>
+        </apiDefinition>
+        <descriptionOverride>Reverses an applied change through ESM, step by step in reverse order, in the background. Only when the person asked; check progress with change_status.</descriptionOverride>
+        <destructive>true</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>undo_change</toolName>
+        <toolTitle>Undo an applied change</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+</McpServerDefinition>

@@ -8,6 +8,7 @@ public with sharing class EsmHX_Status {
         @InvocableVariable(description='The full result as JSON (for screens and tools).') public String json;
         @InvocableVariable(description='The run id, for changes.') public String runId;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
 
     @InvocableMethod(label='ESM Harness: Status of a change' description='Returns the status of a prepared or applied change: Preparing, Previewed, Question, Blocked, Applying, Verified, Mismatch, Failed, Discarded, with the read-back and every stage.')
@@ -20,6 +21,7 @@ public with sharing class EsmHX_Status {
             Map<String, Object> r = EsmHarness.view(run, EsmHarness.capabilities().get(run.Capability__c));
             o.json = JSON.serialize(r);
             o.runId = i.runId;
+            o.card = EsmHarnessView.forRun(r);
             o.text = '"' + r.get('label') + '": ' + EsmHarness.statusWords(String.valueOf(r.get('status'))) + (r.get('message') == null ? '' : ' · ' + r.get('message'));
             } catch (Exception e) {
                 o.error = e.getMessage();

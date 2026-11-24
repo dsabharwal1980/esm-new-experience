@@ -128,11 +128,11 @@ public with sharing class EsmHarness {
         Map<String, Object> vars = baseVars(c, inputs, ctx);
         ctx.log('understand', c.name, true, t0, null);
         Map<String, Object> grounded = runGround(c, vars, ctx);
-        if (grounded != null) return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'status' => 'Question', 'questions' => grounded.get('questions'), 'trace' => ctx.trace };
+        if (grounded != null) return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'status' => 'Question', 'questions' => grounded.get('questions'), 'trace' => ctx.trace, 'quoteId' => ctx.quoteId };
         Long t1 = System.currentTimeMillis();
         Object last = runStages(c, new Set<String>{ 'read' }, vars, ctx);
         ctx.log('read', c.name, true, t1, null);
-        return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'widget' => c.widget, 'data' => last, 'inputs' => vars.get('inputs'), 'trace' => ctx.trace };
+        return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'widget' => c.widget, 'data' => last, 'inputs' => vars.get('inputs'), 'trace' => ctx.trace, 'quoteId' => ctx.quoteId };
     }
 
     /* ================================================================== prepare (understand, ground, checks, try, risk, record) */
@@ -520,7 +520,7 @@ public with sharing class EsmHarness {
     /** A run as every surface shows it. */
     public static Map<String, Object> view(ESM_Harness_Run__c run, Capability c) {
         Map<String, Object> pv = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
-        return new Map<String, Object>{ 'runId' => run.Id, 'name' => run.Name, 'capability' => run.Capability__c, 'label' => c == null ? run.Capability__c : c.label,
+        return new Map<String, Object>{ 'runId' => run.Id, 'name' => run.Name, 'quoteId' => run.Quote__c, 'capability' => run.Capability__c, 'label' => c == null ? run.Capability__c : c.label,
             'status' => run.Status__c, 'message' => run.Message__c, 'risk' => run.Risk__c, 'decision' => run.Decision__c, 'reason' => run.Policy__c,
             'caller' => run.Caller__c, 'surface' => run.Surface__c, 'request' => run.Request_Text__c, 'summary' => pv.get('summary'),
             'inputs' => parse(run.Inputs__c), 'questions' => parse(run.Questions__c), 'checks' => parse(run.Checks__c), 'result' => parse(run.Result__c),

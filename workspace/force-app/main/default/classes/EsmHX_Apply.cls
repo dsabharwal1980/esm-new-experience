@@ -10,6 +10,7 @@ public with sharing class EsmHX_Apply {
         @InvocableVariable(description='The full result as JSON (for screens and tools).') public String json;
         @InvocableVariable(description='The run id, for changes.') public String runId;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
 
     @InvocableMethod(label='ESM Harness: Apply a prepared change' description='Applies a change prepared earlier, through ESM, then reads the quote back to check it. An agent may only apply when the decision is Allow and the person allows agents to apply; otherwise tell the person to apply it in the workspace.')
@@ -20,6 +21,7 @@ public with sharing class EsmHX_Apply {
             try {
             EsmHarness.Context ctx = new EsmHarness.Context(null, EsmHarness.agentCaller(i.caller), i.surface);
             Map<String, Object> r = EsmHarness.apply((Id) i.runId, ctx);
+                o.card = EsmHarnessView.forRun(r);
             o.json = JSON.serialize(r);
             o.runId = i.runId;
             o.text = 'Applying "' + r.get('label') + '" through ESM in the background. The quote is read back when it finishes; check its status in a few seconds.';

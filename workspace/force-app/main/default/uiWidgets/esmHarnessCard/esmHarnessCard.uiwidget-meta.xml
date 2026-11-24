@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UiWidgetBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <masterLabel>ESM Harness card</masterLabel>
+    <description>One card for every harness result in other AI assistants: the answer first, the money before and after, questions as choices, details on demand, one main button.</description>
+    <widgetType>JSON</widgetType>
+</UiWidgetBundle>

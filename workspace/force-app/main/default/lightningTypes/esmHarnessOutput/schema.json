@@ -1,0 +1,30 @@
+{
+  "title": "ESM harness action output",
+  "lightning:type": "lightning__objectType",
+  "unevaluatedProperties": false,
+  "lightning:tags": [
+    "mcp"
+  ],
+  "properties": {
+    "text": {
+      "title": "Text",
+      "lightning:type": "lightning__multilineTextType"
+    },
+    "json": {
+      "title": "Result JSON",
+      "lightning:type": "lightning__multilineTextType"
+    },
+    "runId": {
+      "title": "Change",
+      "lightning:type": "lightning__textType"
+    },
+    "error": {
+      "title": "Error",
+      "lightning:type": "lightning__multilineTextType"
+    },
+    "card": {
+      "title": "Card",
+      "lightning:type": "@apexClassType/c__ESMCard"
+    }
+  }
+}

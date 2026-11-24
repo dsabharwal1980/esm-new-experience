@@ -16,6 +16,7 @@ public with sharing class EsmHX_Prepare {
         @InvocableVariable(description='The full result as JSON (for screens and tools).') public String json;
         @InvocableVariable(description='The run id, for changes.') public String runId;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
 
     static EsmHarness.Context ctx(String quoteId, String caller, String surface, String request, String selection) {
@@ -57,7 +58,8 @@ public with sharing class EsmHX_Prepare {
             Map<String, Object> r = EsmHarness.prepare(i.capability, inp, ctx);
             o.json = JSON.serialize(r);
             o.runId = String.valueOf(r.get('runId'));
-            o.text = summary(r);
+            o.card = EsmHarnessView.forRun(r);
+            o.text = r.get('status') == 'Question' || r.get('status') == 'Preparing' ? summary(r) : EsmHarnessView.text(o.card);
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();
