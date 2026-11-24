@@ -7,9 +7,9 @@ import type { Capability } from '@/api/harness';
  * A form built from the capability's definition: one field per declared input, in plain words. Nothing here is specific to a
  * capability, so a new definition appears here without new code. Values are checked by the harness, which asks when unsure.
  */
-export default function CapabilityForm({ capability, busy, onClose, onRun, onOptions }: { capability: Capability; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void;
+export default function CapabilityForm({ capability, busy, onClose, onRun, onOptions, compareDefault }: { capability: Capability; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void; compareDefault?: boolean;
   onOptions?: (inputs: Record<string, unknown>, vary: string, values: string[]) => void }) {
-  const [compare, setCompare] = useState(false);
+  const [compare, setCompare] = useState(!!compareDefault);
   const [vary, setVary] = useState('');
   const [alts, setAlts] = useState<string[]>(['', '', '']);
   const [values, setValues] = useState<Record<string, string>>({});

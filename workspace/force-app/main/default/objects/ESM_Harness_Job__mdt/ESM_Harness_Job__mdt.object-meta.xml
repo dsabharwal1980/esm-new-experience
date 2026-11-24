@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Harness Job</label>
+    <pluralLabel>ESM Harness Jobs</pluralLabel>
+    <description>A guided job in the workspace ("Start from a job"): a few views and steps in order, each an ordinary harness read or change.</description>
+    <visibility>Public</visibility>
+</CustomObject>

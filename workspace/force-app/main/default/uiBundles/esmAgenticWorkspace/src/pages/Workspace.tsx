@@ -9,9 +9,10 @@ import ShareDialog from './ShareDialog';
 import OptionsBoard from './OptionsBoard';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
-import { ThreePanels, TopBar } from './Shell';
+import { RailPanel, ThreePanels, TopBar } from './Shell';
+import ArtifactsPanel from './ArtifactsPanel';
 import { Card, btn } from './ui';
-import type { Answer, Briefing, Capability, Option, RunRow, SavedView } from '@/api/harness';
+import type { Answer, Briefing, Capability, Job, Option, RunRow, SavedView } from '@/api/harness';
 import { harness, WORKING } from '@/api/harness';
 
 /**
@@ -59,6 +60,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [fromDoc, setFromDoc] = useState(false);
   const [sharing, setSharing] = useState<SavedView | null>(null);
   const [optionGroup, setOptionGroup] = useState<string | null>(initialOptions ?? null);
+  const [compareForm, setCompareForm] = useState(false);
+  const [jobRest, setJobRest] = useState<Job['steps'] | null>(null);
   const refreshBriefing = () => harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
@@ -120,12 +123,37 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
 
   const chips: [string, string][] = totals ? [['Sites', Number(totals.sites ?? 0).toLocaleString()], ['Groups', String((totals.groups ?? []).length)], ['Monthly', money(totals.recurringTotal)], ['One time', money(totals.oneTimeTotal)], ['Discounts', String(totals.discounts ?? 0)]] : [];
 
+  /** A widget from the catalog: read it now (or ask for its inputs first) and show it on the canvas. */
+  const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else run(() => harness.read(quoteId, c.name, {}), c.label); };
+  /** A job: its steps in order, each an ordinary read, or the document or options flow. */
+  const startJob = (j: Job) => runSteps(j.steps);
+  // a step that needs input opens its form; the rest of the job carries on after it
+  const runSteps = async (steps: Job['steps']) => {
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i];
+      if (st.step === 'document') { setFromDoc(true); return; }
+      if (st.step === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } return; }
+      if (st.read) {
+        const c = catalog.find((x) => x.name === st.read);
+        if (c && (c.inputs ?? []).some((d) => d.required)) { setJobRest(steps.slice(i + 1)); setForm(c); return; }
+        await run(() => harness.read(quoteId, st.read!, {}), c?.label ?? st.read);
+      }
+    }
+  };
   const left = (
+    <RailPanel firstLabel="This quote" first={
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
       onOpen={(v) => run(() => harness.openView(quoteId, v.id), v.name)}
       onShare={(v) => setSharing(v)}
       onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} />
+    } artifacts={
+      <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared}
+        onOpenView={(v) => run(() => harness.openView(quoteId, v.id), v.name)} onShare={(v) => setSharing(v)}
+        onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))}
+        onWidget={addWidget} onJob={startJob}
+        onNew={(k) => { if (k === 'document') setFromDoc(true); if (k === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } } }} />
+    } />
   );
 
   const center = (
@@ -224,9 +252,10 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       <ThreePanels left={left} center={center} right={right} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
-        <CapabilityForm capability={form} busy={busy} onClose={() => setForm(null)}
+        <CapabilityForm capability={form} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setCompareForm(false); setJobRest(null); }}
           onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
-          onRun={(inputs) => { const c = form; setForm(null); run(() => (c.kind === 'Read' ? harness.read(quoteId, c.name, inputs) : harness.prepare(quoteId, c.name, inputs)), c.label); }} />
+          onRun={async (inputs) => { const c = form; setForm(null); await run(() => (c.kind === 'Read' ? harness.read(quoteId, c.name, inputs) : harness.prepare(quoteId, c.name, inputs)), c.label);
+            if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />
       )}
     </>
   );

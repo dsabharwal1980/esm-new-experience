@@ -74,6 +74,8 @@ export const harness = {
   removeView: (id: string) => call<{ ok: boolean }>('POST', '/removeview', { id }),
   openView: (quoteId: string, id: string) => call<Answer>('POST', '/openview', { quoteId, id }),
   quotes: (search = '') => call<{ quotes: QuoteRow[] }>('GET', `/quotes?search=${encodeURIComponent(search)}`).then((r) => r.quotes),
+  catalogInfo: () => call<{ capabilities: Capability[]; esmAccess: boolean }>('GET', '/catalog'),
+  jobs: () => call<{ jobs: Job[] }>('GET', '/jobs').then((r) => r.jobs),
   catalog: () => call<{ capabilities: Capability[] }>('GET', '/catalog').then((r) => r.capabilities.sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))),
   briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
   runs: (quoteId: string) => call<{ runs: RunRow[] }>('GET', `/runs?quoteId=${quoteId}`).then((r) => r.runs),
@@ -95,3 +97,4 @@ export type PlanStep = { capability: string; label: string; inputs: Record<strin
 export type Plan = { fileName?: string; customer?: string | null; sites: number; incomplete: number; groups: { name: string; sites: number }[]; steps: PlanStep[]; lead: string };
 export type Person = { id: string; name: string; detail?: string; kind: 'person' | 'group' };
 export type OptionSet = { group: string; ready: boolean; pick?: string | null; pickWhy?: string | null; budget?: number | null; options: { runId: string; label: string; status: string; monthlyAfter?: number | null; result: Run; card: Card }[] };
+export type Job = { name: string; label: string; description?: string; icon?: string; needsQuote: boolean; steps: { read?: string; step?: string }[] };

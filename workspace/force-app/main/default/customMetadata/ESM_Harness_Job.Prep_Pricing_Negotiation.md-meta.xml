@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Prep for pricing negotiation</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">How the price is built, the discounts so far, and what similar quotes were sold at: the number you will defend.</value></values>
+    <values><field>Steps__c</field><value xsi:type="xsd:string">[{&quot;read&quot;: &quot;Price_Build&quot;}, {&quot;read&quot;: &quot;Quote_Discounts&quot;}, {&quot;read&quot;: &quot;Similar_Quotes&quot;}]</value></values>
+    <values><field>Icon__c</field><value xsi:type="xsd:string">list-checks</value></values>
+    <values><field>Needs_Quote__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">50</value></values>
+</CustomMetadata>

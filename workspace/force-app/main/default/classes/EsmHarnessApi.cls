@@ -37,7 +37,8 @@ global with sharing class EsmHarnessApi {
                 if (a == 'people') return EsmHarnessViews.people(params.get('search'));
                 if (a == 'options') return EsmHarnessOptions.view(params.get('group'), String.isBlank(params.get('budget')) ? null : Decimal.valueOf(params.get('budget')));
                 if (a == 'shares') return EsmHarnessViews.sharesOf((Id) params.get('id'));
-                if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null) };
+                if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null), 'esmAccess' => hasEsmAccess() };
+                if (a == 'jobs') return jobs();
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
                 if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
@@ -73,6 +74,25 @@ global with sharing class EsmHarnessApi {
         } catch (Exception e) {
             return new Map<String, Object>{ 'error' => friendly(e.getMessage()) };
         }
+    }
+
+    /** "Start from a job": the guided jobs, from their definitions (ESM_Harness_Job__mdt). */
+    static Map<String, Object> jobs() {
+        List<Object> out = new List<Object>();
+        // in their defined order (sorted here: ordering custom metadata by a number is not reliable)
+        Map<Integer, List<ESM_Harness_Job__mdt>> bySort = new Map<Integer, List<ESM_Harness_Job__mdt>>();
+        for (ESM_Harness_Job__mdt j : [SELECT DeveloperName, MasterLabel, Description__c, Steps__c, Icon__c, Needs_Quote__c, Sort__c FROM ESM_Harness_Job__mdt WHERE Active__c = true]) {
+            Integer k = j.Sort__c == null ? 9999 : j.Sort__c.intValue();
+            if (!bySort.containsKey(k)) bySort.put(k, new List<ESM_Harness_Job__mdt>());
+            bySort.get(k).add(j);
+        }
+        List<Integer> keys = new List<Integer>(bySort.keySet()); keys.sort();
+        List<ESM_Harness_Job__mdt> ordered = new List<ESM_Harness_Job__mdt>();
+        for (Integer k : keys) ordered.addAll(bySort.get(k));
+        for (ESM_Harness_Job__mdt j : ordered)
+            out.add(new Map<String, Object>{ 'name' => j.DeveloperName, 'label' => j.MasterLabel, 'description' => j.Description__c, 'icon' => j.Icon__c, 'needsQuote' => j.Needs_Quote__c,
+                'steps' => String.isBlank(j.Steps__c) ? new List<Object>() : JSON.deserializeUntyped(j.Steps__c) });
+        return new Map<String, Object>{ 'jobs' => out };
     }
 
     /** Whether the person can read ESM's quote data (an ESM licence and permission set). */

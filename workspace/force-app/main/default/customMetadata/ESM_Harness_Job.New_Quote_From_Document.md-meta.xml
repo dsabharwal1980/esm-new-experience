@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>New quote from a document</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">An RFP, site list or email turned into a plan: the deal, the sites and the offers, step by step.</value></values>
+    <values><field>Steps__c</field><value xsi:type="xsd:string">[{&quot;step&quot;: &quot;document&quot;}]</value></values>
+    <values><field>Icon__c</field><value xsi:type="xsd:string">file-plus</value></values>
+    <values><field>Needs_Quote__c</field><value xsi:type="xsd:boolean">false</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">10</value></values>
+</CustomMetadata>

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users, Wand2 } from 'lucide-react';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
-import { ThreePanels } from './Shell';
+import { RailPanel, ThreePanels } from './Shell';
+import ArtifactsPanel from './ArtifactsPanel';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -163,5 +164,11 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       onOpenRun={(id) => { const r = inbox?.recent.find((x) => x.runId === id); if (r) onOpen({ quoteId: r.quoteId, runId: r.runId }); }} />
   );
 
-  return <ThreePanels left={left} center={center} right={right} />;
+  const artifacts = (
+    <ArtifactsPanel quoteId={null} mine={views.mine} shared={views.shared}
+      onOpenView={(v) => v.quoteId && onOpen({ quoteId: v.quoteId, viewId: v.id })} onWidget={() => undefined}
+      onJob={(j) => { if (j.steps.some((st) => st.step === 'document')) setNewQuote(true); }}
+      onNew={(k) => { if (k === 'document') setNewQuote(true); }} />
+  );
+  return <ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} />;
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Confirm offers, prices and promotions</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">The right offers on the right sites, how each price is built, and the promotions that apply.</value></values>
+    <values><field>Steps__c</field><value xsi:type="xsd:string">[{&quot;read&quot;: &quot;Quote_Lines&quot;}, {&quot;read&quot;: &quot;Price_Build&quot;}, {&quot;read&quot;: &quot;Find_Promotions&quot;}]</value></values>
+    <values><field>Icon__c</field><value xsi:type="xsd:string">sliders</value></values>
+    <values><field>Needs_Quote__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">20</value></values>
+</CustomMetadata>

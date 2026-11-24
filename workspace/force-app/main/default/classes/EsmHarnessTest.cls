@@ -697,6 +697,7 @@ private class EsmHarnessTest {
             System.assert(EsmHarnessApi.friendly('No such column \'vlocity_cmt__X__c\' on entity \'Quote\'').contains('ESM licence'));
             System.assertEquals('other', EsmHarnessApi.friendly('other'));
             System.assertEquals('Suggest', who.get('mode'));
+            System.assert(((List<Object>) EsmHarnessApi.handle('GET', 'jobs', new Map<String, String>(), null).get('jobs')).size() >= 1, 'jobs come from their definitions');
             System.assert(((List<Object>) ((Map<String, Object>) b.get('policy')).get('always')).contains('Creating orders'));
             // Ask: the model understands, the harness does the work
             EsmHarnessUnderstand.cannedGeneration = 'Sure: {"capability":"Find_Sites","inputs":{"city":"Leeds","bogus":"x"},"reply":""}';

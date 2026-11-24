@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ExternalLink, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { Boxes, ChevronDown, ExternalLink, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -96,13 +96,28 @@ function UserCard() {
 
 export function ThreePanels({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden lg:grid-cols-[230px_minmax(0,1fr)_340px] lg:overflow-hidden">
+    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden lg:grid-cols-[270px_minmax(0,1fr)_340px] lg:overflow-hidden">
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-gray-200 bg-white">
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [&_*]:min-w-0">{left}</div>
         <UserCard />
       </aside>
       <section className="min-h-0 min-w-0 bg-gray-50 p-5 lg:overflow-y-auto">{center}</section>
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">{right}</aside>
+    </div>
+  );
+}
+
+/** The left rail, as in the Revenue IDE: the quote (or My day) panel, and the Artifacts panel. */
+export function RailPanel({ first, artifacts, firstLabel }: { first: ReactNode; artifacts: ReactNode; firstLabel: string }) {
+  const [tab, setTab] = useState<'first' | 'artifacts'>('first');
+  const rail = (t: 'first' | 'artifacts', Icon: typeof Layers, label: string) => (
+    <button aria-label={label} title={label} onClick={() => setTab(t)}
+      className={`inline-flex size-9 items-center justify-center rounded-lg ${tab === t ? 'bg-blue-50 text-brand ring-1 ring-brand' : 'text-gray-500 hover:bg-gray-100'}`}><Icon className="size-4" /></button>
+  );
+  return (
+    <div className="flex min-w-0 gap-2">
+      <div className="grid content-start gap-2 border-r border-gray-100 pr-2">{rail('first', Layers, firstLabel)}{rail('artifacts', Boxes, 'Artifacts')}</div>
+      <div className="min-w-0 flex-1">{tab === 'first' ? first : artifacts}</div>
     </div>
   );
 }
