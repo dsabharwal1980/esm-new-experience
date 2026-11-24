@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Info, Loader2, Pencil, Search, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Info, Loader2, Pencil, Search, type LucideIcon } from 'lucide-react';
 import type { Answer, Option } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { Card, btn } from './ui';
@@ -15,6 +15,7 @@ type Props = {
   onApply?: () => void;
   onDiscard?: () => void;
   onUndo?: () => void;
+  onSave?: (name: string, shared: boolean, allQuotes: boolean) => Promise<void> | void;
 };
 
 const pill: Record<string, string> = {
@@ -30,10 +31,16 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave }: Props) {
   const { card, result } = answer;
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveName, setSaveName] = useState(card.title);
+  const [saveShared, setSaveShared] = useState(false);
+  const [saveAll, setSaveAll] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const canSave = !!onSave && answer.kind === 'read' && !!result.capability && result.status !== 'Question';
   const status = result.status ?? '';
   const question = status === 'Question' ? result.questions?.[0] : undefined;
   const working = WORKING.has(status);
@@ -43,6 +50,9 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
 
   const actions = (
     <span className="flex items-center gap-2">
+      {canSave && (saved
+        ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />Saved</span>
+        : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Save this view: it keeps the recipe and reads the live quote each time"><Bookmark className="size-3.5" />Save view</button>)}
       {answer.understood && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
       {card.hasBadge && (
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.badgeVariant ?? 'info'] ?? pill.info}`}>
@@ -54,6 +64,17 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
 
   return (
     <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
+      {saving && canSave && (
+        <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => { e.preventDefault(); await onSave!(saveName, saveShared, saveAll); setSaving(false); setSaved(true); }}>
+          <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-gray-700">
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveShared} onChange={(e) => setSaveShared(e.target.checked)} />Share with colleagues</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} />For all my quotes</label>
+            <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setSaving(false)}>Cancel</button><button type="submit" className={btn.brand} disabled={!saveName.trim()}>Save</button></span>
+          </div>
+        </form>
+      )}
+
       {card.hasComparison && (
         <dl className="flex flex-wrap items-end gap-x-8 gap-y-2 rounded border border-gray-200 bg-gray-50 px-3 py-2">
           <div className="grid gap-0.5"><dt className="text-xs text-gray-500">Now</dt><dd className="font-bold tabular-nums">{card.nowRecurring}</dd><dd className="text-[11px] text-gray-500">{card.nowOneTime}</dd></div>

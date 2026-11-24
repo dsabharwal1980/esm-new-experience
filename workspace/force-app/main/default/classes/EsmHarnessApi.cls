@@ -31,6 +31,8 @@ global with sharing class EsmHarnessApi {
             if (method == 'GET') {
                 if (a == 'quotes') return quotes(params.get('search'));
                 if (a == 'inbox') return inbox();
+                if (a == 'me') return me();
+                if (a == 'views') return EsmHarnessViews.all(params.get('quoteId'));
                 if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
@@ -40,6 +42,15 @@ global with sharing class EsmHarnessApi {
                 if (a == 'ask') return ask(quoteId, str(body.get('text')), body.get('selection'));
                 if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
                 if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
+                if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shared') == true, body.get('allQuotes') == true);
+                if (a == 'shareview') { EsmHarnessViews.share((Id) str(body.get('id')), body.get('shared') == true); return new Map<String, Object>{ 'ok' => true }; }
+                if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
+                if (a == 'openview') {
+                    Map<String, Object> r = EsmHarnessViews.recipe((Id) str(body.get('id')));
+                    Map<String, Object> out = read(quoteId, (String) r.get('capability'), mapOf(r.get('inputs')), null, (String) r.get('name'));
+                    out.put('view', r);
+                    return out;
+                }
                 if (a == 'apply' || a == 'discard' || a == 'undo') {
                     Id runId = (Id) str(body.get('runId'));
                     EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
@@ -73,7 +84,7 @@ global with sharing class EsmHarnessApi {
      */
     static Map<String, Object> inbox() {
         Id me = UserInfo.getUserId();
-        Map<Id, Quote> quotes = new Map<Id, Quote>([SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote
+        Map<Id, Quote> quotes = new Map<Id, Quote>([SELECT Id, Name, Status, LastModifiedDate, vlocity_cmt__EffectiveRecurringTotal__c, Opportunity.Account.Name FROM Quote
             WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :me WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MY_QUOTES]);
         List<Object> items = new List<Object>();
         Map<Id, Integer> things = new Map<Id, Integer>();
@@ -83,7 +94,7 @@ global with sharing class EsmHarnessApi {
         List<ESM_Harness_Run__c> open = [SELECT Id, Quote__c, Capability__c, Status__c, Preview__c, CreatedDate FROM ESM_Harness_Run__c
             WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing', 'Applying', 'Undoing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
         for (ESM_Harness_Run__c r : open) if (!quotes.containsKey(r.Quote__c)) extra.add(r.Quote__c);
-        if (!extra.isEmpty()) quotes.putAll([SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote WHERE Id IN :extra WITH USER_MODE]);
+        if (!extra.isEmpty()) quotes.putAll([SELECT Id, Name, Status, LastModifiedDate, vlocity_cmt__EffectiveRecurringTotal__c, Opportunity.Account.Name FROM Quote WHERE Id IN :extra WITH USER_MODE]);
         for (ESM_Harness_Run__c r : open) {
             Quote q = quotes.get(r.Quote__c);
             if (q == null) continue;
@@ -115,7 +126,7 @@ global with sharing class EsmHarnessApi {
         }
         List<Object> mine = new List<Object>();
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
-            'modified' => q.LastModifiedDate, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
+            'modified' => q.LastModifiedDate, 'monthly' => q.vlocity_cmt__EffectiveRecurringTotal__c, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
         Integer total = 0;
         for (Integer n : things.values()) total += n;
         String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');
@@ -124,13 +135,21 @@ global with sharing class EsmHarnessApi {
             EsmHarness.Capability c = caps.get(r.Capability__c);
             recent.add(new Map<String, Object>{ 'runId' => r.Id, 'quoteId' => r.Quote__c, 'quoteName' => r.Quote__r?.Name, 'title' => c == null ? r.Capability__c : c.label, 'statusWords' => EsmHarness.statusWords(r.Status__c), 'when' => r.CreatedDate });
         }
-        return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent };
+        return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent, 'currency' => EsmHarnessSettings.get().currencyCode };
     }
     static Map<String, Object> item(Quote q, String kind, String title, String detail, Id runId, String ask, Datetime whenAt) {
         return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Opportunity?.Account?.Name, 'kind' => kind, 'title' => title,
             'detail' => detail, 'runId' => runId, 'ask' => ask, 'when' => whenAt };
     }
     static void count(Map<Id, Integer> m, Id k) { m.put(k, (m.containsKey(k) ? m.get(k) : 0) + 1); }
+    /** The signed-in person, for the corner of the workspace: name, job (or profile), initials, and what the assistant may do for them. */
+    public static Map<String, Object> me() {
+        User u = [SELECT Name, FirstName, LastName, Title, Email, Profile.Name FROM User WHERE Id = :UserInfo.getUserId() WITH USER_MODE];
+        String initials = ((String.isBlank(u.FirstName) ? '' : u.FirstName.left(1)) + (String.isBlank(u.LastName) ? '' : u.LastName.left(1))).toUpperCase();
+        return new Map<String, Object>{ 'name' => u.Name, 'title' => String.isBlank(u.Title) ? u.Profile?.Name : u.Title, 'email' => u.Email, 'initials' => initials,
+            'mode' => FeatureManagement.checkPermission('ESM_Harness_Agent_Apply') ? 'Act within limits' : 'Suggest' };
+    }
+
     static String greeting() {
         Integer h = System.now().hour();
         return (h < 12 ? 'Good morning, ' : h < 18 ? 'Good afternoon, ' : 'Good evening, ') + UserInfo.getFirstName();
@@ -150,9 +169,53 @@ global with sharing class EsmHarnessApi {
         String lead = (ov.get('sites') == null ? '' : EsmHarnessSettings.grouped(EsmHarness.toDecimal(ov.get('sites'))).substringBefore('.') + ' sites; ')
             + (things + waiting == 0 ? 'nothing needs you today.' : (things + waiting) + (things + waiting == 1 ? ' thing needs' : ' things need') + ' you today.');
         return new Map<String, Object>{ 'quote' => new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name },
-            'lead' => lead, 'currency' => EsmHarnessSettings.get().currencyCode, 'overview' => overview, 'overviewCard' => overview.get('data') == null ? null : EsmHarnessView.forRead(overview),
+            'lead' => lead, 'currency' => EsmHarnessSettings.get().currencyCode, 'path' => path(ov), 'policy' => policy(), 'overview' => overview, 'overviewCard' => overview.get('data') == null ? null : EsmHarnessView.forRead(overview),
             'attention' => at.get('items'), 'runs' => rs };
     }
+    /**
+     * The path to order for an Enterprise Quote, from the live quote: sites, offers, prices (no open working carts or rule messages),
+     * approvals (no discount waiting), orders. Each step is done, the current one, or still to do.
+     */
+    public static Map<String, Object> path(Map<String, Object> ov) {
+        Integer sites = int(ov.get('sites')), notChecked = int(ov.get('notChecked')), lines = int(ov.get('rootLines')), carts = int(ov.get('openCarts')),
+            rules = ov.get('ruleMessages') instanceof List<Object> ? ((List<Object>) ov.get('ruleMessages')).size() : int(ov.get('ruleMessages')), pending = int(ov.get('pendingDiscounts'));
+        List<Object[]> steps = new List<Object[]>{
+            new Object[]{ 'Sites', sites > 0, sites == 0 ? 'No sites yet' : (notChecked > 0 ? notChecked + ' without an access check' : sites + ' sites') },
+            new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },
+            new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' working cart' + (carts == 1 ? '' : 's') + ' not applied' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
+            new Object[]{ 'Approvals', lines > 0 && pending == 0, pending > 0 ? pending + ' discount' + (pending == 1 ? '' : 's') + ' waiting' : 'Nothing waiting' },
+            new Object[]{ 'Orders', false, 'Create final orders' } };
+        List<Object> out = new List<Object>();
+        Boolean currentSet = false;
+        Integer left = 0;
+        for (Object[] s : steps) {
+            Boolean done = (Boolean) s[1];
+            String state = done ? 'done' : (currentSet ? 'todo' : 'current');
+            if (!done) { currentSet = true; left++; }
+            out.add(new Map<String, Object>{ 'label' => s[0], 'state' => state, 'detail' => s[2] });
+        }
+        return new Map<String, Object>{ 'steps' => out, 'left' => left };
+    }
+
+    /**
+     * What the assistant may do on a quote, from the definitions and the person's permission: suggest (the person applies), act within
+     * limits (only with the agent permission, each limit from its definition), and what always stays with the person.
+     */
+    public static Map<String, Object> policy() {
+        Boolean agentMay = FeatureManagement.checkPermission('ESM_Harness_Agent_Apply');
+        List<Object> limits = new List<Object>(), always = new List<Object>();
+        for (EsmHarness.Capability c : EsmHarness.capabilities().values()) {
+            if (c.kind == 'Read') continue;
+            if (c.policy == 'WithinLimits' && c.limitValue != null) limits.add(c.label + ' up to ' + c.limitValue.stripTrailingZeros().toPlainString() + ' ' + (String.isBlank(c.limitMetric) ? '' : c.limitMetric.substringAfter('.')));
+            else always.add(c.label);
+        }
+        // rules that stay with the person whatever is defined (white paper 5.3)
+        always.addAll(new List<Object>{ 'Sending anything to the customer', 'Creating orders', 'Approving your own discount' });
+        return new Map<String, Object>{ 'mode' => agentMay ? 'Act within limits' : 'Suggest', 'agentMay' => agentMay, 'limits' => limits, 'always' => always,
+            'authorityPercent' => EsmHarnessSettings.get().authorityPercent };
+    }
+    static Integer int(Object o) { return o == null ? 0 : Integer.valueOf(String.valueOf(o)); }
+
     static Map<String, Object> safeRead(String cap, EsmHarness.Context c) {
         try { return EsmHarness.read(cap, null, c); } catch (Exception e) { return new Map<String, Object>{ 'error' => e.getMessage() }; }
     }

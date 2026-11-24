@@ -499,6 +499,13 @@ private class EsmHarnessTest {
             System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'catalog', new Map<String, String>(), null).get('capabilities'));
             Map<String, Object> b = EsmHarnessApi.handle('GET', 'briefing', new Map<String, String>{ 'quoteId' => qid }, null);
             System.assert(String.valueOf(b.get('lead')).startsWith('5 sites'), '' + b);
+            Map<String, Object> path = (Map<String, Object>) b.get('path');
+            System.assertEquals('done', ((Map<String, Object>) ((List<Object>) path.get('steps'))[0]).get('state'), 'sites are there');
+            System.assertEquals(false, ((Map<String, Object>) b.get('policy')).get('agentMay'), 'without the agent permission the assistant only suggests');
+            Map<String, Object> who = EsmHarnessApi.handle('GET', 'me', new Map<String, String>(), null);
+            System.assertEquals(UserInfo.getName(), who.get('name'));
+            System.assertEquals('Suggest', who.get('mode'));
+            System.assert(((List<Object>) ((Map<String, Object>) b.get('policy')).get('always')).contains('Creating orders'));
             // Ask: the model understands, the harness does the work
             EsmHarnessUnderstand.cannedGeneration = 'Sure: {"capability":"Find_Sites","inputs":{"city":"Leeds","bogus":"x"},"reply":""}';
             Map<String, Object> a1 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Which sites are in Leeds?' });
@@ -552,6 +559,27 @@ private class EsmHarnessTest {
             System.assertNotEquals(null, d.get('greeting'));
             System.assert(!((List<Object>) d.get('quotes')).isEmpty());
             System.assertEquals(1, ((List<Object>) d.get('recent')).size());
+        }
+    }
+
+    @IsTest static void savedViewsKeepTheRecipeAndReadLive() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> v = EsmHarnessApi.handle('POST', 'saveview', null, new Map<String, Object>{ 'quoteId' => qid, 'name' => 'Leeds copper sites', 'capability' => 'Find_Sites', 'inputs' => new Map<String, Object>{ 'city' => 'Leeds', 'access' => 'Copper' } });
+            System.assertEquals('Leeds copper sites', v.get('name'), '' + v);
+            Id vid = (Id) String.valueOf(v.get('id'));
+            System.assertEquals(1, ((List<Object>) EsmHarnessApi.handle('GET', 'views', new Map<String, String>{ 'quoteId' => qid }, null).get('mine')).size());
+            Map<String, Object> o = EsmHarnessApi.handle('POST', 'openview', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => vid });
+            System.assertEquals(1, ((Map<String, Object>) ((Map<String, Object>) o.get('result')).get('data')).get('total'), 'read again, live');
+            System.assertEquals(1, ((List<Object>) EsmHarnessApi.handle('GET', 'views', new Map<String, String>(), null).get('mine')).size(), 'all my views on My day');
+            System.assertEquals(true, EsmHarnessApi.handle('POST', 'shareview', null, new Map<String, Object>{ 'id' => vid, 'shared' => true }).get('ok'));
+            System.assertEquals(true, [SELECT Shared__c FROM ESM_Workspace_View__c WHERE Id = :vid].Shared__c);
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'saveview', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites' }).get('error'), 'only views can be saved');
+            System.assertEquals(true, EsmHarnessApi.handle('POST', 'removeview', null, new Map<String, Object>{ 'id' => vid }).get('ok'));
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'openview', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => vid }).get('error'));
+            Test.stopTest();
         }
     }
 

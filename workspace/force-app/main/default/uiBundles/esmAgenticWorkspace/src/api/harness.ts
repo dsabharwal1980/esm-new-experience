@@ -52,11 +52,19 @@ export type RunRow = { runId: string; title: string; status: string; statusWords
 export type QuoteRow = { id: string; name: string; status?: string; account?: string; modified?: string };
 export type InboxItem = { quoteId: string; quoteName: string; account?: string; kind: 'waiting' | 'working' | 'approval' | 'attention'; title: string; detail?: string; runId?: string; ask?: string; when?: string };
 export type Inbox = { greeting: string; lead: string; items: InboxItem[]; quotes: (QuoteRow & { things: number })[]; recent: { runId: string; quoteId: string; quoteName: string; title: string; statusWords: string; when: string }[] };
+export type SavedView = { id: string; name: string; quoteId?: string; quoteName?: string; capability?: string; shared?: boolean; allQuotes?: boolean; owner?: string };
 export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overview?: { data?: Record<string, unknown> }; overviewCard?: Card; attention?: { key: string; title: string; ask?: string; count?: number }[]; runs: RunRow[] };
 
 /* ---------- calls ---------- */
 export const harness = {
   inbox: () => call<Inbox>('GET', '/inbox'),
+  me: () => call<Me>('GET', '/me'),
+  views: (quoteId = '') => call<{ mine: SavedView[]; shared: SavedView[] }>('GET', `/views?quoteId=${quoteId}`),
+  saveView: (quoteId: string, name: string, capability: string, inputs: Record<string, unknown>, shared: boolean, allQuotes: boolean) =>
+    call<SavedView>('POST', '/saveview', { quoteId, name, capability, inputs, shared, allQuotes }),
+  shareView: (id: string, shared: boolean) => call<{ ok: boolean }>('POST', '/shareview', { id, shared }),
+  removeView: (id: string) => call<{ ok: boolean }>('POST', '/removeview', { id }),
+  openView: (quoteId: string, id: string) => call<Answer>('POST', '/openview', { quoteId, id }),
   quotes: (search = '') => call<{ quotes: QuoteRow[] }>('GET', `/quotes?search=${encodeURIComponent(search)}`).then((r) => r.quotes),
   catalog: () => call<{ capabilities: Capability[] }>('GET', '/catalog').then((r) => r.capabilities.sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))),
   briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
@@ -73,3 +81,5 @@ export const harness = {
 
 /** Statuses where ESM is still working in the background: the screen follows them. */
 export const WORKING = new Set(['Preparing', 'Applying', 'Undoing']);
+
+export type Me = { name: string; title?: string; email?: string; initials: string; mode: string };
