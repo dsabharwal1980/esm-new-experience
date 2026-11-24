@@ -46,6 +46,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
                 if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
                 if (a == 'plan') return EsmHarnessDocument.plan(quoteId, body);
+                if (a == 'prep') return EsmHarnessPrep.run(String.isBlank(quoteId) ? null : (Id) quoteId);
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
@@ -101,7 +102,7 @@ global with sharing class EsmHarnessApi {
     static Map<String, Object> inbox() {
         Id me = UserInfo.getUserId();
         // the monthly figure is an ESM field: a person without ESM access still gets My day, without it
-        String fields = 'Id, Name, Status, LastModifiedDate, Opportunity.Account.Name' + (hasEsmAccess() ? ', vlocity_cmt__EffectiveRecurringTotal__c' : '');
+        String fields = 'Id, Name, Status, LastModifiedDate, Opportunity.Account.Name, Opportunity.NextStep, Opportunity.CloseDate, ExpirationDate' + (hasEsmAccess() ? ', vlocity_cmt__EffectiveRecurringTotal__c' : '');
         Integer lim = MY_QUOTES;
         Map<Id, Quote> quotes = new Map<Id, Quote>((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE RecordType.DeveloperName = \'EnterpriseQuote\' AND OwnerId = :me ORDER BY LastModifiedDate DESC LIMIT :lim',
             new Map<String, Object>{ 'me' => me, 'lim' => lim }, AccessLevel.USER_MODE));
@@ -110,7 +111,7 @@ global with sharing class EsmHarnessApi {
         // changes that wait for the person, or that ESM is still working on (any quote)
         Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
         Set<Id> extra = new Set<Id>();
-        List<ESM_Harness_Run__c> open = [SELECT Id, Quote__c, Capability__c, Status__c, Preview__c, CreatedDate FROM ESM_Harness_Run__c
+        List<ESM_Harness_Run__c> open = [SELECT Id, Quote__c, Capability__c, Status__c, Preview__c, CreatedDate, Surface__c, Request_Text__c FROM ESM_Harness_Run__c
             WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing', 'Applying', 'Undoing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
         for (ESM_Harness_Run__c r : open) if (!quotes.containsKey(r.Quote__c)) extra.add(r.Quote__c);
         if (!extra.isEmpty()) quotes.putAll((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE Id IN :extra', new Map<String, Object>{ 'extra' => extra }, AccessLevel.USER_MODE));
@@ -121,7 +122,10 @@ global with sharing class EsmHarnessApi {
             try { Map<String, Object> s = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (s != null) title = (String) s.get('title'); } catch (Exception e) { }
             EsmHarness.Capability c = caps.get(r.Capability__c);
             Boolean waits = r.Status__c == 'Question' || r.Status__c == 'Previewed';
-            items.add(item(q, waits ? 'waiting' : 'working', (title != null ? title : (c == null ? r.Capability__c : c.label)), EsmHarness.statusWords(r.Status__c), r.Id, null, r.CreatedDate));
+            Map<String, Object> it = item(q, waits ? 'waiting' : 'working', (title != null ? title : (c == null ? r.Capability__c : c.label)), EsmHarness.statusWords(r.Status__c), r.Id, null, r.CreatedDate);
+            // work the assistant prepared in advance: say so, and why
+            if (r.Surface__c == EsmHarnessPrep.SURFACE) { it.put('prepared', true); it.put('why', r.Request_Text__c == null ? null : r.Request_Text__c.removeStart('Prepared for you: ')); }
+            items.add(it);
             if (waits) count(things, q.Id);
         }
         // discounts waiting for approval on the person's quotes
@@ -145,7 +149,8 @@ global with sharing class EsmHarnessApi {
         }
         List<Object> mine = new List<Object>();
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
-            'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0 });
+            'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0,
+            'nextStep' => q.Opportunity?.NextStep, 'closeDate' => q.Opportunity?.CloseDate, 'expires' => q.ExpirationDate });
         Integer total = 0;
         for (Integer n : things.values()) total += n;
         String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');
@@ -154,7 +159,25 @@ global with sharing class EsmHarnessApi {
             EsmHarness.Capability c = caps.get(r.Capability__c);
             recent.add(new Map<String, Object>{ 'runId' => r.Id, 'quoteId' => r.Quote__c, 'quoteName' => r.Quote__r?.Name, 'title' => c == null ? r.Capability__c : c.label, 'statusWords' => EsmHarness.statusWords(r.Status__c), 'when' => r.CreatedDate });
         }
-        return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent, 'currency' => EsmHarnessSettings.get().currencyCode };
+        return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent, 'currency' => EsmHarnessSettings.get().currencyCode,
+            'since' => since(me, quotes.keySet()) };
+    }
+
+    /** What happened since yesterday: work prepared for the person, changes applied, discount decisions on their quotes. */
+    static String since(Id me, Set<Id> quoteIds) {
+        Datetime from24 = System.now().addHours(-24);
+        Integer prepared = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE CreatedById = :me AND Surface__c = :EsmHarnessPrep.SURFACE AND CreatedDate >= :from24 WITH USER_MODE];
+        Integer applied = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE CreatedById = :me AND Status__c = 'Verified' AND LastModifiedDate >= :from24 WITH USER_MODE];
+        Integer approved = 0, rejected = 0;
+        if (hasEsmAccess()) for (vlocity_cmt__QuoteDiscount__c d : [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c IN :quoteIds AND LastModifiedDate >= :from24 AND vlocity_cmt__ApprovalStatus__c IN ('Approved', 'Rejected') WITH USER_MODE LIMIT 200]) {
+            if (d.vlocity_cmt__ApprovalStatus__c == 'Approved') approved++; else rejected++;
+        }
+        List<String> parts = new List<String>();
+        if (prepared > 0) parts.add('I prepared ' + prepared + ' change' + (prepared == 1 ? '' : 's') + ' for you');
+        if (approved > 0) parts.add(approved + ' discount' + (approved == 1 ? ' was' : 's were') + ' approved');
+        if (rejected > 0) parts.add(rejected + ' discount' + (rejected == 1 ? ' was' : 's were') + ' rejected');
+        if (applied > 0) parts.add(applied + ' change' + (applied == 1 ? ' was' : 's were') + ' applied');
+        return parts.isEmpty() ? null : 'Since yesterday: ' + String.join(parts, ', ') + '.';
     }
     static Map<String, Object> item(Quote q, String kind, String title, String detail, Id runId, String ask, Datetime whenAt) {
         return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Opportunity?.Account?.Name, 'kind' => kind, 'title' => title,

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Offer for sites without one</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">Sites or quote groups with no offer yet, while the rest of the quote has one: prepares adding the offer the quote uses most.</value></values>
+    <values><field>Target__c</field><value xsi:type="xsd:string">EsmHA_Prep</value></values>
+    <values><field>Op__c</field><value xsi:type="xsd:string">sitesWithoutOffer</value></values>
+    <values><field>Capability__c</field><value xsi:type="xsd:string">Add_Offer_To_Sites</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">10</value></values>
+</CustomMetadata>

@@ -50,8 +50,8 @@ export type Capability = { name: string; label: string; description: string; kin
 export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown };
 export type RunRow = { runId: string; title: string; status: string; statusWords: string; by: string; via: string; when: string };
 export type QuoteRow = { id: string; name: string; status?: string; account?: string; modified?: string };
-export type InboxItem = { quoteId: string; quoteName: string; account?: string; kind: 'waiting' | 'working' | 'approval' | 'attention'; title: string; detail?: string; runId?: string; ask?: string; when?: string };
-export type Inbox = { greeting: string; lead: string; items: InboxItem[]; quotes: (QuoteRow & { things: number })[]; recent: { runId: string; quoteId: string; quoteName: string; title: string; statusWords: string; when: string }[] };
+export type InboxItem = { quoteId: string; quoteName: string; account?: string; kind: 'waiting' | 'working' | 'approval' | 'attention'; title: string; detail?: string; runId?: string; ask?: string; when?: string; prepared?: boolean; why?: string };
+export type Inbox = { greeting: string; lead: string; since?: string; items: InboxItem[]; quotes: (QuoteRow & { things: number; monthly?: number; nextStep?: string; closeDate?: string; expires?: string })[]; recent: { runId: string; quoteId: string; quoteName: string; title: string; statusWords: string; when: string }[] };
 export type SavedView = { id: string; name: string; quoteId?: string; quoteName?: string; capability?: string; shared?: boolean; allQuotes?: boolean; owner?: string };
 export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overview?: { data?: Record<string, unknown> }; overviewCard?: Card; attention?: { key: string; title: string; ask?: string; count?: number }[]; runs: RunRow[] };
 
@@ -59,6 +59,7 @@ export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overv
 export const harness = {
   inbox: () => call<Inbox>('GET', '/inbox'),
   me: () => call<Me>('GET', '/me'),
+  prep: (quoteId?: string) => call<{ prepared: { quoteId: string; quoteName: string; runId: string; why: string }[]; alreadyWaiting: number; quotes: number }>('POST', '/prep', { quoteId: quoteId ?? '' }),
   plan: (quoteId: string | null, doc: { fileName?: string; text?: string; rows?: unknown[]; customer?: string }) => call<Plan>('POST', '/plan', { quoteId: quoteId ?? '', ...doc }),
   views: (quoteId = '') => call<{ mine: SavedView[]; shared: SavedView[] }>('GET', `/views?quoteId=${quoteId}`),
   saveView: (quoteId: string, name: string, capability: string, inputs: Record<string, unknown>, allQuotes: boolean) =>

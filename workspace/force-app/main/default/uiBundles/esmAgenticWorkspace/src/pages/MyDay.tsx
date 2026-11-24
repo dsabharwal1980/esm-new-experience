@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users, Wand2 } from 'lucide-react';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { ThreePanels } from './Shell';
@@ -25,8 +25,12 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [text, setText] = useState('');
   const [newQuote, setNewQuote] = useState(false);
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(null));
+  const [prepping, setPrepping] = useState(false);
+  const load = () => harness.inbox().then(setInbox).catch((e) => setError(String(e.message ?? e)));
+  /** Prepare work now, instead of waiting for tonight. */
+  const prepNow = async () => { setPrepping(true); try { await harness.prep(); await load(); } catch (e: any) { setError(String(e.message ?? e)); } finally { setPrepping(false); } };
   useEffect(() => {
-    harness.inbox().then(setInbox).catch((e) => setError(String(e.message ?? e)));
+    load();
     harness.views().then(setViews).catch(() => undefined);
   }, []);
   useEffect(() => {
@@ -39,7 +43,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const rows = useMemo(() => {
     const by = new Map<string, InboxItem[]>();
     (inbox?.items ?? []).forEach((i) => by.set(i.quoteId, [...(by.get(i.quoteId) ?? []), i]));
-    return [...by.values()].sort((a, b) => b.length - a.length);
+    const score = (g: InboxItem[]) => g.filter((i) => i.prepared).length * 10 + g.filter((i) => i.kind === 'waiting' || i.kind === 'approval').length * 3 + g.length;
+    return [...by.values()].sort((a, b) => score(b) - score(a));
   }, [inbox]);
   const monthly = (quoteId: string) => {
     const q = inbox?.quotes.find((x) => x.id === quoteId) as (QuoteRow & { monthly?: number }) | undefined;
@@ -109,8 +114,15 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
             {urgent && <><br />Start with <button className="font-bold text-gray-900 underline decoration-brand decoration-2 underline-offset-4" onClick={() => onOpen(first(urgent))}>{urgent[0].quoteName}</button>.</>}
           </h1>
         )}
+        {inbox?.since && <p className="font-medium text-gray-700">{inbox.since}</p>}
         <p className="text-gray-600">Prepared from your recent quotes: changes waiting for you, work in progress, discount approvals and quote checks.</p>
-        {!plan && !newQuote && <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand" onClick={() => setNewQuote(true)}><FilePlus2 className="size-4 text-brand" />New quote from a document</button>}
+        {!plan && !newQuote && (
+          <span className="flex flex-wrap justify-center gap-2">
+            <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand" onClick={() => setNewQuote(true)}><FilePlus2 className="size-4 text-brand" />New quote from a document</button>
+            <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand disabled:opacity-60" disabled={prepping} onClick={prepNow}>
+              {prepping ? <Loader2 className="size-4 animate-spin text-brand" /> : <Wand2 className="size-4 text-brand" />}{prepping ? 'Looking at your quotes…' : 'Prepare my work now'}</button>
+          </span>
+        )}
       </div>
       {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => setPlan(null)} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
       {!plan && newQuote && (
@@ -127,7 +139,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
               <span className="w-4 text-gray-400">{n + 1}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold text-gray-900">{g[0].quoteName}{g[0].account ? ` · ${g[0].account}` : ''}</span>
-                <span className="block truncate text-gray-600">{g[0].title}{g[0].detail ? ` (${g[0].detail})` : ` · ${NOUN[g[0].kind]}`}{g.length > 1 ? ` · and ${g.length - 1} more` : ''}</span>
+                <span className="block truncate text-gray-600">{g[0].prepared && g[0].why ? g[0].why : `${g[0].title}${g[0].detail ? ` (${g[0].detail})` : ` · ${NOUN[g[0].kind]}`}`}{g.length > 1 ? ` · and ${g.length - 1} more` : ''}</span>
+                {g[0].prepared && <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-brand"><Wand2 className="size-3" />Prepared for you: {g[0].title}</span>}
               </span>
               <span className="shrink-0 tabular-nums text-gray-700">{monthly(g[0].quoteId)}</span>
               <ArrowRight className="size-4 shrink-0 text-brand" />
