@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Resubmit a rejected discount</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">A rejected custom discount goes to approval again, with a new reason for the approver.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;discount&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;The discount's name; empty when there is only one&quot;}, {&quot;name&quot;: &quot;reason&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Why, for the approver&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Order&quot;, &quot;op&quot;: &quot;discount&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${inputs.discount}&quot;, &quot;state&quot;: &quot;Rejected&quot;}, &quot;output&quot;: &quot;discount&quot;, &quot;label&quot;: &quot;Find the rejected discount&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Order&quot;, &quot;op&quot;: &quot;resubmitPreview&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;, &quot;reason&quot;: &quot;${inputs.reason}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;What happens&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Order&quot;, &quot;op&quot;: &quot;resubmit&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;, &quot;reason&quot;: &quot;${inputs.reason}&quot;}, &quot;output&quot;: &quot;sent&quot;, &quot;label&quot;: &quot;Sent to the approver&quot;}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Order&quot;, &quot;op&quot;: &quot;verifyResubmitted&quot;, &quot;input&quot;: {&quot;discount&quot;: &quot;${discount}&quot;}, &quot;output&quot;: &quot;readBack&quot;}]</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">37</value>
+    </values>
+</CustomMetadata>

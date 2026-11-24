@@ -137,6 +137,7 @@
 /* ---------- Salesforce Lightning look and feel ---------- */
 @theme {
   --color-brand: #0176d3;
+  --color-canvas: #f8f9fb;   /* near-white page behind the cards: calm, close to the Revenue IDE */
   --color-brand-dark: #014486;
   --color-brand-light: #eef4ff;
   --color-blue-50: #eef4ff;
@@ -166,6 +167,7 @@ body { background: #f3f3f3; color: #181818; }
 /* ---------- Dark appearance, matched to the Revenue IDE: near-black neutrals, hairline borders, light bubbles for the person ---------- */
 html.dark {
   color-scheme: dark;
+  --color-canvas: #18181a;
   --color-gray-50: #18181a;   /* canvas */
   --color-gray-100: #1e1e21;  /* hover, pills */
   --color-gray-200: #242427;  /* hairlines */

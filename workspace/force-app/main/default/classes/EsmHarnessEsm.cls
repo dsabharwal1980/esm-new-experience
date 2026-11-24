@@ -105,4 +105,10 @@ public virtual with sharing class EsmHarnessEsm {
         delete as user [SELECT Id FROM Quote WHERE Id = :quoteId];
         if (String.isNotBlank(opportunityId)) delete as user [SELECT Id FROM Opportunity WHERE Id = :opportunityId AND Id NOT IN (SELECT OpportunityId FROM Quote)];
     }
+    /** Discount approvals and orders, the app's ESM operations (EsmCartApi, EsmQuoteSetup). */
+    public virtual Map<String, Object> applyApprovedDiscount(String quoteId, String discountId) { return EsmCartApi.applyApprovedDiscount(new Map<String, Object>{ 'cartId' => quoteId, 'discountId' => discountId }); }
+    public virtual Map<String, Object> resubmitDiscount(String quoteId, String discountId, String reason) { return EsmCartApi.resubmitDiscount(new Map<String, Object>{ 'cartId' => quoteId, 'discountId' => discountId, 'reason' => reason }); }
+    public virtual Map<String, Object> orderPreview(String quoteId) { return EsmQuoteSetup.orderPreview(quoteId); }
+    public virtual Map<String, Object> createOrders(String quoteId) { return EsmQuoteSetup.createFinalOrders(quoteId); }
+    public virtual Map<String, Object> submitOrders(String quoteId) { return EsmQuoteSetup.submitSuborders(new Map<String, Object>{ 'quoteId' => quoteId }); }
 }

@@ -20,7 +20,7 @@ export function Card({ icon, color, title, subtitle, actions, children, classNam
   icon: LucideIcon; color?: string; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
-    <section className={`grid content-start gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm ${className}`}>
+    <section className={`grid content-start gap-3 rounded-xl border border-gray-200/70 bg-white p-5 shadow-xs ${className}`}>
       <header className="flex items-center gap-3">
         <IconTile icon={icon} color={color} />
         <div className="min-w-0 flex-1">

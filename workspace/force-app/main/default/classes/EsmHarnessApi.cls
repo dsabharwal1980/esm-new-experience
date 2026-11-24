@@ -57,8 +57,17 @@ global with sharing class EsmHarnessApi {
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
+                if (a == 'saveartifact') return EsmHarnessViews.saveArtifact(quoteId, String.isBlank(str(body.get('id'))) ? null : (Id) str(body.get('id')), str(body.get('name')), body.get('widgets'), body.get('allQuotes') == true);
                 if (a == 'openview') {
                     Map<String, Object> r = EsmHarnessViews.recipe((Id) str(body.get('id')));
+                    // an artifact with several widgets: each one read again, live
+                    if (r.get('widgets') instanceof List<Object>) {
+                        List<Object> ws = new List<Object>();
+                        for (Object o : (List<Object>) r.get('widgets')) { Map<String, Object> w = (Map<String, Object>) o;
+                            try { ws.add(read(quoteId, String.valueOf(w.get('capability')), mapOf(w.get('inputs')), null, (String) r.get('name'))); }
+                            catch (Exception e) { ws.add(new Map<String, Object>{ 'error' => e.getMessage(), 'capability' => w.get('capability') }); } }
+                        return new Map<String, Object>{ 'view' => r, 'widgets' => ws, 'kind' => 'artifact' };
+                    }
                     Map<String, Object> out = read(quoteId, (String) r.get('capability'), mapOf(r.get('inputs')), null, (String) r.get('name'));
                     out.put('view', r);
                     return out;

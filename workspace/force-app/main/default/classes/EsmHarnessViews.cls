@@ -22,6 +22,34 @@ public with sharing class EsmHarnessViews {
         return new Map<String, Object>{ 'mine' => mine, 'shared' => shared };
     }
 
+    /**
+     * An artifact: several widgets (views) composed on one canvas and saved together. Each widget keeps its recipe, so the artifact is
+     * rebuilt from the live quote every time it is opened. Saving again with an id updates the owner's artifact.
+     */
+    public static Map<String, Object> saveArtifact(String quoteId, Id viewId, String title, Object widgets, Boolean allQuotes) {
+        List<Object> clean = new List<Object>();
+        if (widgets instanceof List<Object>) for (Object o : (List<Object>) widgets) {
+            Map<String, Object> w = (Map<String, Object>) o;
+            EsmHarness.Capability c = EsmHarness.capability(String.valueOf(w.get('capability')));
+            if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can go on an artifact; ' + c.label + ' changes the quote.');
+            clean.add(new Map<String, Object>{ 'capability' => c.name, 'inputs' => w.get('inputs') == null ? new Map<String, Object>() : w.get('inputs') });
+        }
+        if (clean.isEmpty()) throw new EsmHarness.HarnessException('Add at least one widget before saving.');
+        String name = String.isBlank(title) ? 'Untitled artifact' : title.trim();
+        String recipe = JSON.serialize(new Map<String, Object>{ 'capability' => ((Map<String, Object>) clean[0]).get('capability'), 'widgets' => clean });
+        ESM_Workspace_View__c v;
+        if (viewId != null) {
+            v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
+            if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved it can change it; save a copy instead.');
+            v.Name = name.left(80); v.Question__c = name.left(255); v.Recipe__c = recipe;
+            update as user v;
+        } else {
+            v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true ? null : quoteId, Recipe__c = recipe, Shared__c = false, Pinned__c = allQuotes == true);
+            insert as user v;
+        }
+        return row([SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE Id = :v.Id WITH USER_MODE], null);
+    }
+
     public static Map<String, Object> save(String quoteId, String title, String capability, Object inputs, Object shareWith, Boolean allQuotes) {
         EsmHarness.Capability c = EsmHarness.capability(capability);
         if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can be saved; a change is prepared again when needed.');
@@ -101,7 +129,8 @@ public with sharing class EsmHarnessViews {
     static Map<String, Object> row(ESM_Workspace_View__c v, String owner) {
         Map<String, Object> r = String.isBlank(v.Recipe__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(v.Recipe__c);
         return new Map<String, Object>{ 'id' => v.Id, 'name' => v.Name, 'quoteId' => v.Quote__c, 'quoteName' => v.Quote__r?.Name, 'capability' => r.get('capability'),
-            'shared' => v.Shared__c, 'allQuotes' => v.Quote__c == null, 'owner' => owner, 'created' => v.CreatedDate };
+            'shared' => v.Shared__c, 'allQuotes' => v.Quote__c == null, 'owner' => owner, 'created' => v.CreatedDate,
+            'widgets' => r.get('widgets') instanceof List<Object> ? ((List<Object>) r.get('widgets')).size() : 1 };
     }
 
 }

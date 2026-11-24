@@ -35,7 +35,7 @@ function Avatar({ me, size = 'size-9' }: { me: Me | null; size?: string }) {
   return <span className={`inline-flex ${size} shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-semibold text-white`}>{me?.initials ?? ''}</span>;
 }
 
-export function TopBar({ status }: { status?: string }) {
+export function TopBar({ status, onAssistant }: { status?: string; onAssistant?: () => void }) {
   return (
     <header className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2.5">
       <div className="flex items-center gap-2.5">
@@ -44,9 +44,10 @@ export function TopBar({ status }: { status?: string }) {
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-brand">Preview</span>
       </div>
       <div className="flex items-center gap-2">
-        <span className="hidden items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 sm:inline-flex">
+        <button onClick={onAssistant} disabled={!onAssistant} title={onAssistant ? 'Open the design canvas' : 'Open a quote to design an artifact'}
+          className="hidden items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand enabled:cursor-pointer sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Assistant · ESM harness<span className="size-2 rounded-full bg-green-500" title={status ?? 'Ready'} />
-        </span>
+        </button>
       </div>
     </header>
   );
@@ -94,15 +95,15 @@ function UserCard() {
   );
 }
 
-export function ThreePanels({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
+export function ThreePanels({ left, center, right, wide }: { left: ReactNode; center: ReactNode; right: ReactNode; wide?: boolean }) {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden lg:grid-cols-[270px_minmax(0,1fr)_340px] lg:overflow-hidden">
+    <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden ${wide ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : 'lg:grid-cols-[270px_minmax(0,1fr)_340px]'} lg:overflow-hidden`}>
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-gray-200 bg-white">
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [&_*]:min-w-0">{left}</div>
         <UserCard />
       </aside>
-      <section className="min-h-0 min-w-0 bg-gray-50 p-5 lg:overflow-y-auto">{center}</section>
-      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">{right}</aside>
+      <section className={`min-h-0 min-w-0 bg-canvas p-5 ${wide ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
+      {!wide && <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">{right}</aside>}
     </div>
   );
 }

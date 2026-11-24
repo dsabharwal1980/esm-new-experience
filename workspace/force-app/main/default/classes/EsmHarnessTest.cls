@@ -180,6 +180,15 @@ private class EsmHarnessTest {
             Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = String.valueOf(b.get('quoteName')), OpportunityId = (Id) String.valueOf(b.get('opportunityId')), Pricebook2Id = Test.getStandardPricebookId());
             insert q; return new Map<String, Object>{ 'quoteId' => q.Id, 'opportunityId' => b.get('opportunityId'), 'newOpportunity' => false };
         }
+        public override Map<String, Object> applyApprovedDiscount(String quoteId, String discountId) { return new Map<String, Object>{ 'activated' => 1 }; }
+        public override Map<String, Object> resubmitDiscount(String quoteId, String discountId, String reason) {
+            update new vlocity_cmt__QuoteDiscount__c(Id = discountId, vlocity_cmt__ApprovalStatus__c = 'Submitted'); return new Map<String, Object>(); }
+        public override Map<String, Object> orderPreview(String quoteId) {
+            Boolean pending = [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ApprovalStatus__c = 'Pending'] > 0;
+            return new Map<String, Object>{ 'suborders' => 5, 'forLocations' => 5, 'checks' => new List<Object>{
+                new Map<String, Object>{ 'ok' => !pending, 'blocking' => true, 'text' => pending ? '1 discount is awaiting approval' : 'No discount awaiting approval' } } };
+        }
+        public override Map<String, Object> createOrders(String quoteId) { return new Map<String, Object>{ 'masterOrderId' => 'x', 'expectedSuborders' => 5 }; }
         public override Map<String, Object> repriceStatus(String jobId) { return new Map<String, Object>{ 'done' => true, 'status' => 'Success', 'priced' => 1, 'total' => 1 }; }
         public override Map<String, Object> addMembers(String quoteId, List<Object> members) {
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
@@ -210,6 +219,71 @@ private class EsmHarnessTest {
     static void fakes() { EsmHarnessEsm.svc = new FakeSvc(); EsmHarness.esm = new FakeEsm(); EsmHarness.runInline = true; }
 
     /* ------------------------------------------------------------ tests */
+
+    @IsTest static void approvalsAndOrdersGoThroughTheirChecks() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            insert new List<vlocity_cmt__QuoteDiscount__c>{
+                new vlocity_cmt__QuoteDiscount__c(Name = 'Loyalty 8%', vlocity_cmt__QuoteId__c = qid, vlocity_cmt__ApprovalStatus__c = 'Approved'),
+                new vlocity_cmt__QuoteDiscount__c(Name = 'Match 12%', vlocity_cmt__QuoteId__c = qid, vlocity_cmt__ApprovalStatus__c = 'Rejected') };
+            Test.startTest();
+            Map<String, Object> a = EsmHarness.prepare('Apply_Approved_Discount', new Map<String, Object>(), ctx());
+            System.assertEquals('Previewed', a.get('status'), '' + a);
+            System.assertEquals(false, a.get('canUndo'));
+            EsmHarness.apply((Id) a.get('runId'), ctx());
+            Map<String, Object> r = EsmHarness.prepare('Resubmit_Discount', new Map<String, Object>{ 'reason' => 'Competitor matched' }, ctx());
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            Map<String, Object> o = EsmHarness.prepare('Create_Orders', new Map<String, Object>(), ctx());
+            System.assertEquals('Previewed', o.get('status'), '' + o);
+            Test.stopTest();
+            System.assertEquals('Verified', EsmHarness.load((Id) a.get('runId')).Status__c);
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c);
+            System.assertEquals('Submitted', [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE Name = 'Match 12%'].vlocity_cmt__ApprovalStatus__c);
+        }
+    }
+
+    @IsTest static void ordersAreCreatedAndSubmittingNeedsThemFirst() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> o = EsmHarness.prepare('Create_Orders', new Map<String, Object>(), ctx());
+            EsmHarness.apply((Id) o.get('runId'), ctx());
+            Map<String, Object> s = EsmHarness.prepare('Submit_Orders', new Map<String, Object>(), ctx());
+            Map<String, Object> q = EsmHarness.prepare('Apply_Approved_Discount', new Map<String, Object>(), ctx());
+            Test.stopTest();
+            System.assertEquals('Verified', EsmHarness.load((Id) o.get('runId')).Status__c);
+            System.assert(String.valueOf(EsmHarness.load((Id) s.get('runId')).Message__c).contains('no final orders'), 'submitting needs orders first');
+            System.assertEquals('Question', q.get('status'), 'no approved discount: asked, not guessed');
+        }
+    }
+
+    @IsTest static void theEsmServiceReadsWithoutChangingAnything() {
+        System.runAs(me()) {
+            Id qid = quote().Id;
+            EsmHarnessEsm e = new EsmHarnessEsm();
+            List<Object> accs = e.accounts('Harness');
+            System.assertEquals(1, accs.size());
+            System.assertNotEquals(null, e.opportunities(String.valueOf(((Map<String, Object>) accs[0]).get('id'))));
+            System.assertNotEquals(null, e.orderPreview(qid).get('checks'));
+            Quote spare = [SELECT Id, OpportunityId FROM Quote WHERE Name = 'Harness EQ older'];
+            e.deleteQuote(spare.Id, null);
+            System.assertEquals(0, [SELECT COUNT() FROM Quote WHERE Id = :spare.Id]);
+        }
+    }
+
+    @IsTest static void ordersAreBlockedWithTheReason() {
+        System.runAs(me()) {
+            fakes();
+            insert new vlocity_cmt__QuoteDiscount__c(Name = 'Big 20%', vlocity_cmt__QuoteId__c = quote().Id, vlocity_cmt__ApprovalStatus__c = 'Pending');
+            Test.startTest();
+            Map<String, Object> o = EsmHarness.prepare('Create_Orders', new Map<String, Object>(), ctx());
+            Test.stopTest();
+            ESM_Harness_Run__c run = EsmHarness.load((Id) o.get('runId'));
+            System.assertNotEquals('Previewed', run.Status__c);
+            System.assert(String.valueOf(run.Message__c).contains('awaiting approval'), run.Message__c);
+        }
+    }
 
     @IsTest static void optionsArePreparedSideBySideAndChoosingOneDiscardsTheRest() {
         System.runAs(me()) {
@@ -826,6 +900,24 @@ private class EsmHarnessTest {
             Map<String, Object> vars = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped([SELECT Preview__c FROM ESM_Harness_Run__c WHERE Id = :r2].Preview__c)).get('vars');
             System.assertEquals(1, ((List<Object>) vars.get('learnedRules')).size(), 'the earlier Remember is kept and saved');
             System.assertEquals('Active', [SELECT Status__c FROM ESM_Harness_Learned_Rule__c WHERE Phrase__c = 'bt net' LIMIT 1].Status__c, 'an explicit Remember applies at once');
+        }
+    }
+
+    @IsTest static void anArtifactKeepsSeveralWidgetsAndRebuildsLive() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            List<Object> ws = new List<Object>{ new Map<String, Object>{ 'capability' => 'Quote_Overview', 'inputs' => new Map<String, Object>() },
+                new Map<String, Object>{ 'capability' => 'Find_Sites', 'inputs' => new Map<String, Object>{ 'city' => 'Leeds' } } };
+            Map<String, Object> v = EsmHarnessApi.handle('POST', 'saveartifact', null, new Map<String, Object>{ 'quoteId' => qid, 'name' => 'Leeds review', 'widgets' => ws });
+            System.assertEquals(2, v.get('widgets'), '' + v);
+            Map<String, Object> o = EsmHarnessApi.handle('POST', 'openview', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => v.get('id') });
+            System.assertEquals(2, ((List<Object>) o.get('widgets')).size(), '' + o);
+            Map<String, Object> again = EsmHarnessApi.handle('POST', 'saveartifact', null, new Map<String, Object>{ 'quoteId' => qid, 'id' => v.get('id'), 'name' => 'Leeds review v2', 'widgets' => new List<Object>{ ws[0] } });
+            System.assertEquals(v.get('id'), again.get('id'), 'saving again updates it');
+            System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'saveartifact', null, new Map<String, Object>{ 'quoteId' => qid, 'widgets' => new List<Object>{ new Map<String, Object>{ 'capability' => 'Add_Sites' } } }).get('error'), 'no changes on an artifact');
+            Test.stopTest();
         }
     }
 

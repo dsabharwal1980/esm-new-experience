@@ -74,7 +74,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
       )}
 
       {card.hasComparison && (
-        <dl className="flex flex-wrap items-end gap-x-8 gap-y-2 rounded border border-gray-200 bg-gray-50 px-3 py-2">
+        <dl className="flex flex-wrap items-end gap-x-8 gap-y-2 rounded-lg bg-gray-50/70 px-3 py-2.5">
           <div className="grid gap-0.5"><dt className="text-xs text-gray-500">Now</dt><dd className="font-bold tabular-nums">{card.nowRecurring}</dd><dd className="text-[11px] text-gray-500">{card.nowOneTime}</dd></div>
           <div className="grid gap-0.5"><dt className="text-xs text-gray-500">After</dt><dd className="font-bold tabular-nums">{card.afterRecurring}</dd><dd className="text-[11px] text-gray-500">{card.afterOneTime}</dd></div>
           {card.hasDelta && <span className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.deltaVariant ?? 'info']}`}>{card.deltaLabel}</span>}
@@ -116,14 +116,14 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
       {card.hasItems && (
         <div className="grid gap-1">
           {card.itemsTitle?.trim() && <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{card.itemsTitle}</p>}
-          <ul className="divide-y divide-gray-100 rounded border border-gray-200">
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
             {card.items!.map((it, i) => (
               <li key={i} className="px-3 py-2">
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0"><p className="truncate font-medium">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
                   {it.value?.trim() && <span className="shrink-0 tabular-nums text-gray-700">{it.value}</span>}
                 </div>
-                {it.hasBar && <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className="h-1.5 rounded-full bg-brand" style={{ width: `${it.percent ?? 0}%` }} /></div>}
+                {it.hasBar && <div className="mt-1.5 h-1 rounded-full bg-gray-100"><div className="h-1 rounded-full bg-brand/55" style={{ width: `${it.percent ?? 0}%` }} /></div>}
               </li>
             ))}
           </ul>
@@ -137,7 +137,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
             {why ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />} Why?
           </button>
           {why && card.sections!.map((s) => (
-            <div key={s.title} className="mt-2 rounded border border-gray-200 bg-gray-50 p-3">
+            <div key={s.title} className="mt-2 rounded-lg bg-gray-50/70 p-3">
               <p className="text-xs font-semibold text-gray-700">{s.subtitle}</p>
               <ul className="mt-1 list-disc pl-5 text-xs text-gray-600">{s.body.split('\n').filter(Boolean).map((l, i) => <li key={i}>{l}</li>)}</ul>
             </div>

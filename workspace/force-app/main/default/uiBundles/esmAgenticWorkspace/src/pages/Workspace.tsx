@@ -7,6 +7,7 @@ import MyDay, { type Open } from './MyDay';
 import SavedViews from './SavedViews';
 import ShareDialog from './ShareDialog';
 import OptionsBoard from './OptionsBoard';
+import DesignCanvas, { type Design } from './DesignCanvas';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels, TopBar } from './Shell';
@@ -26,7 +27,7 @@ export default function Workspace() {
   const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId }).filter(([, v]) => !!v)) as Record<string, string>);
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
-      <TopBar />
+      <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} />
       {quoteId
         ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
         : <MyDay onOpen={open} />}
@@ -62,6 +63,27 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [optionGroup, setOptionGroup] = useState<string | null>(initialOptions ?? null);
   const [compareForm, setCompareForm] = useState(false);
   const [jobRest, setJobRest] = useState<Job['steps'] | null>(null);
+  // the design canvas (opened from the assistant chip, or New artifact): widgets and jobs go onto it while it is open
+  const [design, setDesign] = useState<Design | null>(null);
+  useEffect(() => {
+    const open = () => setDesign((d) => d ?? { name: 'Untitled artifact', widgets: [], mode: 'design' });
+    window.addEventListener('esm-design', open);
+    return () => window.removeEventListener('esm-design', open);
+  }, []);
+  const toCanvas = async (fn: () => Promise<Answer>, label: string) => {
+    if (!design) return run(fn, label);
+    setBusy(true); setError('');
+    try { const a = await fn(); if (a.card) setDesign((d) => (d ? { ...d, widgets: [...d.widgets, a] } : d)); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  /** A saved artifact opens on the canvas, every widget read again; a single saved view opens as an answer. */
+  const openSaved = async (v: SavedView) => {
+    setBusy(true); setError('');
+    try {
+      const r = await harness.openArtifact(quoteId, v.id);
+      if (r.kind === 'artifact' && r.widgets) setDesign({ id: v.owner ? undefined : v.id, name: v.name, widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: v.shared });
+      else show(r as Answer);
+    } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
+  };
   const refreshBriefing = () => harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
@@ -124,7 +146,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const chips: [string, string][] = totals ? [['Sites', Number(totals.sites ?? 0).toLocaleString()], ['Groups', String((totals.groups ?? []).length)], ['Monthly', money(totals.recurringTotal)], ['One time', money(totals.oneTimeTotal)], ['Discounts', String(totals.discounts ?? 0)]] : [];
 
   /** A widget from the catalog: read it now (or ask for its inputs first) and show it on the canvas. */
-  const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else run(() => harness.read(quoteId, c.name, {}), c.label); };
+  const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };
   /** A job: its steps in order, each an ordinary read, or the document or options flow. */
   const startJob = (j: Job) => runSteps(j.steps);
   // a step that needs input opens its form; the rest of the job carries on after it
@@ -136,7 +158,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       if (st.read) {
         const c = catalog.find((x) => x.name === st.read);
         if (c && (c.inputs ?? []).some((d) => d.required)) { setJobRest(steps.slice(i + 1)); setForm(c); return; }
-        await run(() => harness.read(quoteId, st.read!, {}), c?.label ?? st.read);
+        await toCanvas(() => harness.read(quoteId, st.read!, {}), c?.label ?? st.read!);
       }
     }
   };
@@ -149,10 +171,10 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} />
     } artifacts={
       <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared}
-        onOpenView={(v) => run(() => harness.openView(quoteId, v.id), v.name)} onShare={(v) => setSharing(v)}
+        onOpenView={openSaved} onShare={(v) => setSharing(v)}
         onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))}
         onWidget={addWidget} onJob={startJob}
-        onNew={(k) => { if (k === 'document') setFromDoc(true); if (k === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } } }} />
+        onNew={(k) => { if (k === 'view') setDesign((d) => d ?? { name: 'Untitled artifact', widgets: [], mode: 'design' }); if (k === 'document') setFromDoc(true); if (k === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } } }} />
     } />
   );
 
@@ -247,14 +269,18 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))} />
   );
 
+  const canvas = design && (
+    <DesignCanvas quoteId={quoteId} quoteName={briefing?.quote.name} account={briefing?.quote.account} design={design} onChange={setDesign}
+      onExit={() => setDesign(null)} onSaved={() => refreshViews()} onShare={(id, name) => setSharing({ id, name } as SavedView)} />
+  );
   return (
     <>
-      <ThreePanels left={left} center={center} right={right} />
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
         <CapabilityForm capability={form} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setCompareForm(false); setJobRest(null); }}
           onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
-          onRun={async (inputs) => { const c = form; setForm(null); await run(() => (c.kind === 'Read' ? harness.read(quoteId, c.name, inputs) : harness.prepare(quoteId, c.name, inputs)), c.label);
+          onRun={async (inputs) => { const c = form; setForm(null); await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
             if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />
       )}
     </>
