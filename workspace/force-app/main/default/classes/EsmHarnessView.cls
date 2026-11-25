@@ -7,6 +7,9 @@
  */
 public with sharing class EsmHarnessView {
     public static final Integer TOP = 3;
+    /** Rows a list card shows: three for other assistants (they show a short card); the workspace raises it, as it has the room. */
+    public static Integer listLimit = TOP;
+    public static Boolean inWorkspace = false;
     static final Set<String> MONEY = new Set<String>{ 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
     static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid' };
@@ -25,6 +28,8 @@ public with sharing class EsmHarnessView {
         if (data instanceof Map<String, Object>) {
             Map<String, Object> d = (Map<String, Object>) data;
             if (d.get('count') != null && !c.title.endsWith('?')) c.title = c.title + ': ' + d.get('count');
+            // cart templates are the approved catalogue, not something on this quote: say so, and that one can be applied to it
+            if (str(r.get('capability')) == 'Find_Templates') { c.title = 'Approved cart templates' + (d.get('count') == null ? '' : ': ' + d.get('count')); c.subtitle = 'From the catalogue' + (String.isBlank(quoteName(quoteId)) ? '' : ' · apply one to ' + quoteName(quoteId)); }
             if (d.get('allClear') == true) { badge(c, 'All clear', 'success'); }
             List<String> numbers = new List<String>(), texts = new List<String>();
             List<Object> rows0 = null; String listKey = null; Map<String, Object> breakdown = null; String breakdownKey = null;
@@ -296,7 +301,7 @@ public with sharing class EsmHarnessView {
         Integer n = 0;
         for (Object o : rows) {
             if (!(o instanceof Map<String, Object>)) continue;
-            if (n == TOP) break;
+            if (n == listLimit) break;
             Map<String, Object> m = (Map<String, Object>) o;
             String name = first(m, NAME_KEYS), detail = first(m, DETAIL_KEYS), val = null;
             for (String k : m.keySet()) if (MONEY.contains(k.toLowerCase()) && m.get(k) != null) { val = value(k, m.get(k)); break; }
@@ -306,8 +311,12 @@ public with sharing class EsmHarnessView {
             item(c, 'utility:record', 'primary', name == null ? title : name, detail, val);
             n++;
         }
-        c.itemsTitle = title + (rows.size() > TOP ? ' (top ' + TOP + ' of ' + rows.size() + ')' : '');
-        if (rows.size() > TOP) note(c, 'Showing ' + TOP + ' of ' + rows.size() + '. Open the workspace for all of them.');
+        // count against the real total when the read gives one (a read returns at most a page of rows)
+        String all = String.valueOf(rows.size());
+        for (ESMCardStat st : c.stats) if (st.label == 'Total' && String.isNotBlank(st.value) && st.value.replace(',', '').isNumeric() && Integer.valueOf(st.value.replace(',', '')) > rows.size()) all = st.value;
+        Boolean more = rows.size() > listLimit || all != String.valueOf(rows.size());
+        c.itemsTitle = title + (more ? ' (' + Math.min(listLimit, rows.size()) + ' of ' + all + ')' : '');
+        if (more) note(c, 'Showing ' + Math.min(listLimit, rows.size()) + ' of ' + all + '. ' + (inWorkspace ? 'Narrow the question (for example by town, group or access) to see the others.' : 'Open the workspace for all of them.'));
     }
 
     static void breakdownItems(ESMCard c, String title, Map<String, Object> m) {

@@ -281,7 +281,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           onApply={() => a.result?.runId && run(() => harness.apply(quoteId, a.result?.runId!))}
           onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
           onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
-          onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }} />
+          onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
+          onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 

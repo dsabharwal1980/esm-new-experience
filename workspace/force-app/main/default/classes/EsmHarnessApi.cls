@@ -29,6 +29,8 @@ global with sharing class EsmHarnessApi {
     }
 
     public static Map<String, Object> handle(String method, String a, Map<String, String> params, Map<String, Object> body) {
+        // the workspace has the room for longer lists than the other assistants' cards
+        EsmHarnessView.listLimit = 25; EsmHarnessView.inWorkspace = true;
         try {
             if (method == 'GET') {
                 if (a == 'quotes') return quotes(params.get('search'));

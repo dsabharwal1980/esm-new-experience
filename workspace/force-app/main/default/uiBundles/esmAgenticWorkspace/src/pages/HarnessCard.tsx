@@ -16,6 +16,13 @@ type Props = {
   onDiscard?: () => void;
   onUndo?: () => void;
   onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
+  /** A row of a catalogue list that can be used on this quote (for example a cart template): prepares that change. */
+  onUseRow?: (capability: string, inputs: Record<string, unknown>, label: string) => void;
+};
+
+// catalogue lists whose rows can be applied to the open quote, and the change each row prepares
+const ROW_ACTION: Record<string, { capability: string; input: string; label: string }> = {
+  Find_Templates: { capability: 'Apply_Template', input: 'template', label: 'Apply to this quote' },
 };
 
 const pill: Record<string, string> = {
@@ -31,7 +38,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -46,6 +53,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   const working = WORKING.has(status);
   const link = card.buttons?.find((b) => b.isLink);
   const isChange = answer.kind === 'change' || !!result.runId;
+  const rowAction = answer.kind === 'read' && result.capability ? ROW_ACTION[result.capability] : undefined;
   const callout = box[card.calloutVariant ?? 'info'] ?? box.info;
 
   const actions = (
@@ -128,7 +136,10 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
               <li key={i} className="px-3 py-2">
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0"><p className="truncate font-medium">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
-                  {it.value?.trim() && <span className="shrink-0 tabular-nums text-gray-700">{it.value}</span>}
+                  <span className="flex shrink-0 items-center gap-3">
+                    {it.value?.trim() && <span className="tabular-nums text-gray-700">{it.value}</span>}
+                    {rowAction && onUseRow && it.title?.trim() && <button className={btn.neutral} disabled={busy} onClick={() => onUseRow(rowAction.capability, { [rowAction.input]: it.title }, `${rowAction.label}: ${it.title}`)}>{rowAction.label}</button>}
+                  </span>
                 </div>
                 {it.hasBar && <div className="mt-1.5 h-1 rounded-full bg-gray-100"><div className="h-1 rounded-full bg-brand/55" style={{ width: `${it.percent ?? 0}%` }} /></div>}
               </li>
