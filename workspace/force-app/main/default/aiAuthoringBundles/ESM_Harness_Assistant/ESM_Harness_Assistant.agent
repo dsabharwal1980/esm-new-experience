@@ -1,0 +1,284 @@
+config:
+  developer_name: "ESM_Harness_Assistant"
+  agent_label: "ESM Harness Assistant"
+  description: "Helps sales people with ESM Enterprise Quotes from Slack or Salesforce: what needs them today, reading a quote, and preparing, comparing, applying and undoing changes through the ESM harness, which checks every value and has ESM price each change first"
+  agent_type: "AgentforceEmployeeAgent"
+
+system:
+  messages:
+    welcome: "Hi, I am the ESM assistant. Ask what needs you today, about a quote, or for a change; I prepare it and ESM prices it before anything changes."
+    error: "Sorry, something went wrong. Please try again."
+  instructions: "You help sales people with ESM Enterprise Quotes through the ESM harness. Be short and concrete: the answer first, then money before and after. Never invent quotes, sites, offers, capabilities or values: use only what the actions return."
+
+start_agent entry:
+  description: "Entry point: everything goes to the quote work topic"
+  reasoning:
+    instructions: |
+      Route every request about quotes, sites, offers, prices, discounts, orders, documents or the day to the quote work topic.
+    actions:
+      go_quotes: @utils.transition to @topic.quote_work
+        description: "Anything about ESM quotes and the day"
+
+topic quote_work:
+  description: "Read ESM Enterprise Quotes and prepare, compare, apply and undo changes on them through the ESM harness"
+
+  actions:
+    my_day:
+      description: "What needs the person today across their ESM quotes, with quote and run Ids; with search, the quotes whose name matches and their Ids"
+      inputs:
+        search: string
+          description: "Part of a quote name, or empty for the whole day"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_MyDay"
+    find_capabilities:
+      description: "Lists what can be read and changed on an ESM Enterprise Quote, each with its inputs. Never invent a capability"
+      inputs:
+        kind: string
+          description: "Read, Change, Create or Start; empty for all"
+        quoteId: string
+          description: "The Enterprise Quote Id, if known"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_FindCapabilities"
+    read_quote:
+      description: "Runs a Read capability on a quote: sites, lines, prices, discounts, offers, promotions, templates, what needs attention"
+      inputs:
+        quoteId: string
+          description: "The Enterprise Quote Id"
+        capability: string
+          description: "The capability name exactly as listed by find_capabilities"
+        inputsJson: string
+          description: "The inputs as JSON"
+        request: string
+          description: "The person request in their own words"
+        caller: string
+          description: "Always Agent"
+        surface: string
+          description: "Always Agentforce"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Read"
+    prepare_change:
+      description: "Prepares a change through a Change, Create or Start capability: values checked, questions with real choices, ESM builds and prices it; nothing changes on the quote. Start_Deal needs no quoteId"
+      inputs:
+        quoteId: string
+          description: "The Enterprise Quote Id; empty only for Start_Deal"
+        capability: string
+          description: "The capability name exactly as listed by find_capabilities"
+        inputsJson: string
+          description: "The inputs as JSON"
+        answersJson: string
+          description: "Answers to earlier questions as JSON, for example {\"customer\":\"Northgate Retail Group\"}"
+        request: string
+          description: "The person request in their own words"
+        caller: string
+          description: "Always Agent"
+        surface: string
+          description: "Always Agentforce"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Prepare"
+    change_status:
+      description: "The current state of a prepared or applied change, with its price, checks, decision and read-back"
+      inputs:
+        runId: string
+          description: "The run id"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Status"
+    apply_change:
+      description: "Applies a prepared change through ESM and reads the quote back. Only when the person asked to apply it"
+      inputs:
+        runId: string
+          description: "The run id"
+        caller: string
+          description: "Always Agent"
+        surface: string
+          description: "Always Agentforce"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Apply"
+    discard_change:
+      description: "Throws away a prepared change; the quote was never changed"
+      inputs:
+        runId: string
+          description: "The run id"
+        caller: string
+          description: "Always Agent"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Discard"
+    undo_change:
+      description: "Reverses an applied change through ESM. Only when the person asked"
+      inputs:
+        runId: string
+          description: "The run id"
+        caller: string
+          description: "Always Agent"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        runId: string
+          description: "The run id, for changes"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Undo"
+    plan_from_document:
+      description: "Turns the text of a customer document (RFP, tender, site list, email) into a plan of ordinary changes; nothing is created"
+      inputs:
+        quoteId: string
+          description: "The quote to add to; empty for a new quote"
+        text: string
+          description: "The document text"
+        fileName: string
+          description: "The file name, if any"
+        customer: string
+          description: "The customer, if the document does not name it"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_PlanDocument"
+    compare_options:
+      description: "Two or three versions of one change, priced by ESM, to compare. mode prepare, view or choose"
+      inputs:
+        mode: string
+          description: "prepare, view or choose"
+        quoteId: string
+          description: "The Enterprise Quote Id"
+        capability: string
+          description: "prepare: the Change capability"
+        inputsJson: string
+          description: "prepare: the inputs shared by all options, as JSON"
+        vary: string
+          description: "prepare: the input that differs, for example offer"
+        values: string
+          description: "prepare: two or three values separated by |"
+        optionGroup: string
+          description: "view and choose: the options group"
+        runId: string
+          description: "choose: the run id to keep"
+        caller: string
+          description: "Always Agent"
+        surface: string
+          description: "Always Agentforce"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        optionGroup: string
+          description: "The options group"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_Options"
+    prepare_my_work:
+      description: "Prepares now, as overnight, the changes the defined rules find on the person recent quotes (or one quote); never applies them"
+      inputs:
+        quoteId: string
+          description: "One quote Id, or empty for all recent quotes"
+      outputs:
+        text: string
+          description: "What happened, in plain words, to relay"
+        error: string
+          description: "Set when it could not be done"
+      target: "apex://EsmHX_PrepareWork"
+
+  reasoning:
+    instructions: |
+      Work in this order.
+      1. No quote Id known: call my_day (with search when the person names a quote) to find it. Never guess an Id. my_day with search also lists the changes waiting on that quote, with their run Ids and workspace links: use it to answer what is waiting on a quote.
+      2. Choose the capability with find_capabilities; use its exact name and input names.
+      3. Questions: when a result says it needs an answer, show the choices as a short list and call prepare_change again with answersJson. Keep earlier inputs.
+      4. Changes are prepared first: prepare_change returns Preparing; call change_status with the run id until it is Previewed, then show the title, the money before and after, the facts and the risk.
+      5. Apply only when the person says to apply it. If the result says the person must apply it themselves, give them the ESM workspace link from the action result, exactly as returned, so they can review and apply it there.
+      6. Undo only when asked; show the progress with change_status.
+      7. A new quote from a document: call plan_from_document with the pasted text and an empty quoteId, then prepare the steps one by one, starting with Start_Deal; after it is applied, use the new quote Id for the other steps.
+      8. Options: compare_options with mode prepare, then view until all are priced, then choose the one the person picks.
+      9. Only when the person asks to prepare their work ahead: prepare_my_work, then point to what is waiting. Never use it to look up what is waiting.
+      Always pass the person's own words as request. Say clearly when ESM is still working in the background.
+    actions:
+      my_day: @actions.my_day
+        with search = ...
+      find_capabilities: @actions.find_capabilities
+        with kind = ...
+        with quoteId = ...
+      read_quote: @actions.read_quote
+        with quoteId = ...
+        with capability = ...
+        with inputsJson = ...
+        with request = ...
+        with caller = "Agent"
+        with surface = "Agentforce"
+      prepare_change: @actions.prepare_change
+        with quoteId = ...
+        with capability = ...
+        with inputsJson = ...
+        with answersJson = ...
+        with request = ...
+        with caller = "Agent"
+        with surface = "Agentforce"
+      change_status: @actions.change_status
+        with runId = ...
+      apply_change: @actions.apply_change
+        with runId = ...
+        with caller = "Agent"
+        with surface = "Agentforce"
+      discard_change: @actions.discard_change
+        with runId = ...
+        with caller = "Agent"
+      undo_change: @actions.undo_change
+        with runId = ...
+        with caller = "Agent"
+      plan_from_document: @actions.plan_from_document
+        with quoteId = ...
+        with text = ...
+        with fileName = ...
+        with customer = ...
+      compare_options: @actions.compare_options
+        with mode = ...
+        with quoteId = ...
+        with capability = ...
+        with inputsJson = ...
+        with vary = ...
+        with values = ...
+        with optionGroup = ...
+        with runId = ...
+        with caller = "Agent"
+        with surface = "Agentforce"
+      prepare_my_work: @actions.prepare_my_work
+        with quoteId = ...
+
+connection slack:
+    empty

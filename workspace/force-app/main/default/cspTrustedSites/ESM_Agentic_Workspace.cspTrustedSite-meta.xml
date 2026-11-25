@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>ESM Agentic Workspace (this org's app domain), so the ESM Harness Assistant can link a prepared change for the person to apply</description>
+    <endpointUrl>https://esm264--c.my.salesforce.app</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

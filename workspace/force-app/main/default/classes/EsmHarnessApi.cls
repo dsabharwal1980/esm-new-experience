@@ -120,7 +120,7 @@ global with sharing class EsmHarnessApi {
 
     /* ------------------------------------------------------------------ */
 
-    static Map<String, Object> quotes(String search) {
+    public static Map<String, Object> quotes(String search) {
         String pattern = '%' + (search == null ? '' : search.trim()) + '%';
         List<Object> out = new List<Object>();
         for (Quote q : [SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote
@@ -136,7 +136,7 @@ global with sharing class EsmHarnessApi {
      * review, work ESM is still doing, discounts waiting for approval, and the quote checks that flag something), their quotes with how
      * many things need them, and recent changes. Everything comes from the harness records, ESM's records and the defined checks.
      */
-    static Map<String, Object> inbox() {
+    public static Map<String, Object> inbox() {
         Id me = UserInfo.getUserId();
         // the monthly figure is an ESM field: a person without ESM access still gets My day, without it
         String fields = 'Id, Name, Status, LastModifiedDate, Opportunity.Account.Name, Opportunity.NextStep, Opportunity.CloseDate, ExpirationDate' + (hasEsmAccess() ? ', vlocity_cmt__EffectiveRecurringTotal__c' : '');

@@ -46,7 +46,7 @@
             <apiSource>API_CATALOG</apiSource>
             <operation>EsmHX_Prepare</operation>
         </apiDefinition>
-        <descriptionOverride>Prepares a change through a Change or Create capability. Nothing on the quote changes: every value is checked against the org, questions come back with real choices (ask the person, then call again with answersJson), and ESM builds and prices it in a working cart in the background (status Preparing, then ready to review). Show the card with the money before and after.</descriptionOverride>
+        <descriptionOverride>Prepares a change through a Change, Create or Start capability (Start_Deal needs no quoteId: it starts a new quote for a customer). Nothing on the quote changes: every value is checked against the org, questions come back with real choices (ask the person, then call again with answersJson), and ESM builds and prices it in a working cart in the background (status Preparing, then ready to review). Show the card with the money before and after.</descriptionOverride>
         <destructive>false</destructive>
         <idempotent>false</idempotent>
         <openWorld>false</openWorld>
@@ -119,5 +119,65 @@
         <toolName>undo_change</toolName>
         <toolTitle>Undo an applied change</toolTitle>
         <uiResource>esmHarnessCardUi</uiResource>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_MyDay</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_MyDay</operation>
+        </apiDefinition>
+        <descriptionOverride>Read-only: what needs the person today across their ESM quotes (changes waiting, work prepared overnight, approvals, checks) with quote and run Ids; with search, the quotes whose name matches. Call it first when no quote Id is known.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>true</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>true</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>my_day</toolName>
+        <toolTitle>My day</toolTitle>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_PlanDocument</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_PlanDocument</operation>
+        </apiDefinition>
+        <descriptionOverride>Read-only: turns the text of a customer document (RFP, tender, site schedule, email) into a plan of ordinary changes. Leave quoteId empty for a new quote (the first step, Start_Deal, starts it). Nothing is created; prepare each step with prepare_change and let the person apply it.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>true</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>true</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>plan_from_document</toolName>
+        <toolTitle>Plan from a document</toolTitle>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_Options</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_Options</operation>
+        </apiDefinition>
+        <descriptionOverride>Prepares two or three versions of one change (mode prepare: capability, inputsJson, vary, values separated by |), priced by ESM; nothing on the quote changes. mode view shows them with the pick (optionally within a budget); mode choose keeps one runId and discards the rest.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>compare_options</toolName>
+        <toolTitle>Options to compare</toolTitle>
+    </tools>
+    <tools>
+        <apiDefinition>
+            <apiIdentifier>aa:apex-EsmHX_PrepareWork</apiIdentifier>
+            <apiSource>API_CATALOG</apiSource>
+            <operation>EsmHX_PrepareWork</operation>
+        </apiDefinition>
+        <descriptionOverride>Runs the overnight preparation now, for the person's recent quotes or one quote: changes the defined rules find are prepared and priced, never applied. They wait in my_day.</descriptionOverride>
+        <destructive>false</destructive>
+        <idempotent>false</idempotent>
+        <openWorld>false</openWorld>
+        <readOnly>false</readOnly>
+        <returnDirect>false</returnDirect>
+        <toolName>prepare_my_work</toolName>
+        <toolTitle>Prepare my work now</toolTitle>
     </tools>
 </McpServerDefinition>

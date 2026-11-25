@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <agentAccesses>
+        <agentName>ESM_Harness_Assistant</agentName>
+        <enabled>true</enabled>
+    </agentAccesses>
     <applicationVisibilities>
         <application>ESM_Agentic_Workspace</application>
         <visible>true</visible>
@@ -7,6 +11,22 @@
     <label>ESM Agentic Workspace (Preview)</label>
     <description>Use the ESM Agentic Workspace and its harness: read quotes, prepare and apply changes through ESM, saved views and learned rules. ESM permissions are still needed for ESM itself.</description>
     <hasActivationRequired>false</hasActivationRequired>
+    <classAccesses>
+        <apexClass>EsmHX_MyDay</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>EsmHX_PlanDocument</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>EsmHX_Options</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>EsmHX_PrepareWork</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <classAccesses>
         <apexClass>EsmHA_Discount</apexClass>
         <enabled>true</enabled>

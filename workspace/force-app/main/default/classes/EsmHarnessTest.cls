@@ -320,6 +320,34 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void otherAssistantsCanReadTheDayPlanCompareAndPrepare() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            EsmHX_MyDay.Input d = new EsmHX_MyDay.Input();
+            System.assertNotEquals(null, EsmHX_MyDay.run(new List<EsmHX_MyDay.Input>{ d })[0].text);
+            d.search = [SELECT Name FROM Quote WHERE Id = :qid].Name.left(6);
+            System.assert(EsmHX_MyDay.run(new List<EsmHX_MyDay.Input>{ d })[0].text.contains(qid), 'the quote is found with its Id');
+            EsmHarnessDocument.parsedOverride = new Map<String, Object>{ 'rows' => new List<Object>{ new Map<String, Object>{ 'name' => 'Depot 1', 'street' => '1 High Street', 'town' => 'Leeds', 'postcode' => 'LS1 1AA', 'service' => 'BT Net Managed' } } };
+            EsmHX_PlanDocument.Input p = new EsmHX_PlanDocument.Input(); p.quoteId = qid; p.text = 'Depot 1, 1 High Street, Leeds LS1 1AA: BT Net Managed';
+            EsmHX_PlanDocument.Output po = EsmHX_PlanDocument.run(new List<EsmHX_PlanDocument.Input>{ p })[0];
+            System.assert(po.error == null && po.text.contains('Add_Sites'), po.text);
+            EsmHX_Options.Input o = new EsmHX_Options.Input(); o.mode = 'view'; o.optionGroup = 'none';
+            System.assertNotEquals(null, EsmHX_Options.run(new List<EsmHX_Options.Input>{ o })[0].error, 'unknown options are reported');
+            Test.startTest();
+            EsmHX_Options.Input op = new EsmHX_Options.Input(); op.mode = 'prepare'; op.quoteId = qid; op.capability = 'Change_Quantity';
+            op.inputsJson = '{"item":"BT Net Managed"}'; op.vary = 'quantity'; op.values = '2|3'; op.surface = 'Claude';
+            EsmHX_Options.Output oo = EsmHX_Options.run(new List<EsmHX_Options.Input>{ op })[0];
+            System.assert(oo.error == null && oo.optionGroup != null && oo.text.contains('runId'), '' + oo);
+            op.mode = 'view'; op.optionGroup = oo.optionGroup; op.budget = 5000;
+            System.assertEquals(null, EsmHX_Options.run(new List<EsmHX_Options.Input>{ op })[0].error);
+            EsmHX_PrepareWork.Input w = new EsmHX_PrepareWork.Input(); w.quoteId = qid;
+            EsmHX_PrepareWork.Output wo = EsmHX_PrepareWork.run(new List<EsmHX_PrepareWork.Input>{ w })[0];
+            Test.stopTest();
+            System.assertNotEquals(null, wo.text);
+        }
+    }
+
     @IsTest static void theSitesOfAQuoteCanBeChosen() {
         System.runAs(me()) {
             Id qid = quote().Id;
