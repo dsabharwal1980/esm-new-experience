@@ -348,6 +348,17 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void preparedWorkIsNotPreparedTwiceForTheSameSites() {
+        Id q = UserInfo.getUserId();
+        Set<String> a = new Set<String>{ 'm1', 'm2' }, b = new Set<String>{ 'm2', 'm1' };
+        System.assertEquals(EsmHarnessPrep.keyOf(q, 'Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net 1G', 'sites' => 'group:Copper' }, a),
+            EsmHarnessPrep.keyOf(q, 'Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'bt net 1g ', 'sites' => 'selected' }, b), 'the same offer on the same sites is one finding');
+        System.assertNotEquals(EsmHarnessPrep.keyOf(q, 'Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net 1G' }, a),
+            EsmHarnessPrep.keyOf(q, 'Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net 1G' }, new Set<String>{ 'm3' }), 'other sites are another finding');
+        System.assertEquals(new Set<String>{ 'x1' }, EsmHarnessPrep.sitesInPreview('{"cart":{"memberIds":["x1"],"groupIds":[]}}'));
+        System.assert(EsmHarnessPrep.sitesInPreview(null).isEmpty());
+    }
+
     @IsTest static void theSitesOfAQuoteCanBeChosen() {
         System.runAs(me()) {
             Id qid = quote().Id;

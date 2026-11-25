@@ -29,9 +29,10 @@ public with sharing class EsmHA_Prep implements EsmHarness.Adapter {
             if (l.vlocity_cmt__QuoteGroupId__c != null) groupsWithLines.add(l.vlocity_cmt__QuoteGroupId__c);
         }
         Map<Id, List<Id>> emptyByGroup = new Map<Id, List<Id>>(); Map<Id, Integer> sizeOf = new Map<Id, Integer>(); Map<Id, String> nameOf = new Map<Id, String>();
-        List<String> loose = new List<String>();
-        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 5000]) {
+        List<String> loose = new List<String>(); Map<String, String> siteName = new Map<String, String>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 5000]) {
             Id g = m.vlocity_cmt__QuoteGroupId__c;
+            siteName.put(m.Id, String.isBlank(m.vlocity_cmt__Title__c) ? m.Name : m.vlocity_cmt__Title__c);
             if (g != null) { sizeOf.put(g, (sizeOf.containsKey(g) ? sizeOf.get(g) : 0) + 1); nameOf.put(g, m.vlocity_cmt__QuoteGroupId__r.Name); }
             if (withLines.contains(m.Id) || (g != null && groupsWithLines.contains(g))) continue;
             if (g == null) loose.add(m.Id);
@@ -42,12 +43,20 @@ public with sharing class EsmHA_Prep implements EsmHarness.Adapter {
             Integer n = emptyByGroup.get(g).size();
             if (n > MAX_SITES) continue;
             if (n == sizeOf.get(g)) out.add(new Map<String, Object>{ 'inputs' => new Map<String, Object>{ 'offer' => offer, 'sites' => 'group:' + nameOf.get(g) },
-                'why' => nameOf.get(g) + ' has ' + n + ' site' + (n == 1 ? '' : 's') + ' and no offer yet; the rest of the quote has ' + offer + '.' });
+                'why' => 'The quote group ' + nameOf.get(g) + ' (' + n + ' site' + (n == 1 ? '' : 's') + ') has no offer yet; the rest of the quote has ' + offer + '.' });
             else loose.addAll((List<String>) JSON.deserialize(JSON.serialize(emptyByGroup.get(g)), List<String>.class));
         }
         if (!loose.isEmpty() && loose.size() <= MAX_SITES) out.add(new Map<String, Object>{ 'inputs' => new Map<String, Object>{ 'offer' => offer, 'sites' => 'selected' }, 'selection' => loose,
-            'why' => loose.size() + ' site' + (loose.size() == 1 ? ' has' : 's have') + ' no offer yet; the rest of the quote has ' + offer + '.' });
+            'why' => namesOf(loose, siteName) + (loose.size() == 1 ? ' has' : ' have') + ' no offer yet; the rest of the quote has ' + offer + '.' });
         return new Map<String, Object>{ 'suggestions' => out };
+    }
+    /** Up to two sites by name, then how many more: "Store 12 and Store 14", "3 sites (Store 12, Store 14 and 1 more)". */
+    static String namesOf(List<String> ids, Map<String, String> names) {
+        List<String> shown = new List<String>();
+        for (String id : ids) { if (shown.size() == 2) break; shown.add(names.containsKey(id) ? names.get(id) : 'a site'); }
+        Integer more = ids.size() - shown.size();
+        String joined = more > 0 ? String.join(shown, ', ') + ' and ' + more + ' more' : String.join(shown, ' and ');
+        return ids.size() == 1 ? 'The site ' + joined : ids.size() + ' sites (' + joined + ')';
     }
 
     Map<String, Object> unpricedLines(String quoteId) {

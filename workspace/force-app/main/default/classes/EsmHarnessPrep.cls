@@ -24,14 +24,47 @@ public with sharing class EsmHarnessPrep implements Schedulable {
     }
 
     /** Prepares what the rules find on the person's open quotes (or on one quote). Returns what was prepared. */
+    /** One finding: the same change for the same offer on the same sites (groups counted by their sites), however the sites were worded. */
+    @TestVisible static String keyOf(Id quoteId, String capability, Map<String, Object> inputs, Set<String> sites) {
+        Object offer = inputs == null ? null : inputs.get('offer');
+        List<String> ids = new List<String>(sites == null ? new Set<String>() : sites); ids.sort();
+        return quoteId + '|' + capability + '|' + (offer == null ? '' : String.valueOf(offer).trim().toLowerCase()) + '|' + String.join(ids, ',');
+    }
+    /** The sites behind group and site ids. */
+    @TestVisible static Set<String> sitesOf(List<String> memberIds, List<String> groupIds) {
+        Set<String> out = new Set<String>(memberIds == null ? new List<String>() : memberIds);
+        if (groupIds != null && !groupIds.isEmpty())
+            for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :groupIds WITH USER_MODE LIMIT 5000]) out.add(m.Id);
+        return out;
+    }
+    /** The sites a prepared change covers, from what it recorded when ESM built it (the first group and site ids in its preview). */
+    @TestVisible static Set<String> sitesInPreview(String preview) {
+        if (String.isBlank(preview)) return new Set<String>();
+        Map<String, Object> found = firstWithSites(JSON.deserializeUntyped(preview));
+        return found == null ? new Set<String>() : sitesOf(strs(found.get('memberIds')), strs(found.get('groupIds')));
+    }
+    static Map<String, Object> firstWithSites(Object node) {
+        if (node instanceof Map<String, Object>) {
+            Map<String, Object> m = (Map<String, Object>) node;
+            if (m.containsKey('memberIds') || m.containsKey('groupIds')) return m;
+            for (Object v : m.values()) { Map<String, Object> r = firstWithSites(v); if (r != null) return r; }
+        } else if (node instanceof List<Object>) for (Object v : (List<Object>) node) { Map<String, Object> r = firstWithSites(v); if (r != null) return r; }
+        return null;
+    }
+    static List<String> strs(Object o) { List<String> out = new List<String>(); if (o instanceof List<Object>) for (Object x : (List<Object>) o) out.add(String.valueOf(x)); return out; }
+
     public static Map<String, Object> run(Id onlyQuote) {
         Id me = UserInfo.getUserId();
         List<Quote> quotes = onlyQuote != null ? [SELECT Id, Name FROM Quote WHERE Id = :onlyQuote WITH USER_MODE]
             : [SELECT Id, Name FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :me AND LastModifiedDate = LAST_N_DAYS:30 WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MAX_QUOTES];
         // what already waits, so a finding is prepared once
         Set<String> waiting = new Set<String>();
-        for (ESM_Harness_Run__c r : [SELECT Quote__c, Capability__c, Request_Text__c FROM ESM_Harness_Run__c WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE])
-            waiting.add(r.Quote__c + '|' + r.Capability__c + '|' + r.Request_Text__c);
+        // the same change on the same quote for the same offer counts as waiting, however the sites were worded
+        for (ESM_Harness_Run__c r : [SELECT Quote__c, Capability__c, Inputs__c, Request_Text__c, Preview__c FROM ESM_Harness_Run__c WHERE CreatedById = :me AND Status__c IN ('Question', 'Previewed', 'Preparing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE]) {
+            waiting.add(r.Quote__c + '|' + r.Capability__c + '|' + r.Request_Text__c);   // the same finding, worded the same
+            Set<String> covered = sitesInPreview(r.Preview__c);
+            if (!covered.isEmpty()) waiting.add(keyOf(r.Quote__c, r.Capability__c, String.isBlank(r.Inputs__c) ? null : (Map<String, Object>) JSON.deserializeUntyped(r.Inputs__c), covered));
+        }
         List<Object> prepared = new List<Object>(); Integer skipped = 0;
         for (Quote q : quotes) {
             for (ESM_Harness_Prep__mdt rule : rules()) {
@@ -46,14 +79,21 @@ public with sharing class EsmHarnessPrep implements Schedulable {
                     Map<String, Object> s = (Map<String, Object>) o;
                     Map<String, Object> inputs = (Map<String, Object>) s.get('inputs');
                     String request = ('Prepared for you: ' + String.valueOf(s.get('why'))).left(255);
-                    String key = q.Id + '|' + rule.Capability__c + '|' + request;
-                    if (waiting.contains(key)) { skipped++; continue; }
+                    // the sites this finding covers, so a change already waiting for them (worded differently) is not prepared again
+                    Set<String> covered = new Set<String>();
+                    try {
+                        EsmHarnessScope.Scope sc = EsmHarnessScope.resolve(q.Id, inputs == null ? null : inputs.get('sites'), s.get('selection'));
+                        covered = sitesOf(sc.memberIds, sc.groupIds);
+                    } catch (Exception e) { }
+                    String key = keyOf(q.Id, rule.Capability__c, inputs, covered);
+                    String worded = q.Id + '|' + rule.Capability__c + '|' + request;
+                    if (waiting.contains(worded) || (!covered.isEmpty() && waiting.contains(key))) { skipped++; continue; }
                     EsmHarness.Context ctx = new EsmHarness.Context(q.Id, 'Agent', SURFACE);
                     ctx.request = request;
                     if (s.get('selection') instanceof List<Object>) ctx.vars.put('selection', s.get('selection'));
                     try {
                         Map<String, Object> v = EsmHarness.prepare(rule.Capability__c, inputs, ctx);
-                        waiting.add(key);
+                        waiting.add(key); waiting.add(worded);
                         prepared.add(new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'runId' => v.get('runId'), 'rule' => rule.MasterLabel, 'why' => s.get('why') });
                     } catch (Exception e) { }
                 }
