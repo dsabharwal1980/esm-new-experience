@@ -133,7 +133,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
         </section>
       )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
-      <ol className="grid gap-2">
+      <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {rows.map((g, n) => (
           <li key={g[0].quoteId}>
             <button onClick={() => onOpen(first(g))} className={`flex w-full items-center gap-4 rounded-xl border bg-white px-4 py-3 text-left shadow-sm hover:border-brand ${n === 0 ? 'border-brand/50 ring-2 ring-blue-100' : 'border-gray-200'}`}>

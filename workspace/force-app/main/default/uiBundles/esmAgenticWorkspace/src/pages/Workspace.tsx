@@ -45,7 +45,7 @@ function oneLine(a: Answer): string {
   const c = a.card;
   if (a.result.status === 'Question') return (a.result.questions?.[0]?.prompt ?? 'One question first') + ' The choices are on the page.';
   const money = c.hasComparison ? ` ${c.nowRecurring} → ${c.afterRecurring}.` : '';
-  return `${c.title}${c.hasBadge ? ` (${c.badgeLabel?.toLowerCase()})` : ''}.${money} It's on the page.`;
+  return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money} It's on the page.`;
 }
 
 function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, onHome }: { quoteId: string; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
@@ -211,7 +211,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       )}
 
       {(waiting.length > 0 || optionSets.length > 0 || (briefing?.attention?.length ?? 0) > 0) && (
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {optionSets.filter((g) => g !== optionGroup).map((g) => {
             const rs = waitingAll.filter((r) => r.optionGroup === g);
             return (

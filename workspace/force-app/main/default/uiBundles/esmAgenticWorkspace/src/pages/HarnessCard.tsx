@@ -39,6 +39,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   const [saveName, setSaveName] = useState(card.title);
   const [saveAll, setSaveAll] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [typed, setTyped] = useState('');
   const canSave = !!onSave && answer.kind === 'read' && !!result.capability && result.status !== 'Question';
   const status = result.status ?? '';
   const question = status === 'Question' ? result.questions?.[0] : undefined;
@@ -98,6 +99,12 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
 
       {question && onAnswer && (
         <div className="grid gap-2">
+          {(question.options ?? []).filter((o) => o.value !== null).length === 0 && (
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) onAnswer(question.input, { label: typed.trim(), value: typed.trim() } as Option, false); }}>
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type your answer" className="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1.5" />
+              <button type="submit" className={btn.brand} disabled={busy || !typed.trim()}>Answer</button>
+            </form>
+          )}
           <div className="flex flex-wrap gap-2">
             {(question.options ?? []).filter((o) => o.value !== null).map((o) => (
               <button key={String(o.value)} className={o.value === question.suggested ? btn.brand : btn.neutral} disabled={busy} onClick={() => onAnswer(question.input, o, remember && !!question.learn)}>
