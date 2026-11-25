@@ -35,7 +35,24 @@ function Avatar({ me, size = 'size-9' }: { me: Me | null; size?: string }) {
   return <span className={`inline-flex ${size} shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-semibold text-white`}>{me?.initials ?? ''}</span>;
 }
 
-export function TopBar({ status, onAssistant }: { status?: string; onAssistant?: () => void }) {
+export function TopBar({ status, onAssistant, onPickQuote }: { status?: string; onAssistant?: () => void; onPickQuote?: (quoteId: string) => void }) {
+  // on a quote the chip opens the design canvas; elsewhere it first asks which quote the artifact is for
+  const [picking, setPicking] = useState(false);
+  const [search, setSearch] = useState('');
+  const [quotes, setQuotes] = useState<{ id: string; name: string; account?: string }[] | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!picking) return;
+    const t = setTimeout(() => harness.quotes(search).then(setQuotes).catch(() => setQuotes([])), 200);
+    return () => clearTimeout(t);
+  }, [picking, search]);
+  useEffect(() => {
+    if (!picking) return;
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setPicking(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [picking]);
+  const click = () => { if (onAssistant) onAssistant(); else if (onPickQuote) setPicking(!picking); };
   return (
     <header className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2.5">
       <div className="flex items-center gap-2.5">
@@ -43,11 +60,26 @@ export function TopBar({ status, onAssistant }: { status?: string; onAssistant?:
         <span className="text-base font-bold">ESM Agentic Workspace</span>
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-brand">Preview</span>
       </div>
-      <div className="flex items-center gap-2">
-        <button onClick={onAssistant} disabled={!onAssistant} title={onAssistant ? 'Open the design canvas' : 'Open a quote to design an artifact'}
-          className="hidden items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand enabled:cursor-pointer sm:inline-flex">
+      <div ref={box} className="relative flex items-center gap-2">
+        <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
+          className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Assistant · ESM harness<span className="size-2 rounded-full bg-green-500" title={status ?? 'Ready'} />
         </button>
+        {picking && (
+          <div className="absolute right-0 top-9 z-50 grid w-80 gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
+            <p className="font-semibold">Design an artifact</p>
+            <p className="text-xs text-gray-500">An artifact is built on a quote. Which quote is it for?</p>
+            <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 px-2 py-1.5" />
+            <ul className="grid max-h-64 gap-0.5 overflow-y-auto">
+              {quotes === null && <li className="px-2 py-1 text-xs text-gray-500">Loading…</li>}
+              {quotes?.length === 0 && <li className="px-2 py-1 text-xs text-gray-500">No quote found.</li>}
+              {(quotes ?? []).slice(0, 12).map((q) => (
+                <li key={q.id}><button className="w-full rounded px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => { setPicking(false); onPickQuote?.(q.id); }}>
+                  <span className="block truncate font-medium">{q.name}</span>{q.account && <span className="block truncate text-[11px] text-gray-500">{q.account}</span>}</button></li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </header>
   );

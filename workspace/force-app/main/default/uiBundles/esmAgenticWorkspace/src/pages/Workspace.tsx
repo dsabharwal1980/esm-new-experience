@@ -29,9 +29,9 @@ export default function Workspace() {
   const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId }).filter(([, v]) => !!v)) as Record<string, string>);
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
-      <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} />
+      <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1' })} />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
         : <MyDay onOpen={open} />}
     </div>
   );
@@ -48,7 +48,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money} It's on the page.`;
 }
 
-function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, onHome }: { quoteId: string; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
+function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, onHome }: { quoteId: string; initialDesign?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -74,6 +74,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   useEffect(() => {
     const open = () => setDesign((d) => d ?? { name: 'Untitled artifact', widgets: [], mode: 'design' });
     window.addEventListener('esm-design', open);
+    if (initialDesign) open();
     return () => window.removeEventListener('esm-design', open);
   }, []);
   const toCanvas = async (fn: () => Promise<Answer>, label: string) => {

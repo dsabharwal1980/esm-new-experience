@@ -6,7 +6,7 @@ body.push(H2('2.2 The screen, explained: My day'));
 body.push(...IMG('S1_myday_marked.png', 'My day, with each part numbered. The legend below says what each one is for.'));
 body.push(TABLE([700, 2600, 6338], ['#', 'Part', 'What it does'], [
   ['1', 'Workspace name', '**ESM Agentic Workspace**. **Preview** marks the prototype.'],
-  ['2', 'Assistant · ESM harness', 'Opens the design canvas to build an artifact (section 14). The green dot means the harness is ready.'],
+  ['2', 'Assistant · ESM harness', 'Opens the design canvas to build an artifact (section 14). On My day it first asks which quote the artifact is for (search or pick a recent quote); on a quote it opens the canvas at once. The green dot means the harness is ready.'],
   ['3', 'Left rail', 'First icon: the panel for My day or this quote. Second icon: **Artifacts** (section 13).'],
   ['4', 'Left panel', '**Today** (My day, New quote from a document), **Quotes** (search, with a badge for how many things wait on each), **Saved views** and **Shared with me**.'],
   ['5', 'Greeting', 'How many things need you, across how many quotes, and which quote to start with. Click its name to open it.'],
