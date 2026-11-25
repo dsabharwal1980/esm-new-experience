@@ -101,12 +101,20 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     refreshViews();
     // opened from My day: go straight to the change, the saved view, or the question behind the check
     if (initialRun) run(() => harness.run(initialRun));
-    else if (initialView) run(() => harness.openView(quoteId, initialView));
+    else if (initialView) {
+      // a link to a saved artifact opens it on the canvas (every widget read again); a single saved view opens as an answer
+      setBusy(true);
+      harness.openArtifact(quoteId, initialView).then((r) => {
+        if (r.kind === 'artifact' && r.widgets) setDesign({ id: initialView, name: r.view?.name ?? 'Artifact', widgets: r.widgets.filter((w) => w.card), mode: 'preview' });
+        else if ((r as Answer).result) show(r as Answer);
+      }).catch((e) => setError(String(e.message ?? e))).finally(() => setBusy(false));
+    }
     else if (initialAsk) run(() => harness.ask(quoteId, initialAsk), initialAsk);
   }, [quoteId]);
 
   /** A new answer goes to the top of the canvas; the page itself does not jump. */
   const show = (a: Answer) => {
+    if (!a?.result) return;
     // an answered question is replaced by the change it led to, so the canvas shows one card per piece of work
     setAnswers((prev) => [a, ...prev.filter((p) => !(a.result.runId && p.result.runId === a.result.runId) && !(p.result.status === 'Question' && p.result.capability === a.result.capability && a.kind === 'change'))].slice(0, 4));
     if (a.result.runId) refreshRuns();
