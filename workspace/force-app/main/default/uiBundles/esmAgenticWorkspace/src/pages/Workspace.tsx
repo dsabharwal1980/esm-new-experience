@@ -290,7 +290,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
         <div className="grid gap-2 sm:grid-cols-2">
           {(showAll ? [...changes, ...views] : changes.slice(0, 4)).map((c) => (
             <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => setForm(c)}>
-              <span className="block font-medium">{c.label}</span><span className="line-clamp-2 text-xs text-gray-500">{c.description}</span>
+              <span className="block font-medium">{c.label}</span><span className="block text-xs leading-snug text-gray-500">{c.description}</span>
             </button>
           ))}
         </div>
