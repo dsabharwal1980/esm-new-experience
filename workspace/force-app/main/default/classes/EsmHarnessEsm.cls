@@ -78,7 +78,7 @@ public virtual with sharing class EsmHarnessEsm {
     public virtual Map<String, Object> deleteMembers(String quoteId, List<String> memberIds, Boolean withLines) {
         List<Object> ids = new List<Object>(); for (String i : memberIds) ids.add(new Map<String, Object>{ 'Id' => i });
         String qn = [SELECT Name FROM Quote WHERE Id = :quoteId WITH USER_MODE].Name;
-        return EsmHarness.esm.ip('ESM_BulkDeleteMembers', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'SalesQuoteName' => qn, 'memberIds' => ids, 'deleteAssociatedQLI' => withLines });
+        return EsmHarness.esm.ip('ESM_BulkDeleteMembers', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'SalesQuoteName' => qn, 'MemberIds' => ids, 'deleteAssociatedQLI' => withLines });
     }
     public virtual Map<String, Object> removeDiscount(String cartId, String discountId) { return EsmCartApi.removeDiscount(new Map<String, Object>{ 'cartId' => cartId, 'discountId' => discountId }); }
     public virtual Map<String, Object> discounts(String cartId) { return EsmCartApi.getDiscounts(cartId); }
@@ -111,4 +111,73 @@ public virtual with sharing class EsmHarnessEsm {
     public virtual Map<String, Object> orderPreview(String quoteId) { return EsmQuoteSetup.orderPreview(quoteId); }
     public virtual Map<String, Object> createOrders(String quoteId) { return EsmQuoteSetup.createFinalOrders(quoteId); }
     public virtual Map<String, Object> submitOrders(String quoteId) { return EsmQuoteSetup.submitSuborders(new Map<String, Object>{ 'quoteId' => quoteId }); }
+    /** Lines already on the quote, through ESM's standard cart operations (as the app's screens did them). */
+    /** A line field through ESM's cart: read the line as the cart has it, set the value, put it back; ESM validates and reprices. */
+    public virtual void updateLineField(String quoteId, String lineId, String parentLineId, String field, String value) {
+        Map<String, Object> rec = cartLine(quoteId, lineId);
+        if (!(rec.get(field) instanceof Map<String, Object>)) throw new EsmHarness.HarnessException('ESM does not let ' + field + ' change on this line.');
+        ((Map<String, Object>) rec.get(field)).put('value', field == 'Quantity' ? (Object) Decimal.valueOf(value) : (Object) value);
+        cart('putCartsItems', new Map<String, Object>{ 'cartId' => quoteId, 'items' => new Map<String, Object>{ 'records' => new List<Object>{ rec } }, 'price' => true, 'validate' => true });
+    }
+    /** The line's fields as ESM's cart returns them (the shape ESM's cart updates take back). */
+    public virtual Map<String, Object> cartLine(String quoteId, String lineId) {
+        Map<String, Object> got = cart('getCartsItems', new Map<String, Object>{ 'cartId' => quoteId, 'id' => lineId, 'hierarchy' => -1, 'includeAttachment' => false, 'validate' => false, 'price' => false });
+        List<Object> recs = got.get('records') instanceof List<Object> ? (List<Object>) got.get('records') : new List<Object>();
+        for (Object o : recs) {
+            Map<String, Object> r = (Map<String, Object>) o;
+            Map<String, Object> f = r.get('fields') instanceof Map<String, Object> ? (Map<String, Object>) r.get('fields') : r;
+            Object id = f.get('Id') instanceof Map<String, Object> ? ((Map<String, Object>) f.get('Id')).get('value') : f.get('Id');
+            if (String.valueOf(id).left(15) == lineId.left(15)) return f;
+        }
+        throw new EsmHarness.HarnessException('ESM did not return the line ' + lineId + '.');
+    }
+    public virtual void applyAdjustment(String quoteId, String lineId, String method, Decimal value, String field, String variable) {
+        EsmHarness.esm.action('vlocity_cmt__CpqCartApplyAdjustmentInvocable', new Map<String, Object>{ 'cartId' => quoteId, 'id' => lineId, 'AdjustmentMethod' => method,
+            'AdjustmentValue' => value.round(System.RoundingMode.HALF_UP).intValue(), 'Field' => field, 'PricingVariableCode' => variable });
+    }
+    /** Removes a manual price adjustment with the request ESM's price detail offers for it; price the cart once afterwards. */
+    public virtual void deleteAdjustment(String quoteId, String lineId, String adjustmentId) {
+        cart('deleteAdjustment', new Map<String, Object>{ 'cartId' => quoteId, 'id' => lineId, 'adjustmentId' => adjustmentId, 'deleteAdjustment' => true });
+    }
+    /** ESM prices the cart once (after several removals). */
+    public virtual void priceCart(String quoteId) { cart('getCartLineItemPrices', new Map<String, Object>{ 'cartId' => quoteId, 'price' => true }); }
+    /** An optional component under a bundle, as ESM's working cart adds it: the bundle's record as parent, then ESM prices once. */
+    public virtual void addChildItem(String quoteId, String rootLineId, String pricebookEntryId) {
+        Map<String, Object> got = cart('getCartsItems', new Map<String, Object>{ 'cartId' => quoteId, 'id' => rootLineId, 'hierarchy' => -1, 'includeAttachment' => false, 'validate' => false, 'price' => false });
+        List<Object> recs = got.get('records') instanceof List<Object> ? (List<Object>) got.get('records') : new List<Object>();
+        if (recs.isEmpty()) throw new EsmHarness.HarnessException('ESM did not return the bundle line.');
+        cart('postCartsItems', new Map<String, Object>{ 'cartId' => quoteId, 'items' => new List<Object>{ new Map<String, Object>{ 'itemId' => pricebookEntryId, 'parentRecord' => new Map<String, Object>{ 'records' => new List<Object>{ parentRecord((Map<String, Object>) recs[0]) } } } }, 'price' => true, 'validate' => true });
+    }
+    /** ESM's record as its cart sends it back: the fields at the top level, the Id as a plain value. */
+    @TestVisible static Map<String, Object> parentRecord(Map<String, Object> r) {
+        Map<String, Object> flat = new Map<String, Object>();
+        for (String k : r.keySet()) if (k != 'fields') flat.put(k, r.get(k));
+        if (r.get('fields') instanceof Map<String, Object>) flat.putAll((Map<String, Object>) r.get('fields'));
+        Object id = flat.get('Id');
+        if (id instanceof Map<String, Object>) flat.put('Id', ((Map<String, Object>) id).get('value'));
+        return flat;
+    }
+    public virtual void deleteCartItem(String quoteId, String lineId) { EsmHarness.esm.action('vlocity_cmt__CpqCartDeleteItemInvocable', new Map<String, Object>{ 'cartId' => quoteId, 'itemId' => lineId }); }
+    /** A promotion on a quote, with the request ESM's cart offers for it (its promotions list). */
+    public virtual void applyQuotePromotion(String quoteId, String promotionId) {
+        cart('postCartsPromoItems', new Map<String, Object>{ 'cartId' => quoteId, 'promotionId' => promotionId, 'items' => new List<Object>{ new Map<String, Object>{ 'itemId' => promotionId } }, 'price' => true, 'validate' => true });
+    }
+    public virtual void deleteAppliedPromotion(String quoteId, String appliedId) { EsmHarness.esm.ip('ESM_DeleteAppliedPromotions', new Map<String, Object>{ 'cartId' => quoteId, 'id' => appliedId, 'isAsync' => false }); }
+    public virtual Map<String, Object> decideDiscount(String quoteId, String discountId, String decision, String comments) {
+        return EsmCartApi.decideDiscount(new Map<String, Object>{ 'cartId' => quoteId, 'discountId' => discountId, 'decision' => decision, 'comments' => comments });
+    }
+    /** ESM's cart operations (CpqAppHandler); an error message from ESM stops the change. */
+    public virtual Map<String, Object> cart(String method, Map<String, Object> input) {
+        Map<String, Object> out = new Map<String, Object>();
+        new vlocity_cmt.CpqAppHandler().invokeMethod(method, input, out, new Map<String, Object>());
+        Map<String, Object> j = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(out));
+        Object r = j.get('result');
+        if (r instanceof Map<String, Object>) {
+            Object ms = ((Map<String, Object>) r).get('messages');
+            if (ms instanceof List<Object>) for (Object m : (List<Object>) ms)
+                if (m instanceof Map<String, Object> && ((Map<String, Object>) m).get('severity') == 'ERROR') throw new EsmHarness.HarnessException('ESM: ' + ((Map<String, Object>) m).get('message'));
+            return (Map<String, Object>) r;
+        }
+        return j;
+    }
 }

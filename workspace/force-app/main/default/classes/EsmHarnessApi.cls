@@ -6,6 +6,7 @@
  *   GET  /esmharness/v1/briefing?quoteId=    the answer first: the quote, what needs attention, recent changes
  *   GET  /esmharness/v1/runs?quoteId=        recent changes on the quote
  *   GET  /esmharness/v1/run?id=              one change, with its card (for following background work)
+ *   GET  /esmharness/v1/sites?quoteId=&search=  the quote's groups and sites, to choose the selection
  *   POST /esmharness/v1/ask                  {quoteId, text, selection}: understood by the AI model, then read or prepared
  *   POST /esmharness/v1/read                 {quoteId, capability, inputs, selection}
  *   POST /esmharness/v1/prepare              {quoteId, capability, inputs, answers, remember, request, selection}
@@ -39,6 +40,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'shares') return EsmHarnessViews.sharesOf((Id) params.get('id'));
                 if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null), 'esmAccess' => hasEsmAccess() };
                 if (a == 'jobs') return jobs();
+                if (a == 'sites') return sites(params.get('quoteId'), params.get('search'));
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
                 if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
@@ -315,6 +317,20 @@ global with sharing class EsmHarnessApi {
     static Map<String, Object> runView(Id runId) {
         ESM_Harness_Run__c r = EsmHarness.load(runId);
         return EsmHarness.view(r, EsmHarness.capabilities().get(r.Capability__c));
+    }
+
+    /** The quote's groups and sites, for choosing the sites a request is about (the selection). At most 200 sites; search narrows them. */
+    static Map<String, Object> sites(String quoteId, String search) {
+        List<Object> groups = new List<Object>(), out = new List<Object>();
+        if (String.isBlank(quoteId)) return new Map<String, Object>{ 'groups' => groups, 'sites' => out, 'total' => 0 };
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g, vlocity_cmt__QuoteGroupId__r.Name n, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null WITH USER_MODE GROUP BY vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name ORDER BY vlocity_cmt__QuoteGroupId__r.Name LIMIT 100])
+            groups.add(new Map<String, Object>{ 'id' => ar.get('g'), 'name' => ar.get('n'), 'sites' => ar.get('c') });
+        String pattern = String.isBlank(search) ? '%' : '%' + search.trim() + '%';
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c
+                                             WHERE vlocity_cmt__QuoteId__c = :quoteId AND (vlocity_cmt__Title__c LIKE :pattern OR Name LIKE :pattern OR vlocity_cmt__City__c LIKE :pattern OR vlocity_cmt__PostalCode__c LIKE :pattern) WITH USER_MODE ORDER BY vlocity_cmt__Title__c, Name LIMIT 200])
+            out.add(new Map<String, Object>{ 'id' => m.Id, 'name' => String.isBlank(m.vlocity_cmt__Title__c) ? m.Name : m.vlocity_cmt__Title__c,
+                'street' => String.join(new List<String>{ m.vlocity_cmt__Address1__c == null ? '' : m.vlocity_cmt__Address1__c, m.Name == null ? '' : m.Name }, ' ').trim(), 'city' => m.vlocity_cmt__City__c, 'postcode' => m.vlocity_cmt__PostalCode__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name });
+        return new Map<String, Object>{ 'groups' => groups, 'sites' => out, 'total' => [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE] };
     }
 
     static Map<String, Object> ask(String quoteId, String text, Object selection) {

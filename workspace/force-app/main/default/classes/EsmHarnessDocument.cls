@@ -56,7 +56,7 @@ public with sharing class EsmHarnessDocument {
                 if (String.isBlank(r.street) || String.isBlank(r.postcode)) incomplete++;
                 siteRows.add(new Map<String, Object>{ 'site' => r.name, 'street' => r.street, 'city' => r.town, 'postcode' => r.postcode, 'source' => r.source });
             }
-            steps.add(step('Add_Sites', 'Add ' + siteRows.size() + ' ' + g.toLowerCase() + ' site' + (siteRows.size() == 1 ? '' : 's'),
+            steps.add(step('Add_Sites', 'Add ' + siteRows.size() + ' ' + (g == 'Sites' ? '' : g.toLowerCase() + ' ') + 'site' + (siteRows.size() == 1 ? '' : 's'),
                 new Map<String, Object>{ 'rows' => siteRows, 'group' => g, 'skipIncomplete' => false }, 'From ' + sourceOf(byGroup.get(g)) + '.'));
         }
         // one offer step per service asked for a group (and per extra requirement such as digital voice)
@@ -64,11 +64,11 @@ public with sharing class EsmHarnessDocument {
             Map<String, EsmCwDocument.Row> firstOf = new Map<String, EsmCwDocument.Row>();
             for (EsmCwDocument.Row r : byGroup.get(g)) if (String.isNotBlank(r.service) && !firstOf.containsKey(serviceKey(r))) firstOf.put(serviceKey(r), r);
             for (EsmCwDocument.Row r : firstOf.values()) {
-                steps.add(step('Add_Offer_To_Sites', 'Add ' + r.service + ' to the ' + g.toLowerCase() + ' sites',
+                steps.add(step('Add_Offer_To_Sites', 'Add ' + r.service + ' to the ' + (g == 'Sites' ? '' : g.toLowerCase() + ' ') + 'sites',
                     new Map<String, Object>{ 'offer' => r.service, 'sites' => 'group:' + g, 'settings' => settingsOf(r) },
                     'Asked for ' + (String.isBlank(r.req) ? 'in ' + r.source : 'in ' + r.req) + (String.isBlank(settingsOf(r)) ? '' : ': ' + settingsOf(r)) + '.'));
                 for (Map<String, String> more : r.also) if (String.isNotBlank(more.get('service')))
-                    steps.add(step('Add_Offer_To_Sites', 'Add ' + more.get('service') + ' to the ' + g.toLowerCase() + ' sites',
+                    steps.add(step('Add_Offer_To_Sites', 'Add ' + more.get('service') + ' to the ' + (g == 'Sites' ? '' : g.toLowerCase() + ' ') + 'sites',
                         new Map<String, Object>{ 'offer' => more.get('service'), 'sites' => 'group:' + g, 'settings' => more.get('bandwidth') }, 'Also asked for' + (String.isBlank(more.get('req')) ? '.' : ' in ' + more.get('req') + '.')));
             }
         }

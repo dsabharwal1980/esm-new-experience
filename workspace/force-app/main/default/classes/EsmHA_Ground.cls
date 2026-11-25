@@ -34,7 +34,9 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
         if (sc.unmatched.isEmpty() && (!sc.memberIds.isEmpty() || !sc.groupIds.isEmpty())) {
             Map<String, Object> m = sc.toMap();
             m.put('usedRules', used);
-            m.put('label', (String.isBlank(sc.label) ? 'Sites' : sc.label) + ' (' + m.get('locations') + ' sites)' + (used.isEmpty() ? '' : ' · learned rule'));
+            Integer locs = m.get('locations') == null ? 0 : Integer.valueOf(m.get('locations'));
+            String lbl = String.isBlank(sc.label) ? 'Sites' : sc.label;
+            m.put('label', lbl + (locs == 1 && lbl != 'Sites' ? '' : ' (' + locs + ' site' + (locs == 1 ? '' : 's') + ')') + (used.isEmpty() ? '' : ' · learned rule'));
             return m;
         }
         String phrase = sc.unmatched.isEmpty() ? (words == null ? '' : words) : sc.unmatched[0];

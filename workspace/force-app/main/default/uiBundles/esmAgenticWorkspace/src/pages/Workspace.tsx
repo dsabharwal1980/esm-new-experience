@@ -12,9 +12,11 @@ import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './Documen
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels, TopBar } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
+import SitePicker from './SitePicker';
 import { Card, btn } from './ui';
 import type { Answer, Briefing, Capability, Job, Option, RunRow, SavedView } from '@/api/harness';
-import { harness, WORKING } from '@/api/harness';
+import { harness, selection, WORKING } from '@/api/harness';
+import { MapPin, X } from 'lucide-react';
 
 /**
  * ESM Agentic Workspace: the layout of the Revenue IDE (left panel, canvas, assistant) in the look of ESM New Experience. The canvas leads
@@ -53,6 +55,10 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  // the sites the person ticked: sent with every request until cleared, and cleared when the quote closes
+  const [picked, setPicked] = useState<{ ids: string[]; label: string }>({ ids: [], label: '' });
+  const pick = (ids: string[], label: string) => { selection.set(ids); setPicked({ ids, label }); };
+  useEffect(() => { selection.set([]); return () => selection.set([]); }, [quoteId]);
   const [error, setError] = useState('');
   const [form, setForm] = useState<Capability | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -164,11 +170,12 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   };
   const left = (
     <RailPanel firstLabel="This quote" first={
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4"><SitePicker quoteId={quoteId} picked={picked.ids} onChange={pick} />
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
       onOpen={(v) => run(() => harness.openView(quoteId, v.id), v.name)}
       onShare={(v) => setSharing(v)}
-      onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} />
+      onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} /></div>
     } artifacts={
       <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared}
         onOpenView={openSaved} onShare={(v) => setSharing(v)}
@@ -193,6 +200,13 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {chips.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {chips.map(([l, v]) => <span key={l} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></span>)}
+        </div>
+      )}
+
+      {picked.ids.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200 bg-blue-50/60 px-3 py-2 text-sm text-blue-900">
+          <MapPin className="size-4 text-brand" /><span><span className="font-semibold">Selected: {picked.label}.</span> Ask about "these sites", or leave a change's sites empty, and it applies to them.</span>
+          <button className="ml-auto inline-flex items-center gap-1 text-xs text-gray-600 hover:underline" onClick={() => pick([], '')}><X className="size-3" />Clear</button>
         </div>
       )}
 

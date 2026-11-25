@@ -129,7 +129,7 @@ public with sharing class EsmHA_Manage implements EsmHarness.Adapter {
         Map<String, Object> out = money(quoteId, -nz(dec(members.get('recurring'))), -nz(dec(members.get('oneTime'))));
         out.putAll(new Map<String, Object>{ 'kind' => 'removeSites', 'locations' => n, 'title' => 'Remove ' + n + ' site' + (n == 1 ? '' : 's') + ' from the quote',
             'facts' => new List<Object>{ 'ESM removes ' + n + ' site' + (n == 1 ? '' : 's') + (String.isBlank(str(members.get('where'))) ? '' : ' (' + members.get('where') + ')'),
-                lines == 0 ? 'No lines are on these sites' : 'and the ' + lines + ' line' + (lines == 1 ? '' : 's') + ' on them',
+                lines == 0 ? 'No offers are on ' + (n == 1 ? 'it' : 'them') : 'with the ' + lines + ' offer' + (lines == 1 ? '' : 's') + ' on ' + (n == 1 ? 'it' : 'them') + ' and ' + (lines == 1 ? 'its' : 'their') + ' components',
                 'This cannot be undone: the sites would have to be added and quoted again' } });
         return out;
     }
@@ -243,13 +243,13 @@ public with sharing class EsmHA_Manage implements EsmHarness.Adapter {
     Map<String, Object> verifyLinesGone(String quoteId, Map<String, Object> lines) {
         List<String> ids = EsmHA_Offer.strs(lines.get('rootIds'));
         Integer left = [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :ids WITH USER_MODE];
-        return new Map<String, Object>{ 'ok' => true, 'details' => left == 0 ? 'All ' + ids.size() + ' lines are gone' : 'ESM is removing them in the background: ' + (ids.size() - left) + ' of ' + ids.size() + ' gone so far' };
+        return new Map<String, Object>{ 'ok' => true, 'details' => left == 0 ? (ids.size() == 1 ? 'The line is gone' : 'All ' + ids.size() + ' lines are gone') : 'ESM is removing them in the background: ' + (ids.size() - left) + ' of ' + ids.size() + ' gone so far' };
     }
 
     Map<String, Object> verifySitesGone(String quoteId, Map<String, Object> members) {
         List<String> ids = EsmHA_Offer.strs(members.get('memberIds'));
         Integer left = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids WITH USER_MODE];
-        return new Map<String, Object>{ 'ok' => true, 'details' => left == 0 ? 'All ' + ids.size() + ' sites are gone' : 'ESM is removing them in the background: ' + (ids.size() - left) + ' of ' + ids.size() + ' gone so far' };
+        return new Map<String, Object>{ 'ok' => true, 'details' => left == 0 ? (ids.size() == 1 ? 'The site is gone' : 'All ' + ids.size() + ' sites are gone') : 'ESM is removing them in the background: ' + (ids.size() - left) + ' of ' + ids.size() + ' gone so far' };
     }
 
     Map<String, Object> verifyDiscountGone(String quoteId, Map<String, Object> d) {

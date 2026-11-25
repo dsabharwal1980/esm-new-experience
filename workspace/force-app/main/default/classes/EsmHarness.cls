@@ -844,8 +844,15 @@ public with sharing class EsmHarness {
     class LiveEsm implements Esm {
         public Map<String, Object> ip(String key, Map<String, Object> input) {
             Object out = vlocity_cmt.IntegrationProcedureService.runIntegrationService(key, input, new Map<String, Object>());
-            if (out instanceof Map<String, Object>) return (Map<String, Object>) out;
+            if (out instanceof Map<String, Object>) { failed(key, (Map<String, Object>) out); return (Map<String, Object>) out; }
             return new Map<String, Object>{ 'result' => out };
+        }
+        /** A procedure that answers success false with an error did not run: say so instead of carrying on. */
+        void failed(String key, Map<String, Object> out) {
+            if (out.get('success') != false) return;
+            Object r = out.get('result');
+            Object err = r instanceof Map<String, Object> ? ((Map<String, Object>) r).get('error') : out.get('error');
+            if (err != null && String.isNotBlank(String.valueOf(err))) throw new HarnessException(key + ': ' + String.valueOf(err).replaceAll('^Error Code : \\S+ Error Message: ', ''));
         }
         public Map<String, Object> action(String name, Map<String, Object> params) {
             Invocable.Action a = Invocable.Action.createCustomAction('apex', name);

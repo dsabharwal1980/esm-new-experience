@@ -37,8 +37,8 @@ export function PlanFromDocument({ quoteId, onPlan }: { quoteId: string | null; 
         className="grid justify-items-center gap-2 rounded-xl border-2 border-dashed border-gray-300 bg-white p-6 text-center">
         <Paperclip className="size-6 text-brand" />
         <p className="font-semibold">Drop an RFP, tender, site list or email here</p>
-        <p className="text-xs text-gray-500">PDF, Excel or CSV. Spreadsheets are read exactly; PDF text is read into sites and services. Nothing is created until you apply each step.</p>
-        <input ref={input} type="file" accept=".pdf,.xlsx,.xls,.csv,.tsv,.ods" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+        <p className="text-xs text-gray-500">PDF, Word, Excel or CSV. Spreadsheets and site tables in Word are read exactly; other text is read into sites and services. Nothing is created until you apply each step.</p>
+        <input ref={input} type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.tsv,.ods" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
         <button className={btn.brand} disabled={!!busy} onClick={() => input.current?.click()}>Choose a file</button>
       </div>
       <details className="rounded-lg border border-gray-200 bg-white p-3">

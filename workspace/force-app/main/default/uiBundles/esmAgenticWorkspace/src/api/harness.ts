@@ -55,12 +55,18 @@ export type Inbox = { greeting: string; lead: string; since?: string; items: Inb
 export type SavedView = { widgets?: number; id: string; name: string; quoteId?: string; quoteName?: string; capability?: string; shared?: boolean; allQuotes?: boolean; owner?: string };
 export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overview?: { data?: Record<string, unknown> }; overviewCard?: Card; attention?: { key: string; title: string; ask?: string; count?: number }[]; runs: RunRow[] };
 
+/* ---------- the sites the person selected on the quote: sent with every request, so "these sites" means them ---------- */
+let selected: string[] = [];
+export const selection = { get: () => selected, set: (ids: string[]) => { selected = ids; } };
+export type SiteRowLite = { id: string; name: string; street?: string; city?: string; postcode?: string; group?: string };
+
 /* ---------- calls ---------- */
 export const harness = {
+  sites: (quoteId: string, search = '') => call<{ groups: { id: string; name: string; sites: number }[]; sites: SiteRowLite[]; total: number }>('GET', `/sites?quoteId=${quoteId}&search=${encodeURIComponent(search)}`),
   inbox: () => call<Inbox>('GET', '/inbox'),
   me: () => call<Me>('GET', '/me'),
   options: (quoteId: string, capability: string, inputs: Record<string, unknown>, vary: string, values: string[]) =>
-    call<OptionSet>('POST', '/options', { quoteId, capability, inputs, vary, values }),
+    call<OptionSet>('POST', '/options', { quoteId, capability, inputs, vary, values, selection: selected }),
   optionSet: (group: string, budget?: number) => call<OptionSet>('GET', `/options?group=${group}${budget ? `&budget=${budget}` : ''}`),
   chooseOption: (quoteId: string, group: string, runId: string) => call<Answer>('POST', '/chooseoption', { quoteId, group, runId }),
   saveArtifact: (quoteId: string, id: string | undefined, name: string, widgets: { capability: string; inputs: Record<string, unknown> }[], allQuotes = false) =>
@@ -83,10 +89,10 @@ export const harness = {
   briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
   runs: (quoteId: string) => call<{ runs: RunRow[] }>('GET', `/runs?quoteId=${quoteId}`).then((r) => r.runs),
   run: (runId: string) => call<Answer>('GET', `/run?id=${runId}`),
-  ask: (quoteId: string, text: string, selection: string[] = []) => call<Answer>('POST', '/ask', { quoteId, text, selection }),
-  read: (quoteId: string, capability: string, inputs: Record<string, unknown> = {}) => call<Answer>('POST', '/read', { quoteId, capability, inputs }),
+  ask: (quoteId: string, text: string) => call<Answer>('POST', '/ask', { quoteId, text, selection: selected }),
+  read: (quoteId: string, capability: string, inputs: Record<string, unknown> = {}) => call<Answer>('POST', '/read', { quoteId, capability, inputs, selection: selected }),
   prepare: (quoteId: string, capability: string, inputs: Record<string, unknown>, answers?: Record<string, unknown>, remember?: unknown[], replaces?: string) =>
-    call<Answer>('POST', '/prepare', { quoteId, capability, inputs, answers, remember, replaces }),
+    call<Answer>('POST', '/prepare', { quoteId, capability, inputs, answers, remember, replaces, selection: selected }),
   apply: (quoteId: string, runId: string) => call<Answer>('POST', '/apply', { quoteId, runId }),
   discard: (quoteId: string, runId: string) => call<Answer>('POST', '/discard', { quoteId, runId }),
   undo: (quoteId: string, runId: string) => call<Answer>('POST', '/undo', { quoteId, runId }),

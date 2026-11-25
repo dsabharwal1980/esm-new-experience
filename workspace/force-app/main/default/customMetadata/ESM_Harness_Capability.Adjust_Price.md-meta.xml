@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Adjust a price</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">A manual price adjustment on an offer's lines, as in the working cart's Adjust price: a percentage or an amount (negative for a discount, positive for an upcharge) or a new price, monthly or one-time. Undo removes the adjustments.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;offer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true}, {&quot;name&quot;: &quot;value&quot;, &quot;type&quot;: &quot;number&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;-10 for 10% off, or an amount&quot;}, {&quot;name&quot;: &quot;method&quot;, &quot;type&quot;: &quot;text&quot;, &quot;options&quot;: [&quot;percent&quot;, &quot;amount&quot;, &quot;override&quot;], &quot;default&quot;: &quot;percent&quot;}, {&quot;name&quot;: &quot;charge&quot;, &quot;type&quot;: &quot;text&quot;, &quot;options&quot;: [&quot;recurring&quot;, &quot;oneTime&quot;], &quot;default&quot;: &quot;recurring&quot;}, {&quot;name&quot;: &quot;sites&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Only at these sites; empty for the whole quote&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;sites&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${inputs.sites}&quot;}, &quot;output&quot;: &quot;sites&quot;, &quot;label&quot;: &quot;Find the sites&quot;, &quot;when&quot;: &quot;${inputs.sites}&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;lines&quot;, &quot;input&quot;: {&quot;item&quot;: &quot;${inputs.offer}&quot;, &quot;sites&quot;: &quot;${sites}&quot;, &quot;only&quot;: &quot;${inputs.sites}&quot;}, &quot;output&quot;: &quot;lines&quot;, &quot;label&quot;: &quot;Find the lines&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;adjustmentPreview&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;value&quot;: &quot;${inputs.value}&quot;, &quot;method&quot;: &quot;${inputs.method}&quot;, &quot;charge&quot;: &quot;${inputs.charge}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;What it changes&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;adjust&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;value&quot;: &quot;${inputs.value}&quot;, &quot;method&quot;: &quot;${inputs.method}&quot;, &quot;charge&quot;: &quot;${inputs.charge}&quot;}, &quot;output&quot;: &quot;adjusted&quot;, &quot;label&quot;: &quot;ESM adjusts the price&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;removeAdjustments&quot;, &quot;input&quot;: {&quot;adjusted&quot;: &quot;${adjusted}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;verifyAdjusted&quot;, &quot;input&quot;: {&quot;adjusted&quot;: &quot;${adjusted}&quot;}, &quot;output&quot;: &quot;readBack&quot;}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">39</value>
+    </values>
+</CustomMetadata>

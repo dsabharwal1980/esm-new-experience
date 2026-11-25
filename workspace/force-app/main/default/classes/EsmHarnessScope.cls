@@ -19,6 +19,15 @@ public with sharing class EsmHarnessScope {
         }
     }
 
+    /** The selection in words: up to three sites or groups by name, otherwise how many. */
+    static String selectedLabel(List<String> sel) {
+        if (sel.isEmpty() || sel.size() > 3) return sel.size() + ' selected';
+        List<String> names = new List<String>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT vlocity_cmt__Title__c, Name FROM vlocity_cmt__QuoteMember__c WHERE Id IN :sel WITH USER_MODE]) names.add(String.isBlank(m.vlocity_cmt__Title__c) ? m.Name : m.vlocity_cmt__Title__c);
+        for (vlocity_cmt__QuoteGroup__c g : [SELECT Name FROM vlocity_cmt__QuoteGroup__c WHERE Id IN :sel WITH USER_MODE]) names.add(g.Name + ' group');
+        return names.isEmpty() ? sel.size() + ' selected' : String.join(names, ', ');
+    }
+
     public static Scope resolve(String quoteId, Object sites, Object selection) {
         Scope s = new Scope();
         List<String> words = sites == null ? new List<String>() : (sites instanceof List<Object> ? toStrings((List<Object>) sites) : EsmHarness.splitList(String.valueOf(sites)));
@@ -35,7 +44,7 @@ public with sharing class EsmHarnessScope {
             }
             if (lw == 'selected' || lw == 'these' || lw == 'those' || lw == 'selection' || lw == 'these sites') {
                 for (String id : sel) { if (id.startsWith(groupPrefix())) groups.add(id); else members.add(id); }
-                s.matched.add(t); labels.add(sel.size() + ' selected'); continue;
+                s.matched.add(t); labels.add(selectedLabel(sel)); continue;
             }
             if (Pattern.matches('[a-zA-Z0-9]{15}|[a-zA-Z0-9]{18}', t)) {
                 if (t.startsWith(groupPrefix())) groups.add(t); else members.add(t);

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Change quantity</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Sets the quantity of an offer or component on the quote (everywhere or at some sites) with ESM's line update; ESM checks the configuration and reprices. Quote-group lines keep the group size. Undo puts the old quantities back.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;item&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;The offer or component, for example \&quot;Additional IP Range\&quot;&quot;}, {&quot;name&quot;: &quot;quantity&quot;, &quot;type&quot;: &quot;number&quot;, &quot;required&quot;: true, &quot;min&quot;: 1}, {&quot;name&quot;: &quot;sites&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Only at these sites; empty for the whole quote&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;sites&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${inputs.sites}&quot;}, &quot;output&quot;: &quot;sites&quot;, &quot;label&quot;: &quot;Find the sites&quot;, &quot;when&quot;: &quot;${inputs.sites}&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;lines&quot;, &quot;input&quot;: {&quot;item&quot;: &quot;${inputs.item}&quot;, &quot;sites&quot;: &quot;${sites}&quot;, &quot;only&quot;: &quot;${inputs.sites}&quot;, &quot;forQuantity&quot;: true}, &quot;output&quot;: &quot;lines&quot;, &quot;label&quot;: &quot;Find the lines&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;quantityPreview&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;quantity&quot;: &quot;${inputs.quantity}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;What changes&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;setQuantity&quot;, &quot;input&quot;: {&quot;lines&quot;: &quot;${lines}&quot;, &quot;quantity&quot;: &quot;${inputs.quantity}&quot;}, &quot;output&quot;: &quot;changed&quot;, &quot;label&quot;: &quot;ESM updates the quantity&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;restoreQuantity&quot;, &quot;input&quot;: {&quot;changed&quot;: &quot;${changed}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Line&quot;, &quot;op&quot;: &quot;verifyQuantity&quot;, &quot;input&quot;: {&quot;changed&quot;: &quot;${changed}&quot;, &quot;quantity&quot;: &quot;${inputs.quantity}&quot;}, &quot;output&quot;: &quot;readBack&quot;}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">38</value>
+    </values>
+</CustomMetadata>

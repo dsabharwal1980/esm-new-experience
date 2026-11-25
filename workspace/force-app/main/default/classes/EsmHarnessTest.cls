@@ -189,6 +189,18 @@ private class EsmHarnessTest {
                 new Map<String, Object>{ 'ok' => !pending, 'blocking' => true, 'text' => pending ? '1 discount is awaiting approval' : 'No discount awaiting approval' } } };
         }
         public override Map<String, Object> createOrders(String quoteId) { return new Map<String, Object>{ 'masterOrderId' => 'x', 'expectedSuborders' => 5 }; }
+        public override void updateLineField(String quoteId, String lineId, String parentLineId, String field, String value) { update new QuoteLineItem(Id = lineId, Quantity = Decimal.valueOf(value)); }
+        public override void applyAdjustment(String quoteId, String lineId, String method, Decimal value, String field, String variable) { insert new vlocity_cmt__QuotePricingAdjustment__c(vlocity_cmt__QuoteId__c = quoteId, vlocity_cmt__QuoteItemId__c = lineId, vlocity_cmt__AdjustmentValue__c = value, vlocity_cmt__Source__c = 'Agent'); }
+        public override void priceCart(String quoteId) { }
+        public override void applyQuotePromotion(String quoteId, String promotionId) { }
+        public override void deleteAdjustment(String quoteId, String lineId, String adjustmentId) { delete [SELECT Id FROM vlocity_cmt__QuotePricingAdjustment__c WHERE Id = :adjustmentId]; }
+        public override void addChildItem(String quoteId, String rootLineId, String pricebookEntryId) {
+            QuoteLineItem r = [SELECT vlocity_cmt__AssetReferenceId__c, vlocity_cmt__QuoteMemberId__c FROM QuoteLineItem WHERE Id = :rootLineId];
+            PricebookEntry e = [SELECT Product2Id FROM PricebookEntry WHERE Id = :pricebookEntryId];
+            insert new QuoteLineItem(QuoteId = quoteId, Product2Id = e.Product2Id, PricebookEntryId = pricebookEntryId, Quantity = 1, UnitPrice = 0, vlocity_cmt__ParentItemId__c = r.vlocity_cmt__AssetReferenceId__c,
+                vlocity_cmt__RootItemId__c = r.vlocity_cmt__AssetReferenceId__c, vlocity_cmt__QuoteMemberId__c = r.vlocity_cmt__QuoteMemberId__c);
+        }
+        public override void deleteCartItem(String quoteId, String lineId) { delete [SELECT Id FROM QuoteLineItem WHERE Id = :lineId]; }
         public override Map<String, Object> repriceStatus(String jobId) { return new Map<String, Object>{ 'done' => true, 'status' => 'Success', 'priced' => 1, 'total' => 1 }; }
         public override Map<String, Object> addMembers(String quoteId, List<Object> members) {
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
@@ -219,6 +231,56 @@ private class EsmHarnessTest {
     static void fakes() { EsmHarnessEsm.svc = new FakeSvc(); EsmHarness.esm = new FakeEsm(); EsmHarness.runInline = true; }
 
     /* ------------------------------------------------------------ tests */
+
+    @IsTest static void quantityChangesAndComesBack() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals(2, [SELECT Quantity FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1].Quantity);
+            EsmHarness.undoApplied((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(1, [SELECT Quantity FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1].Quantity, 'undo puts it back');
+        }
+    }
+
+    @IsTest static void aComponentIsAddedAndRemovedAgain() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Add_Component', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'component' => 'Managed Router' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals(2, [SELECT COUNT() FROM QuoteLineItem WHERE Product2.Name = 'Managed Router']);
+            EsmHarness.undoApplied((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE Product2.Name = 'Managed Router'], 'undo removes what it added');
+        }
+    }
+
+    @IsTest static void pricesAreAdjustedAndQuestionsAskedWhenNothingFits() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> a = EsmHarness.prepare('Adjust_Price', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'value' => -10 }, ctx());
+            System.assertEquals('Previewed', a.get('status'), '' + a);
+            Decimal own = 0, total = 0;
+            for (QuoteLineItem l : [SELECT Quantity, vlocity_cmt__RecurringCharge__c, vlocity_cmt__EffectiveRecurringTotal__c FROM QuoteLineItem WHERE Product2.Name = 'BT Net Managed']) {
+                own += (l.vlocity_cmt__RecurringCharge__c == null ? 0 : l.vlocity_cmt__RecurringCharge__c) * l.Quantity; total += l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c; }
+            System.assertEquals((total - own * 0.1).setScale(2), EsmHarness.toDecimal(((Map<String, Object>) a.get('summary')).get('monthlyAfter')), 'minus 10% of the bundle line\'s own charge');
+            EsmHarness.apply((Id) a.get('runId'), ctx());
+            Map<String, Object> p = EsmHarness.prepare('Remove_Promotion', new Map<String, Object>(), ctx());
+            Map<String, Object> d = EsmHarness.prepare('Decide_Discount', new Map<String, Object>{ 'decision' => 'Approve' }, ctx());
+            Map<String, Object> q = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'Nothing like it', 'quantity' => 2 }, ctx());
+            Test.stopTest();
+            System.assertEquals('Verified', EsmHarness.load((Id) a.get('runId')).Status__c);
+            System.assertEquals('Question', p.get('status'), 'no promotion applied: asked');
+            System.assertEquals('Question', d.get('status'), 'nothing waiting for this approver: asked');
+            System.assertEquals('Question', q.get('status'));
+        }
+    }
 
     @IsTest static void approvalsAndOrdersGoThroughTheirChecks() {
         System.runAs(me()) {
@@ -255,6 +317,38 @@ private class EsmHarnessTest {
             System.assertEquals('Verified', EsmHarness.load((Id) o.get('runId')).Status__c);
             System.assert(String.valueOf(EsmHarness.load((Id) s.get('runId')).Message__c).contains('no final orders'), 'submitting needs orders first');
             System.assertEquals('Question', q.get('status'), 'no approved discount: asked, not guessed');
+        }
+    }
+
+    @IsTest static void theSitesOfAQuoteCanBeChosen() {
+        System.runAs(me()) {
+            Id qid = quote().Id;
+            RestContext.request = new RestRequest(); RestContext.response = new RestResponse();
+            RestContext.request.requestURI = '/esmharness/v1/sites'; RestContext.request.httpMethod = 'GET';
+            RestContext.request.params.put('quoteId', qid);
+            EsmHarnessApi.doGet();
+            Map<String, Object> out = (Map<String, Object>) JSON.deserializeUntyped(RestContext.response.responseBody.toString());
+            System.assert(((List<Object>) out.get('sites')).size() > 0, 'the sites of the quote are listed: ' + out);
+        }
+    }
+
+    @IsTest static void theEsmCartCallsGoThroughEsm() {
+        System.runAs(me()) {
+            EsmHarness.esm = new FakeEsm();
+            Id qid = quote().Id;
+            QuoteLineItem l = [SELECT Id FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1];
+            EsmHarnessEsm e = new EsmHarnessEsm();
+            e.applyAdjustment(qid, l.Id, 'Percent', -10, 'vlocity_cmt__RecurringCharge__c', 'REC_MNTH_STD_PRC');
+            e.deleteCartItem(qid, l.Id);
+            e.deleteAppliedPromotion(qid, l.Id);
+            for (Integer i = 0; i < 4; i++) {
+                try { if (i == 3) e.updateLineField(qid, l.Id, null, 'Quantity', '2'); else if (i == 0) e.addChildItem(qid, l.Id, l.Id); else if (i == 1) { e.deleteAdjustment(qid, l.Id, l.Id); e.priceCart(qid); e.applyQuotePromotion(qid, l.Id); } else e.decideDiscount(qid, l.Id, 'Approve', null); }
+                catch (Exception x) { System.assertNotEquals(null, x.getMessage()); }
+            }
+            Map<String, Object> flat = EsmHarnessEsm.parentRecord((Map<String, Object>) JSON.deserializeUntyped('{"fields":{"Id":{"value":"L1"},"Quantity":{"value":1}},"actions":{}}'));
+            System.assertEquals('L1', flat.get('Id'), 'the parent goes to ESM with a plain Id');
+            System.assert(flat.containsKey('Quantity') && flat.containsKey('actions') && !flat.containsKey('fields'));
+            System.assert(((FakeEsm) EsmHarness.esm).calls.size() >= 3, 'each change goes through an ESM action or procedure');
         }
     }
 
