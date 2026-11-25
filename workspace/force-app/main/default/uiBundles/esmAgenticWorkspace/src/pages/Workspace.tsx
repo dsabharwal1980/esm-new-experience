@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, Building2, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
@@ -26,12 +26,12 @@ import { MapPin, X } from 'lucide-react';
 export default function Workspace() {
   const [params, setParams] = useSearchParams();
   const quoteId = params.get('quoteId') ?? params.get('c__quoteId') ?? '';
-  const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId }).filter(([, v]) => !!v)) as Record<string, string>);
+  const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId, design: o.design || o.widget ? '1' : '', widget: o.widget, job: o.job, compare: o.compare ? '1' : '' }).filter(([, v]) => !!v)) as Record<string, string>);
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
       <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1' })} />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
         : <MyDay onOpen={open} />}
     </div>
   );
@@ -56,7 +56,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money} It's on the page.`;
 }
 
-function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, onHome }: { quoteId: string; initialDesign?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
+function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, onHome }: { quoteId: string; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -173,6 +173,14 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };
   /** A job: its steps in order, each an ordinary read, or the document or options flow. */
   const startJob = (j: Job) => runSteps(j.steps);
+  // chosen on My day before the quote was open: carry it out here once, when the catalog is loaded
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || catalog.length === 0) return;
+    if (initialWidget && design) { carried.current = true; const c = catalog.find((x) => x.name === initialWidget); if (c) addWidget(c); }
+    else if (initialJob) { carried.current = true; harness.jobs().then((js) => { const j = js.find((x) => x.name === initialJob); if (j) startJob(j); }).catch(() => undefined); }
+    else if (initialCompare) { carried.current = true; const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } }
+  }, [catalog, design]);
   // a step that needs input opens its form; the rest of the job carries on after it
   const runSteps = async (steps: Job['steps']) => {
     for (let i = 0; i < steps.length; i++) {

@@ -15,9 +15,11 @@ type Props = {
   mine: SavedView[]; shared: SavedView[];
   onOpenView: (v: SavedView) => void; onShare?: (v: SavedView) => void; onRemove?: (v: SavedView) => void;
   onWidget: (c: Capability) => void; onJob: (j: Job) => void; onNew: (kind: 'view' | 'document' | 'options') => void;
+  /** On My day: choose the quote first, then carry on there. */
+  onPickQuote?: (then: { widget?: string; job?: string; design?: boolean; compare?: boolean }) => void;
 };
 
-export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onShare, onRemove, onWidget, onJob, onNew }: Props) {
+export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onShare, onRemove, onWidget, onJob, onNew, onPickQuote }: Props) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [widgets, setWidgets] = useState<Capability[]>([]);
   const [esm, setEsm] = useState(true);
@@ -34,7 +36,8 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
   const fromOthers = useMemo(() => shared.filter((v) => match(v.name)), [shared, q]);
   const jobList = jobs.filter((j) => match(j.label) || match(j.description));
   const widgetList = widgets.filter((w) => match(w.label) || match(w.description));
-  const lockOf = (needsQuote: boolean) => (needsQuote && !quoteId ? 'Open a quote first' : !esm ? 'Needs ESM access' : null);
+  const lockOf = (needsQuote: boolean) => (needsQuote && !quoteId && !onPickQuote ? 'Open a quote first' : !esm ? 'Needs ESM access' : null);
+  const pick = !quoteId && !!onPickQuote;
   const Section = ({ id, icon: Icon, title, count, children }: { id: string; icon: typeof Bookmark; title: string; count?: number; children: React.ReactNode }) => (
     <div className="grid gap-1">
       <button className="flex items-center gap-1.5 text-left text-sm font-semibold" onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
@@ -51,12 +54,12 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
         <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-100 py-2 font-medium hover:bg-gray-200" onClick={() => setMenu(!menu)}><Plus className="size-4" />New artifact</button>
         {menu && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 grid gap-0.5 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
-            <button disabled={!quoteId} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); setOpen((o) => ({ ...o, widgets: true })); widgetsRef.current?.scrollIntoView({ behavior: 'smooth' }); onNew('view'); }}>
-              <span className="block font-medium">A view of this quote</span><span className="text-[11px] text-gray-500">{quoteId ? 'Pick a widget, then save it' : 'Open a quote first'}</span></button>
+            <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) { onPickQuote!({ design: true }); return; } setOpen((o) => ({ ...o, widgets: true })); widgetsRef.current?.scrollIntoView({ behavior: 'smooth' }); onNew('view'); }}>
+              <span className="block font-medium">A view of a quote</span><span className="text-[11px] text-gray-500">{quoteId ? 'Pick a widget, then save it' : 'Choose the quote, then pick widgets'}</span></button>
             <button className="rounded px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => { setMenu(false); onNew('document'); }}>
               <span className="block font-medium">A plan from a document</span><span className="text-[11px] text-gray-500">RFP, site list or email</span></button>
-            <button disabled={!quoteId} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); onNew('options'); }}>
-              <span className="block font-medium">Options to compare</span><span className="text-[11px] text-gray-500">{quoteId ? 'Two or three ways, side by side' : 'Open a quote first'}</span></button>
+            <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) onPickQuote!({ compare: true }); else onNew('options'); }}>
+              <span className="block font-medium">Options to compare</span><span className="text-[11px] text-gray-500">{quoteId ? 'Two or three ways, side by side' : 'Choose the quote, then the options'}</span></button>
           </div>
         )}
       </div>
@@ -82,7 +85,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
         {jobList.map((j) => {
           const Icon = JOB_ICON[j.icon ?? ''] ?? ListChecks; const lock = lockOf(j.needsQuote);
           return (
-            <button key={j.name} disabled={!!lock} className="flex gap-2 rounded px-1 py-1.5 text-left hover:bg-gray-50 disabled:opacity-60" onClick={() => onJob(j)} title={lock ?? undefined}>
+            <button key={j.name} disabled={!!lock} className="flex gap-2 rounded px-1 py-1.5 text-left hover:bg-gray-50 disabled:opacity-60" onClick={() => (pick && j.needsQuote ? onPickQuote!({ job: j.name }) : onJob(j))} title={lock ?? (pick && j.needsQuote ? 'Choose the quote, then the job starts there' : undefined)}>
               <Icon className="mt-0.5 size-4 shrink-0 text-gray-500" />
               <span className="min-w-0"><span className="block">{j.label}</span><span className="block truncate text-[11px] text-gray-500" title={j.description}>{lock ?? j.description}</span></span>
             </button>
@@ -97,7 +100,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
               <div key={w.name} className={`flex items-start gap-2 rounded px-1 py-1.5 ${lock ? 'opacity-60' : 'hover:bg-gray-50'}`}>
                 <LayoutGrid className="mt-0.5 size-4 shrink-0 text-gray-500" />
                 <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="block truncate text-[11px] text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
-                {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title="Add to the canvas" className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => onWidget(w)}><Plus className="size-4" /></button>}
+                {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title={pick ? 'Choose the quote, then it is added to a new canvas' : 'Add to the canvas'} className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => (pick ? onPickQuote!({ widget: w.name }) : onWidget(w))}><Plus className="size-4" /></button>}
               </div>
             );
           })}

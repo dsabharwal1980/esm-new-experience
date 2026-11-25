@@ -12,12 +12,21 @@ import { harness } from '@/api/harness';
  * quote that needs the person (what needs doing, the monthly amount), and a box to ask about any quote. Built from the harness records,
  * ESM's discount approvals and the defined quote checks: a new check adds a new kind of item without code.
  */
-export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: string };
+export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: string; design?: boolean; widget?: string; job?: string; compare?: boolean };
 
 const NOUN: Record<InboxItem['kind'], string> = { waiting: 'waiting for you', working: 'ESM is working on it', approval: 'discount approval', attention: 'needs a look' };
 
 export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  // a widget, job, new artifact or options chosen here first asks which quote it is for
+  const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean } | null>(null);
+  const [pickSearch, setPickSearch] = useState('');
+  const [pickQuotes, setPickQuotes] = useState<QuoteRow[] | null>(null);
+  useEffect(() => {
+    if (!pickFor) return;
+    const t = setTimeout(() => harness.quotes(pickSearch).then(setPickQuotes).catch(() => setPickQuotes([])), 200);
+    return () => clearTimeout(t);
+  }, [pickFor, pickSearch]);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<QuoteRow[] | null>(null);
@@ -158,7 +167,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
 
   const right = (
     <AssistantPanel status={inbox ? `${rows.length} quote${rows.length === 1 ? '' : 's'} need you today` : 'Getting your day ready…'} thread={thread}
-      activity={(inbox?.recent ?? []).map((r) => ({ runId: r.runId, title: `${r.title} · ${r.quoteName}`, status: '', statusWords: r.statusWords, by: '', via: 'IDE', when: r.when }))}
+      activity={(inbox?.recent ?? []).map((r) => ({ runId: r.runId, title: `${r.title} · ${r.quoteName}`, status: '', statusWords: r.statusWords, by: 'you', via: 'IDE', when: r.when }))}
       suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []}
       placeholder="Ask about a quote" onAsk={ask}
       onOpenRun={(id) => { const r = inbox?.recent.find((x) => x.runId === id); if (r) onOpen({ quoteId: r.quoteId, runId: r.runId }); }} />
@@ -168,7 +177,25 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     <ArtifactsPanel quoteId={null} mine={views.mine} shared={views.shared}
       onOpenView={(v) => v.quoteId && onOpen({ quoteId: v.quoteId, viewId: v.id })} onWidget={() => undefined}
       onJob={(j) => { if (j.steps.some((st) => st.step === 'document')) setNewQuote(true); }}
-      onNew={(k) => { if (k === 'document') setNewQuote(true); }} />
+      onNew={(k) => { if (k === 'document') setNewQuote(true); }} onPickQuote={(then) => { setPickSearch(''); setPickQuotes(null); setPickFor(then); }} />
   );
-  return <ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} />;
+  const picker = pickFor && (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onClick={() => setPickFor(null)}>
+      <div className="grid w-96 gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <p className="font-semibold">Which quote is it for?</p>
+        <p className="text-xs text-gray-500">{pickFor.widget ? 'The widget is added to a new canvas on that quote.' : pickFor.job ? 'The job starts on that quote.' : pickFor.compare ? 'The options are prepared on that quote.' : 'A new canvas opens on that quote.'}</p>
+        <input autoFocus value={pickSearch} onChange={(e) => setPickSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 px-2 py-1.5" />
+        <ul className="grid max-h-72 gap-0.5 overflow-y-auto">
+          {pickQuotes === null && <li className="px-2 py-1 text-xs text-gray-500">Loading…</li>}
+          {pickQuotes?.length === 0 && <li className="px-2 py-1 text-xs text-gray-500">No quote found.</li>}
+          {(pickQuotes ?? []).slice(0, 15).map((q) => (
+            <li key={q.id}><button className="w-full rounded px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => { const t = pickFor; setPickFor(null); onOpen({ quoteId: q.id, ...t }); }}>
+              <span className="block truncate font-medium">{q.name}</span>{q.account && <span className="block truncate text-[11px] text-gray-500">{q.account}</span>}</button></li>
+          ))}
+        </ul>
+        <button className="justify-self-end text-xs text-gray-500 hover:underline" onClick={() => setPickFor(null)}>Cancel</button>
+      </div>
+    </div>
+  );
+  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} /></>;
 }
