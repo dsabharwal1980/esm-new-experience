@@ -100,8 +100,8 @@ body.push(TABLE([2400, 7238], ['Area', 'What it is for'], [
   ['User card (bottom left)', 'Your name and role. The gear opens Appearance (Light or Dark), My settings and Sign out (section 2.1).'],
 ]));
 body.push(H2('2.1 Appearance and settings'));
-body.push(...steps(['Click the **gear** on your user card, bottom left.', 'Choose **Light** or **Dark**. The choice is kept for next time.', '**Assistant: Suggest** shows how the assistant works for you: it suggests and prepares; you apply.', '**My settings** opens your Salesforce settings; **Sign out** signs you out.']));
-body.push(...IMG('02_settings_menu_detail.png', 'The menu on the user card: Appearance, your account, My settings and Sign out.', 420));
+body.push(...steps(['Click the **gear** on your user card, bottom left.', 'Choose **Light** or **Dark**. The choice is kept for next time.', 'Click **Assistant: Suggest** to see what the assistant may do for you: **Suggest** (it prepares and prices every change; you apply it) or **Act within limits** (an assistant may also apply small changes itself), with what always stays yours. Your admin sets the mode.', '**My settings** opens your Salesforce settings; **Sign out** signs you out.']));
+body.push(...IMG('02_settings_menu_detail.png', 'The menu on the user card: Appearance, your account, what the assistant may do for you, My settings and Sign out.', 300));
 body.push(...IMG('03_dark_theme.png', 'The same My day in the dark theme.'));
 
 // 3 My day

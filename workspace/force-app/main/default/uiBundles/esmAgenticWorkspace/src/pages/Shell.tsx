@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Boxes, ChevronDown, ExternalLink, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { Boxes, ChevronDown, ChevronRight, ExternalLink, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -89,6 +89,7 @@ export function TopBar({ status, onAssistant, onPickQuote }: { status?: string; 
 function UserCard() {
   const me = useMe();
   const [open, setOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const [look, setLook] = useLook();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,7 +111,16 @@ function UserCard() {
             ))}
           </div>
           <div className="mt-1 border-t border-gray-100 px-2 pb-1.5 pt-2"><p className="truncate font-semibold">{me.name}</p><p className="truncate text-xs text-gray-500">{me.email}</p></div>
-          <p className="flex items-center gap-2 rounded px-2 py-1.5 text-xs text-gray-700"><ShieldCheck className="size-4 shrink-0 text-green-600" />Assistant: {me.mode}</p>
+          <button onClick={() => setModeOpen(!modeOpen)} className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50">
+            <ShieldCheck className="size-4 shrink-0 text-green-600" /><span className="flex-1">Assistant: {me.mode}</span>{modeOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}</button>
+          {modeOpen && (
+            <div className="grid gap-1.5 rounded-md bg-gray-50 p-2 text-xs">
+              <p className="font-semibold uppercase tracking-wide text-gray-500">What the assistant may do for you</p>
+              <div className={`rounded border p-2 ${me.mode === 'Suggest' ? 'border-brand bg-white' : 'border-gray-200 opacity-70'}`}><p className="font-semibold">Suggest{me.mode === 'Suggest' ? ' (yours)' : ''}</p><p className="text-gray-600">It prepares and prices every change; you review and apply it.</p></div>
+              <div className={`rounded border p-2 ${me.mode !== 'Suggest' ? 'border-brand bg-white' : 'border-gray-200 opacity-70'}`}><p className="font-semibold">Act within limits{me.mode !== 'Suggest' ? ' (yours)' : ''}</p><p className="text-gray-600">An assistant (Slack, Claude Desktop, Agentforce) may also apply small changes itself, within the limits set for each change.</p></div>
+              <p className="text-gray-600">Always yours: changes marked You confirm (quantities, discounts, orders, removals). Your admin sets the mode; on a quote, the Suggest button above the thread shows the limits for each change.</p>
+            </div>
+          )}
           <a href={orgUrl('/lightning/settings/personal/PersonalInformation/home')} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-gray-50">
             <Settings className="size-4 shrink-0 text-gray-500" /><span className="flex-1">My settings</span><ExternalLink className="size-3.5 text-gray-400" /></a>
           <a href={orgUrl('/secur/logout.jsp')} target="_top" className="flex items-center gap-2 rounded px-2 py-1.5 text-red-700 hover:bg-red-50"><LogOut className="size-4 shrink-0" />Sign out</a>
