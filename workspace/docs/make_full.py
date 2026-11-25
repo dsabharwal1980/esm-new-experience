@@ -37,7 +37,7 @@ b = re.sub(r"(H[12]\('|section )(1[1-7])(?=[.\s')])", lambda m: m.group(1) + str
 nxt = between(p2, '// 20 Next iteration', '\0') if '\0' in p2 else p2[p2.index('// 20 Next iteration'):]
 nxt = nxt.replace("H1('20. Next iteration", "H1('19. Next iteration")
 
-contents = ['1. Before you start', '2. The screen, explained', '3. My day and prepared work', '4. New quotes and additions from documents', '5. Open a quote and ask about it',
+contents = ['How to present it: ten steps', '1. Before you start', '2. The screen, explained', '3. My day and prepared work', '4. New quotes and additions from documents', '5. Open a quote and ask about it',
   '6. Changes: prepare, review, apply, undo', '7. Choosing the sites a request is about', '8. Questions, and Remember', '9. Options to compare', '10. Discounts and approvals', '11. Orders',
   '12. Everything you can read and change', '13. Artifacts, jobs and the widget catalog', '14. The design canvas: build, save and share', '15. Saved views and sharing', '16. The other surfaces: Agentforce, Slackbot, Claude Desktop',
   '17. End-to-end test script', '18. After testing: test data to remove', '19. Next iteration: Agentforce Operations (Regrello) and Apromore']
@@ -60,5 +60,5 @@ body.push(
 """
 h = head[:head.index('const body = [];')] if 'const body = [];' in head else head
 t = tail.replace('User guide, part 1', 'User guide').replace('Guide_Part1.docx', 'Guide.docx').replace('Array.from({ length: 40 }', 'Array.from({ length: 80 }')
-open(D + 'build_full.js', 'w').write(h + cover + a + b + end + nxt + t)
+open(D + 'build_full.js', 'w').write(h + cover + parts['PRESENT'] + a + b + end + nxt + t)
 print('ok', len(h + cover + a + b + end + nxt + t))
