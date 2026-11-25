@@ -1,18 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { btn } from './ui';
-import type { Capability } from '@/api/harness';
+import { harness, type Capability, type Choices } from '@/api/harness';
+import { OfferPicker, SitesPicker } from './FormPickers';
 
 /**
  * A form built from the capability's definition: one field per declared input, in plain words. Nothing here is specific to a
  * capability, so a new definition appears here without new code. Values are checked by the harness, which asks when unsure.
  */
-export default function CapabilityForm({ capability, busy, onClose, onRun, onOptions, compareDefault }: { capability: Capability; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void; compareDefault?: boolean;
+export default function CapabilityForm({ capability, quoteId, busy, onClose, onRun, onOptions, compareDefault }: { capability: Capability; quoteId?: string; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void; compareDefault?: boolean;
   onOptions?: (inputs: Record<string, unknown>, vary: string, values: string[]) => void }) {
   const [compare, setCompare] = useState(!!compareDefault);
   const [vary, setVary] = useState('');
   const [alts, setAlts] = useState<string[]>(['', '', '']);
   const [values, setValues] = useState<Record<string, string>>({});
+  // what the quote has, so offers and sites are chosen rather than typed from memory
+  const [choices, setChoices] = useState<Choices | null>(null);
+  useEffect(() => { if (quoteId) harness.choices(quoteId).then(setChoices).catch(() => setChoices(null)); }, [quoteId]);
   const inputs = (capability.inputs ?? []).filter((d) => d.type !== 'rows');
   const missing = inputs.some((d) => d.required && d.name !== (compare ? vary : '') && !values[d.name]?.trim()) || (compare && (!vary || alts.filter((a) => a.trim()).length < 2));
   const canCompare = !!onOptions && capability.kind !== 'Read' && inputs.length > 0;
@@ -51,9 +55,13 @@ export default function CapabilityForm({ capability, busy, onClose, onRun, onOpt
             </div>
           )}
           {inputs.filter((d) => !(compare && d.name === vary)).map((d) => (
-            <label key={d.name} className="block">
+            <div key={d.name} className="block">
               <span className="text-sm font-medium text-slate-800">{label(d.name)}{d.required ? ' *' : ''}</span>
-              {d.options && d.options.length > 0 ? (
+              {quoteId && OFFER_INPUTS.has(d.name) ? (
+                <OfferPicker quoteId={quoteId} choices={choices} withComponents={d.name !== 'offer'} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
+              ) : quoteId && d.name === 'sites' ? (
+                <SitesPicker quoteId={quoteId} choices={choices} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} emptyMeans={d.required ? undefined : 'all sites'} />
+              ) : d.options && d.options.length > 0 ? (
                 <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)}>
                   <option value="">Choose…</option>
                   {d.options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -61,7 +69,7 @@ export default function CapabilityForm({ capability, busy, onClose, onRun, onOpt
               ) : (
                 <input className="mt-1 w-full rounded border border-gray-300 px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)} placeholder={d.description} />
               )}
-            </label>
+            </div>
           ))}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={btn.neutral} onClick={onClose}>Cancel</button>
@@ -72,6 +80,9 @@ export default function CapabilityForm({ capability, busy, onClose, onRun, onOpt
     </div>
   );
 }
+
+// inputs that name an offer or one of its components
+const OFFER_INPUTS = new Set(['offer', 'item', 'component', 'product']);
 
 /** "wholeGroups" -> "Whole groups" */
 function label(name: string) {

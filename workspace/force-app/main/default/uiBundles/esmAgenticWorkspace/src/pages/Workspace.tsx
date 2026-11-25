@@ -325,7 +325,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
-        <CapabilityForm capability={form} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setCompareForm(false); setJobRest(null); }}
+        <CapabilityForm capability={form} quoteId={quoteId} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setCompareForm(false); setJobRest(null); }}
           onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
           onRun={async (inputs) => { const c = form; setForm(null); await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
             if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />

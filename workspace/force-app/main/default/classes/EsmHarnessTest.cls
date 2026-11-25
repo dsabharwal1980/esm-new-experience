@@ -749,6 +749,19 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void formsGetChoicesFromTheQuote() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> c = EsmHarnessApi.handle('GET', 'choices', new Map<String, String>{ 'quoteId' => qid }, null);
+            Test.stopTest();
+            System.assert(!((List<Object>) c.get('offers')).isEmpty(), 'the offers on the quote: ' + c);
+            System.assert(!((List<Object>) c.get('access')).isEmpty(), 'the access types with their sites');
+            System.assertNotEquals(null, c.get('groups'));
+        }
+    }
+
     @IsTest static void discountNeedsApprovalAndCanBeUndone() {
         System.runAs(me()) {
             fakes();

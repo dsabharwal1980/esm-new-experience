@@ -57,11 +57,14 @@ export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overv
 
 /* ---------- the sites the person selected on the quote: sent with every request, so "these sites" means them ---------- */
 let selected: string[] = [];
+export type Choices = { offers: { name: string; lines: number }[]; components: { name: string; lines: number }[]; cities: { name: string; sites: number }[]; access: { name: string; sites: number }[]; groups: { id: string; name: string; sites: number }[]; total: number };
 export const selection = { get: () => selected, set: (ids: string[]) => { selected = ids; } };
 export type SiteRowLite = { id: string; name: string; street?: string; city?: string; postcode?: string; group?: string };
 
 /* ---------- calls ---------- */
 export const harness = {
+  choices: (quoteId: string) => call<Choices>('GET', `/choices?quoteId=${quoteId}`),
+  offerSearch: (quoteId: string, q: string) => call<{ offers: { name: string; family?: string }[] }>('GET', `/offersearch?quoteId=${quoteId}&q=${encodeURIComponent(q)}`).then((r) => r.offers),
   sites: (quoteId: string, search = '') => call<{ groups: { id: string; name: string; sites: number }[]; sites: SiteRowLite[]; total: number }>('GET', `/sites?quoteId=${quoteId}&search=${encodeURIComponent(search)}`),
   inbox: () => call<Inbox>('GET', '/inbox'),
   me: () => call<Me>('GET', '/me'),

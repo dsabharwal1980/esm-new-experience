@@ -43,6 +43,8 @@ global with sharing class EsmHarnessApi {
                 if (a == 'catalog') return new Map<String, Object>{ 'capabilities' => EsmHarness.catalog(null), 'esmAccess' => hasEsmAccess() };
                 if (a == 'jobs') return jobs();
                 if (a == 'sites') return sites(params.get('quoteId'), params.get('search'));
+                if (a == 'choices') return choices(params.get('quoteId'));
+                if (a == 'offersearch') return new Map<String, Object>{ 'offers' => String.isBlank(params.get('q')) || params.get('q').trim().length() < 2 ? new List<Object>() : (List<Object>) EsmHarnessEsm.svc.catalogSearch(params.get('quoteId'), params.get('q').trim(), 15) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
                 if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
@@ -333,6 +335,22 @@ global with sharing class EsmHarnessApi {
             out.add(new Map<String, Object>{ 'id' => m.Id, 'name' => String.isBlank(m.vlocity_cmt__Title__c) ? m.Name : m.vlocity_cmt__Title__c,
                 'street' => String.join(new List<String>{ m.vlocity_cmt__Address1__c == null ? '' : m.vlocity_cmt__Address1__c, m.Name == null ? '' : m.Name }, ' ').trim(), 'city' => m.vlocity_cmt__City__c, 'postcode' => m.vlocity_cmt__PostalCode__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name });
         return new Map<String, Object>{ 'groups' => groups, 'sites' => out, 'total' => [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE] };
+    }
+
+    /** What a form can offer to choose from on this quote: its offers and components, quote groups, towns and access types, with how many sites each. */
+    public static Map<String, Object> choices(String quoteId) {
+        List<Object> offers = new List<Object>(), components = new List<Object>(), cities = new List<Object>(), access = new List<Object>();
+        if (String.isBlank(quoteId)) return new Map<String, Object>{ 'offers' => offers, 'components' => components, 'cities' => cities, 'access' => access, 'groups' => new List<Object>() };
+        for (AggregateResult ar : [SELECT Product2.Name n, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE GROUP BY Product2.Name ORDER BY Product2.Name LIMIT 200])
+            offers.add(new Map<String, Object>{ 'name' => ar.get('n'), 'lines' => ar.get('c') });
+        for (AggregateResult ar : [SELECT Product2.Name n, COUNT(Id) c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c != null WITH USER_MODE GROUP BY Product2.Name ORDER BY Product2.Name LIMIT 200])
+            components.add(new Map<String, Object>{ 'name' => ar.get('n'), 'lines' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__City__c n, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__City__c != null WITH USER_MODE GROUP BY vlocity_cmt__City__c ORDER BY vlocity_cmt__City__c LIMIT 200])
+            cities.add(new Map<String, Object>{ 'name' => ar.get('n'), 'sites' => ar.get('c') });
+        for (AggregateResult ar : [SELECT vlocity_cmt__BroadbandConnectionType__c n, COUNT(Id) c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE GROUP BY vlocity_cmt__BroadbandConnectionType__c LIMIT 50])
+            access.add(new Map<String, Object>{ 'name' => ar.get('n') == null ? 'Not checked' : ar.get('n'), 'sites' => ar.get('c') });
+        Map<String, Object> st = sites(quoteId, '');
+        return new Map<String, Object>{ 'offers' => offers, 'components' => components, 'cities' => cities, 'access' => access, 'groups' => st.get('groups'), 'total' => st.get('total') };
     }
 
     static Map<String, Object> ask(String quoteId, String text, Object selection) {
