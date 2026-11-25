@@ -134,6 +134,7 @@
         <returnDirect>false</returnDirect>
         <toolName>my_day</toolName>
         <toolTitle>My day</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
     </tools>
     <tools>
         <apiDefinition>
@@ -149,6 +150,7 @@
         <returnDirect>false</returnDirect>
         <toolName>plan_from_document</toolName>
         <toolTitle>Plan from a document</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
     </tools>
     <tools>
         <apiDefinition>
@@ -164,6 +166,7 @@
         <returnDirect>false</returnDirect>
         <toolName>compare_options</toolName>
         <toolTitle>Options to compare</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
     </tools>
     <tools>
         <apiDefinition>
@@ -179,5 +182,6 @@
         <returnDirect>false</returnDirect>
         <toolName>prepare_my_work</toolName>
         <toolTitle>Prepare my work now</toolTitle>
+        <uiResource>esmHarnessCardUi</uiResource>
     </tools>
 </McpServerDefinition>

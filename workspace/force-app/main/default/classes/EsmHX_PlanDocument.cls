@@ -10,6 +10,7 @@ public with sharing class EsmHX_PlanDocument {
         @InvocableVariable(description='The plan in plain words: the steps, each with its capability and inputs.') public String text;
         @InvocableVariable(description='The full plan as JSON: steps with capability, inputs and why.') public String json;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
     @InvocableMethod(label='ESM Harness: Plan from a document' description='Read-only. Reads the sites and services in a customer document into a plan of ordinary changes: start the deal (for a new quote), add the sites in groups, add the services asked for. Nothing is created. Prepare each step with Prepare a change (capability and inputs as given, quoteId once the deal exists), and let the person apply each.')
     public static List<Output> run(List<Input> inputs) {
@@ -21,7 +22,8 @@ public with sharing class EsmHX_PlanDocument {
                 List<String> steps = new List<String>(); Integer n = 0;
                 for (Object x : (List<Object>) p.get('steps')) { Map<String, Object> s = (Map<String, Object>) x; n++;
                     steps.add(n + '. ' + s.get('label') + ' (capability ' + s.get('capability') + ', inputs ' + JSON.serialize(s.get('inputs')).left(300) + ')'); }
-                o.text = p.get('lead') + ' ' + String.join(steps, ' ');
+                o.card = EsmHarnessView.forPlan(p);
+                o.text = EsmHarnessView.text(o.card) + '\n\n**Steps (capability and inputs, to prepare one by one)**\n' + String.join(steps, '\n');
                 o.json = JSON.serialize(p);
             } catch (Exception e) { o.error = e.getMessage(); o.text = 'Could not read the document: ' + e.getMessage(); }
             outs.add(o);

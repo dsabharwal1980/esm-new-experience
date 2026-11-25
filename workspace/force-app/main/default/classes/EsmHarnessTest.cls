@@ -617,14 +617,15 @@ private class EsmHarnessTest {
             Map<String, Object> r2 = EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores', 'settings' => 'Service resilience = Dual', 'promotion' => 'launch' }, ctx());
             System.assertEquals('Previewed', r2.get('status'), '' + r2.get('message'));
             Map<String, Object> cart = (Map<String, Object>) r2.get('summary');
-            System.assertEquals(3, cart.get('locations'), 'the three Leeds retail stores');
+            System.assertEquals(2, cart.get('locations'), 'the three Leeds retail stores, less the one that has BT Net Managed already');
+            System.assert(JSON.serialize(cart.get('facts')).contains('already has BT Net Managed'), '' + cart.get('facts'));
             System.assertEquals('Allow', r2.get('decision'), '3 sites is within the agent limit of 50');
             System.assertNotEquals(null, r2.get('trace'));
             Map<String, Object> ap = EsmHarness.apply((Id) r2.get('runId'), ctx());
             Test.stopTest();
             ESM_Harness_Run__c run = EsmHarness.load((Id) r2.get('runId'));
             System.assertEquals('Verified', run.Status__c, run.Message__c);
-            System.assertEquals(1 + 3 + 2, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid], 'three new lines read back');
+            System.assertEquals(1 + 2 + 2, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid], 'two new lines read back (the third store has it already)');
             System.assertEquals(1, EsmHarnessLearning.all(true).size());
         }
     }
@@ -712,6 +713,42 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void aTypedPostcodeCompletesAnAddress() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            List<Object> rows = new List<Object>{ new Map<String, Object>{ 'site' => 'Cardiff office', 'street' => '6 Central Square', 'city' => 'Cardiff', 'postcode' => '' } };
+            Test.startTest();
+            Map<String, Object> q = EsmHA_Ground.newSites(qid, new Map<String, Object>{ 'rows' => rows });
+            Map<String, Object> ask = (Map<String, Object>) ((List<Object>) q.get('questions'))[0];
+            System.assert(String.valueOf(ask.get('prompt')).startsWith('Cardiff office (6 Central Square, Cardiff) has no postcode'), '' + ask.get('prompt'));
+            System.assertEquals('fixes', ((Map<String, Object>) ask.get('typed')).get('input'), 'the postcode can be typed');
+            Map<String, Object> ok = EsmHA_Ground.newSites(qid, new Map<String, Object>{ 'rows' => rows, 'fixes' => 'cf10 5br' });
+            Test.stopTest();
+            System.assertEquals(1, ok.get('count'), '' + ok);
+            System.assertEquals('CF10 5BR', ((Map<String, Object>) ((List<Object>) ok.get('toCreate'))[0]).get('postcode'));
+        }
+    }
+
+    @IsTest static void aSiteThatHasTheOfferAlreadyIsLeftOut() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            List<vlocity_cmt__QuoteMember__c> ms = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :qid LIMIT 2];
+            QuoteLineItem l = [SELECT Id, Product2Id, Product2.Name FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null LIMIT 1];
+            update new QuoteLineItem(Id = l.Id, vlocity_cmt__QuoteMemberId__c = ms[0].Id, vlocity_cmt__QuoteGroupId__c = null);
+            Map<String, Object> offer = new Map<String, Object>{ 'id' => l.Product2Id, 'name' => l.Product2.Name, 'code' => 'X' };
+            EsmHarness.Context c = ctx();
+            Test.startTest();
+            Map<String, Object> r = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id, ms[1].Id } } }, c);
+            System.assertEquals(1, ((List<String>) r.get('already')).size(), '' + r);
+            Boolean stopped = false;
+            try { new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id } } }, c); } catch (EsmHarness.HarnessException e) { stopped = e.getMessage().contains('Nothing to add'); }
+            Test.stopTest();
+            System.assert(stopped, 'adding it only where it already is stops with the reason');
+        }
+    }
+
     @IsTest static void discountNeedsApprovalAndCanBeUndone() {
         System.runAs(me()) {
             fakes();
@@ -787,7 +824,7 @@ private class EsmHarnessTest {
             EsmHX_Prepare.Output o2 = EsmHX_Prepare.run(new List<EsmHX_Prepare.Input>{ p })[0];
             System.assertNotEquals(null, o2.runId, o2.text);
             EsmHX_Status.Input st = new EsmHX_Status.Input(); st.runId = o2.runId;
-            System.assert(EsmHX_Status.run(new List<EsmHX_Status.Input>{ st })[0].text.contains('ready to review'), 'business words, not system statuses');
+            System.assert(EsmHX_Status.run(new List<EsmHX_Status.Input>{ st })[0].text.toLowerCase().contains('ready to review'), 'business words, not system statuses');
             EsmHX_Apply.Input ap = new EsmHX_Apply.Input(); ap.runId = o2.runId;
             System.assertNotEquals(null, EsmHX_Apply.run(new List<EsmHX_Apply.Input>{ ap })[0].error, 'the agent is told the person must apply');
             EsmHX_Discard.Input di = new EsmHX_Discard.Input(); di.runId = o2.runId;
@@ -1141,6 +1178,11 @@ private class EsmHarnessTest {
             Id qid = quote().Id;
             System.assert(EsmHA_Ground.offer(qid, '', 'offer', false).containsKey('questions'));
             System.assert(EsmHA_Ground.offer(qid, 'BT Net', 'offer', false).containsKey('questions'), 'several offers match: which one?');
+            System.assert(EsmHA_Ground.fit('BT Net 1G', '1 Gbps; Single') > EsmHA_Ground.fit('BT Net 10G', '1 Gbps; Single'), '1 Gbps fits 1G, not 10G');
+            System.assert(EsmHA_Ground.fit('BT Net 1G Resilient', '1 Gbps; Dual') > EsmHA_Ground.fit('BT Net 1G', '1 Gbps; Dual'), 'dual fits Resilient');
+            System.assertNotEquals(null, EsmHA_Ground.offer(qid, 'BT Net', 'offer', false, '1 Gbps'));
+            insert new ESM_Harness_Learned_Rule__c(Kind__c = 'settingFor', Phrase__c = '1 gbps', Context__c = 'access speed port speed', Means__c = JSON.serialize('Access speed = 1 Gbps; Port speed = 1 Gbps'), Status__c = 'Active', Scope__c = 'User', Seen__c = 1);
+            System.assertNotEquals(null, EsmHarnessLearning.lookup('settingFor', '1 Gbps', 'Access speed,Port speed'), 'the answer is found again for the same choices');
             System.assert(EsmHA_Ground.offer(qid, 'BT Net Access', 'offer', true).containsKey('questions'), 'not on the quote as an offer');
             Product2 p = [SELECT Id FROM Product2 WHERE Name = 'BT Net Managed'];
             EsmHarness.Context c = ctx();

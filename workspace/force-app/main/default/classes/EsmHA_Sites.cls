@@ -22,7 +22,13 @@ public with sharing class EsmHA_Sites implements EsmHarness.Adapter {
         List<Object> toCreate = listOf(g.get('toCreate')), skipped = listOf(g.get('skipped')), incomplete = listOf(g.get('incomplete'));
         String grp = input.get('group') == null ? null : String.valueOf(input.get('group'));
         List<Object> facts = new List<Object>{ toCreate.size() + ' new site' + (toCreate.size() == 1 ? '' : 's') + ' will be created by ESM' + (String.isBlank(grp) ? '' : ' in ' + grp) };
-        if (!skipped.isEmpty()) facts.add(skipped.size() + ' already on the quote or listed twice: skipped');
+        for (String why : new List<String>{ 'already on the quote', 'listed twice' }) {
+            List<String> names = new List<String>();
+            for (Object o : skipped) { Map<String, Object> r = (Map<String, Object>) o; if (r.get('why') == why) names.add(String.isBlank(String.valueOf(r.get('site'))) || r.get('site') == null ? r.get('houseNumber') + ' ' + r.get('street') : String.valueOf(r.get('site'))); }
+            if (names.isEmpty()) continue;
+            String shown = names.size() <= 3 ? (names.size() == 1 ? names[0] : String.join(new List<String>(names).clone(), ', ').replaceFirst(', ([^,]*)$', ' and $1')) : names[0] + ', ' + names[1] + ' and ' + (names.size() - 2) + ' more';
+            facts.add(shown + (names.size() == 1 ? ' is ' : ' are ') + why + ': skipped');
+        }
         if (!incomplete.isEmpty()) facts.add(incomplete.size() + ' with an incomplete address: left out');
         facts.add('ESM checks the addresses after creating them; access can then be checked');
         return new Map<String, Object>{ 'kind' => 'sites', 'title' => 'Add ' + toCreate.size() + ' site' + (toCreate.size() == 1 ? '' : 's') + (String.isBlank(grp) ? '' : ' to ' + grp),

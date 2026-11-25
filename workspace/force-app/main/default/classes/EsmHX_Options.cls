@@ -18,6 +18,7 @@ public with sharing class EsmHX_Options {
         @InvocableVariable(description='The full result as JSON.') public String json;
         @InvocableVariable(description='The options group, to view or choose later.') public String optionGroup;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
     @InvocableMethod(label='ESM Harness: Options to compare' description='Prepares two or three versions of one change (for example two offers, or two speeds) so the person can compare them priced by ESM; nothing on the quote changes. view shows them with the pick (within a budget if given); choose keeps one and discards the others. The kept one is applied like any prepared change.')
     public static List<Output> run(List<Input> inputs) {
@@ -35,17 +36,22 @@ public with sharing class EsmHX_Options {
                 o.json = JSON.serialize(r);
                 o.optionGroup = r.get('group') == null ? i.optionGroup : String.valueOf(r.get('group'));
                 o.text = describe(r);
+                if (r.get('options') instanceof List<Object>) o.card = EsmHarnessView.forOptions(r);
             } catch (Exception e) { o.error = e.getMessage(); o.text = 'Could not do that: ' + e.getMessage(); }
             outs.add(o);
         }
         return outs;
     }
     static String describe(Map<String, Object> r) {
-        if (!(r.get('options') instanceof List<Object>)) return 'Done: ' + JSON.serialize(r).left(500);
-        List<String> lines = new List<String>();
-        for (Object x : (List<Object>) r.get('options')) { Map<String, Object> m = (Map<String, Object>) x;
-            lines.add(m.get('label') + ': ' + m.get('status') + (m.get('monthlyAfter') == null ? '' : ', ' + EsmHarnessSettings.money(EsmHarness.toDecimal(m.get('monthlyAfter'))) + ' a month after') + ' (runId ' + m.get('runId') + ')'); }
-        return (r.get('ready') == true ? 'All options are priced. ' : 'ESM is still pricing some options; view again in a few seconds. ') + String.join(lines, '; ') + '.'
-            + (r.get('pick') == null ? '' : ' Pick: ' + r.get('pickWhy')) + ' Options group ' + r.get('group') + '.';
+        if (!(r.get('options') instanceof List<Object>)) return 'Done.';
+        List<String> lines = new List<String>{ '**' + ((List<Object>) r.get('options')).size() + ' ways to do it**' + (r.get('ready') == true ? '' : ' · _ESM is still pricing some; view again in a few seconds_') };
+        Integer n = 0;
+        for (Object x : (List<Object>) r.get('options')) { Map<String, Object> m = (Map<String, Object>) x; n++;
+            Decimal after = EsmHarness.toDecimal(m.get('monthlyAfter'));
+            lines.add('- **Option ' + n + ': ' + m.get('label') + '**' + (after == null ? '' : ' — ' + EsmHarnessSettings.money(after) + ' a month after') + ' · ' + EsmHarness.statusWords(String.valueOf(m.get('status')))
+                + (r.get('pick') != null && String.valueOf(r.get('pick')) == String.valueOf(m.get('runId')) ? ' · **pick**' : '') + ' _(runId ' + m.get('runId') + ')_'); }
+        if (r.get('pick') != null && r.get('pickWhy') != null) lines.add('> **Assistant’s pick:** ' + r.get('pickWhy'));
+        lines.add('_Options group ' + r.get('group') + '. Choosing one applies it and discards the others._');
+        return String.join(lines, '\n');
     }
 }

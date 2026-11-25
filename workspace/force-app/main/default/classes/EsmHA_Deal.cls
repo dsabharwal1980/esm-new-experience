@@ -27,6 +27,9 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         Map<String, Object> exact = null;
         for (Object o : hits) if (String.valueOf(((Map<String, Object>) o).get('name')).equalsIgnoreCase(w.trim())) exact = (Map<String, Object>) o;
         if (exact == null && hits.size() == 1) exact = (Map<String, Object>) hits[0];
+        // ESM quotes only for active customers (ESM status Active); for any other account its create-quote makes the opportunity and then no quote
+        if (exact != null && !Test.isRunningTest() && [SELECT COUNT() FROM Account WHERE Id = :String.valueOf(exact.get('id')) AND vlocity_cmt__Status__c = 'Active' WITH USER_MODE] == 0)
+            return question('Fix', 'customer', exact.get('name') + ' is not an active ESM customer (its customer status is not Active), so ESM cannot quote for it yet. Which customer should the quote be for? Your admin can activate ' + exact.get('name') + ' first.', new List<Object>());
         if (exact != null) return new Map<String, Object>{ 'id' => exact.get('id'), 'name' => exact.get('name'), 'quotes' => exact.get('quotes'), 'label' => String.valueOf(exact.get('name')) };
         List<Object> options = new List<Object>();
         for (Object o : hits) { Map<String, Object> a = (Map<String, Object>) o; options.add(new Map<String, Object>{ 'label' => a.get('name'), 'value' => a.get('name'), 'detail' => (a.get('city') == null ? '' : a.get('city') + ' · ') + a.get('quotes') + ' quotes' }); }
@@ -74,7 +77,10 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         Map<String, Object> opp = opportunityFor(account, opportunity, quoteName);
         Map<String, Object> b = new Map<String, Object>{ 'accountId' => account.get('id'), 'quoteName' => nameFor(account, quoteName) };
         if (opp.get('id') != null) b.put('opportunityId', opp.get('id')); else b.put('newOpportunity', new Map<String, Object>{ 'name' => opp.get('name') });
-        Map<String, Object> out = E.createQuote(b);
+        // when ESM fails after making the opportunity, nothing of the attempt stays behind
+        Savepoint sp = Database.setSavepoint();
+        Map<String, Object> out;
+        try { out = E.createQuote(b); } catch (Exception e) { Database.rollback(sp); throw e; }
         return new Map<String, Object>{ 'quoteId' => out.get('quoteId'), 'opportunityId' => out.get('opportunityId'), 'newOpportunity' => out.get('newOpportunity'), 'name' => b.get('quoteName') };
     }
 

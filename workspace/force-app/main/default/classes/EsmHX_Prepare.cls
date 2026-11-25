@@ -37,18 +37,14 @@ public with sharing class EsmHX_Prepare {
         return String.join(out, ' ');
     }
     /** The change in the ESM workspace (the org's app domain), where the person reviews and applies it. */
-    public static String workspaceLink(String quoteId, String runId) {
-        String host = System.DomainCreator.getOrgMyDomainHostname();
-        String app = host.substringBefore('.my.salesforce.com') + '--c.my.salesforce.app';
-        return 'https://' + app + '/app/c__ESM_Agentic_Workspace' + (String.isBlank(quoteId) || quoteId == 'null' ? '' : '?quoteId=' + quoteId + (String.isBlank(runId) ? '' : '&run=' + runId));
-    }
+    public static String workspaceLink(String quoteId, String runId) { return EsmHarnessSettings.workspaceLink(quoteId == 'null' ? null : quoteId, runId == 'null' ? null : runId); }
     public static String summary(Map<String, Object> r) {
         if (r.get('status') == 'Question') return 'Needs an answer before preparing: ' + questionsText(r.get('questions'));
         if (r.get('status') == 'Preparing') return 'Preparing (' + r.get('name') + '): ESM is building and pricing it in a working cart. Check the status of run ' + r.get('runId') + ' in a few seconds; it becomes Previewed with the price and checks.';
         Map<String, Object> s = r.get('summary') instanceof Map<String, Object> ? (Map<String, Object>) r.get('summary') : new Map<String, Object>();
         List<String> facts = new List<String>();
         if (s.get('facts') instanceof List<Object>) for (Object f : (List<Object>) s.get('facts')) facts.add(String.valueOf(f));
-        String link = r.get('runId') == null ? '' : ' Open it in the ESM workspace: ' + workspaceLink(String.valueOf(r.get('quoteId')), String.valueOf(r.get('runId')));
+        String link = r.get('runId') == null ? '' : '\n[Review in the ESM workspace](' + workspaceLink(String.valueOf(r.get('quoteId')), String.valueOf(r.get('runId'))) + ') _(runId ' + r.get('runId') + ')_';
         return r.get('status') + ': ' + (s.get('title') == null ? r.get('label') : s.get('title')) + '. ' + String.join(facts, '. ') + '. Risk ' + r.get('risk') + ', ' + r.get('decision') + ': ' + r.get('reason') + (r.get('message') == null ? '' : ' (' + r.get('message') + ')') + link;
     }
 
@@ -66,7 +62,7 @@ public with sharing class EsmHX_Prepare {
             o.json = JSON.serialize(r);
             o.runId = String.valueOf(r.get('runId'));
             o.card = EsmHarnessView.forRun(r);
-            o.text = r.get('status') == 'Question' || r.get('status') == 'Preparing' ? summary(r) : EsmHarnessView.text(o.card) + (r.get('runId') == null ? '' : ' Review and apply it in the ESM workspace: ' + workspaceLink(String.valueOf(r.get('quoteId')), String.valueOf(r.get('runId'))));
+            o.text = r.get('status') == 'Question' || r.get('status') == 'Preparing' ? summary(r) : EsmHarnessView.text(o.card) + (r.get('runId') == null ? '' : '\n_(runId ' + r.get('runId') + ')_');
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();

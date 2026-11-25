@@ -109,7 +109,7 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
           );
         })}
       </ol>
-      {next === -1 && <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done. The quote is built from the document.</p>}
+      {next === -1 && <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done: the sites and services from the document are on the quote.</p>}
       {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-red-800">{error}</p>}
       {answer && (
         <HarnessCard answer={answer} busy={busy} onAnswer={reply}

@@ -25,6 +25,10 @@
     "card": {
       "title": "Card",
       "lightning:type": "@apexClassType/c__ESMCard"
+    },
+    "optionGroup": {
+      "title": "Options group",
+      "lightning:type": "lightning__textType"
     }
   }
 }

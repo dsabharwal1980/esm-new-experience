@@ -111,7 +111,9 @@ public with sharing class EsmHarnessView {
         } else if (status == 'Blocked' || status == 'Failed' || status == 'No change') {
             callout(c, status == 'No change' ? 'Nothing to change' : 'Not prepared', str(v.get('message')), status == 'No change' ? 'info' : 'error');
         }
-        link(c, quoteId, str(v.get('runId')), 'secondary');
+        link(c, quoteId, str(v.get('runId')), status == 'Previewed' ? 'primary' : 'secondary');
+        if (!c.buttons.isEmpty()) { ESMCardButton lb = c.buttons[c.buttons.size() - 1];
+            if (lb.isLink == true) lb.label = status == 'Previewed' ? 'Review and apply in the ESM workspace' : status == 'Verified' || status == 'Mismatch' ? 'Open in the ESM workspace (Undo is there)' : 'Open in the ESM workspace'; }
         return done(c);
     }
 
@@ -137,15 +139,137 @@ public with sharing class EsmHarnessView {
         return done(c);
     }
 
-    /** The same card as plain text, for assistants that do not show cards. */
+    /**
+     * The same card as text for assistants that write their own answer (Slackbot, Claude, Agentforce): short markdown that they
+     * render well. A bold title with its status, the money before and after, the figures, at most three rows, the callout, and the
+     * link to the workspace. The facts are the card's; the layout is the assistant's.
+     */
     public static String text(ESMCard c) {
-        List<String> out = new List<String>{ c.title + (c.hasBadge ? ' (' + c.badgeLabel + ')' : '') };
-        for (ESMCardStat s : c.stats) out.add(s.label + ': ' + s.value + (String.isBlank(s.detail) ? '' : ' (' + s.detail + ')'));
-        if (c.hasComparison) out.add('Monthly: ' + c.nowRecurring + ' -> ' + c.afterRecurring + (c.hasDelta ? ' (' + c.deltaLabel + ')' : ''));
-        for (ESMCardItem i : c.items) out.add('- ' + i.title + (String.isBlank(i.value) ? '' : ': ' + i.value) + (String.isBlank(i.subtitle) ? '' : ' (' + i.subtitle + ')'));
-        if (c.hasCallout) out.add(c.calloutTitle + ': ' + c.calloutText);
-        if (c.hasNote) out.add(c.note);
+        List<String> out = new List<String>{ '**' + c.title + '**' + (c.hasBadge && String.isNotBlank(c.badgeLabel) ? ' · _' + c.badgeLabel.trim() + '_' : '') };
+        if (String.isNotBlank(c.subtitle)) out.add(c.subtitle.trim());
+        if (c.hasComparison) out.add('**' + c.nowRecurring + '** → **' + c.afterRecurring + '**' + (c.hasDelta ? ' (' + c.deltaLabel + ')' : '') + (String.isBlank(c.afterOneTime) ? '' : ' · one-time ' + c.nowOneTime.trim() + ' → ' + c.afterOneTime.trim()));
+        List<String> figures = new List<String>();
+        for (ESMCardStat st : c.stats) figures.add(st.label + ' **' + st.value + '**' + (String.isBlank(st.detail) ? '' : ' (' + st.detail.trim() + ')'));
+        if (!figures.isEmpty()) out.add(String.join(figures, ' · '));
+        if (c.hasCallout && String.isNotBlank(c.calloutTitle)) out.add('> **' + c.calloutTitle.trim() + ':** ' + c.calloutText.trim());
+        if (c.hasItems) {
+            if (String.isNotBlank(c.itemsTitle)) out.add('**' + c.itemsTitle.trim() + '**');
+            for (ESMCardItem i : c.items) out.add('- ' + i.title.trim() + (String.isBlank(i.value) ? '' : ' — ' + i.value.trim()) + (String.isBlank(i.subtitle) ? '' : ' · ' + i.subtitle.trim()));
+        }
+        if (c.hasNote && String.isNotBlank(c.note)) out.add('_' + c.note.trim() + '_');
+        for (ESMCardButton b : c.buttons) if (b.isLink == true && String.isNotBlank(b.url)) out.add('[' + b.label + '](' + b.url + ')');
         return String.join(out, '\n');
+    }
+
+    /* ============================================================ the assistants' other tools */
+
+    static final Map<String, String> KIND_GROUP = new Map<String, String>{ 'waiting' => 'Waiting for you', 'working' => 'ESM is working on it', 'approval' => 'Discount approvals', 'attention' => 'Quote checks' };
+
+    /** My day: what needs the person, grouped, each with its quote and a link to open it. */
+    public static ESMCard forMyDay(Map<String, Object> d) {
+        ESMCard c = new ESMCard();
+        c.title = String.valueOf(d.get('lead'));
+        c.subtitle = d.get('greeting') + (d.get('since') == null ? '' : ' · ' + d.get('since'));
+        List<Object> items = d.get('items') instanceof List<Object> ? (List<Object>) d.get('items') : new List<Object>();
+        Set<String> quotes = new Set<String>(); Integer prepared = 0;
+        for (Object o : items) { Map<String, Object> m = (Map<String, Object>) o; quotes.add(String.valueOf(m.get('quoteId'))); if (m.get('prepared') == true) prepared++; }
+        stat(c, 'Things', String.valueOf(items.size()), null);
+        stat(c, 'Quotes', String.valueOf(quotes.size()), null);
+        stat(c, 'Prepared for you', String.valueOf(prepared), 'waiting for your review');
+        Integer n = 0;
+        for (Object o : items) {
+            if (n == TOP) break;
+            Map<String, Object> m = (Map<String, Object>) o;
+            item(c, m.get('prepared') == true ? 'utility:magicwand' : 'utility:record', 'primary', String.valueOf(m.get('quoteName')),
+                m.get('prepared') == true ? 'Prepared for you: ' + m.get('title') : String.valueOf(m.get('title')) + (m.get('detail') == null ? '' : ' (' + m.get('detail') + ')'), null);
+            n++;
+        }
+        c.itemsTitle = 'Start with';
+        if (items.size() > TOP) note(c, (items.size() - TOP) + ' more on My day.');
+        if (items.isEmpty()) note(c, 'Nothing needs you today.');
+        ESMCardButton b = new ESMCardButton(); b.label = 'Open My day'; b.variant = 'primary'; b.isLink = true; b.url = EsmHarnessSettings.workspaceLink(null, null); b.message = ' ';
+        c.buttons.add(b); c.hasButtons = true;
+        return done(c);
+    }
+
+    /** My day as text: grouped by what kind of work it is, each with a link to the quote or the change. */
+    public static String myDayText(Map<String, Object> d) {
+        List<String> out = new List<String>{ '**' + d.get('lead') + '**' + (d.get('since') == null ? '' : ' ' + d.get('since')) };
+        Map<String, List<String>> grouped = new Map<String, List<String>>();
+        List<String> order = new List<String>{ 'Prepared for you', 'Waiting for you', 'Discount approvals', 'ESM is working on it', 'Quote checks' };
+        List<Object> items = d.get('items') instanceof List<Object> ? (List<Object>) d.get('items') : new List<Object>();
+        for (Object o : items) {
+            Map<String, Object> m = (Map<String, Object>) o;
+            String g = m.get('prepared') == true ? 'Prepared for you' : KIND_GROUP.containsKey(String.valueOf(m.get('kind'))) ? KIND_GROUP.get(String.valueOf(m.get('kind'))) : 'Waiting for you';
+            if (!grouped.containsKey(g)) grouped.put(g, new List<String>());
+            String what = m.get('prepared') == true ? m.get('title') + (m.get('why') == null ? '' : ': ' + m.get('why')) : m.get('title') + (m.get('detail') == null ? '' : ' (' + m.get('detail') + ')');
+            String quoteId = m.get('quoteId') == null ? null : String.valueOf(m.get('quoteId')), runId = m.get('runId') == null ? null : String.valueOf(m.get('runId'));
+            grouped.get(g).add('- **' + m.get('quoteName') + '**: ' + what + ' · [' + (runId == null ? 'Open the quote' : 'Review in the workspace') + '](' + EsmHarnessSettings.workspaceLink(quoteId, runId) + ')'
+                + ' _(quoteId ' + quoteId + (runId == null ? '' : ', runId ' + runId) + ')_');
+        }
+        for (String g : order) if (grouped.containsKey(g)) { out.add(''); out.add('**' + g + '**'); out.addAll(grouped.get(g)); }
+        if (items.isEmpty()) out.add('Nothing needs you today.');
+        return String.join(out, '\n');
+    }
+
+    /** A plan from a document: the steps, in order. */
+    public static ESMCard forPlan(Map<String, Object> p) {
+        ESMCard c = new ESMCard();
+        c.title = 'Plan from ' + (p.get('fileName') == null ? 'the document' : String.valueOf(p.get('fileName')));
+        c.subtitle = String.valueOf(p.get('lead'));
+        stat(c, 'Sites', String.valueOf(p.get('sites')), null);
+        List<Object> groups = p.get('groups') instanceof List<Object> ? (List<Object>) p.get('groups') : new List<Object>();
+        List<Object> steps = p.get('steps') instanceof List<Object> ? (List<Object>) p.get('steps') : new List<Object>();
+        stat(c, 'Groups', String.valueOf(groups.size()), null);
+        stat(c, 'Steps', String.valueOf(steps.size()), 'each prepared and applied by you');
+        Integer n = 0; List<String> all = new List<String>();
+        for (Object o : steps) {
+            Map<String, Object> s = (Map<String, Object>) o; n++;
+            all.add(n + '. ' + s.get('label') + (s.get('why') == null ? '' : ' (' + s.get('why') + ')'));
+            if (n <= TOP) item(c, 'utility:steps', 'primary', n + '. ' + s.get('label'), s.get('why') == null ? null : String.valueOf(s.get('why')), null);
+        }
+        c.itemsTitle = 'Steps';
+        if (Integer.valueOf(p.get('incomplete') == null ? 0 : p.get('incomplete')) > 0) callout(c, 'Addresses to complete', p.get('incomplete') + ' addresses are incomplete; you are asked about them in the sites step.', 'warning');
+        if (steps.size() > TOP) section(c, 'All steps', steps.size() + ' steps', String.join(all, '\n'));
+        note(c, 'Nothing is created yet. Prepare each step, review it and apply it.');
+        return done(c);
+    }
+
+    /** Options to compare: each with its price after, and the pick. */
+    public static ESMCard forOptions(Map<String, Object> r) {
+        ESMCard c = new ESMCard();
+        List<Object> options = r.get('options') instanceof List<Object> ? (List<Object>) r.get('options') : new List<Object>();
+        c.title = options.size() + ' ways to do it';
+        c.subtitle = 'Each built and priced by ESM; choosing one applies it and discards the others';
+        Integer n = 0;
+        for (Object o : options) {
+            Map<String, Object> m = (Map<String, Object>) o; n++;
+            Decimal after = EsmHarness.toDecimal(m.get('monthlyAfter'));
+            ESMCardItem it = item(c, 'utility:choice', 'primary', 'Option ' + n + ': ' + m.get('label'), EsmHarness.statusWords(String.valueOf(m.get('status'))), after == null ? null : EsmHarnessSettings.money(after) + ' a month');
+            if (r.get('pick') != null && String.valueOf(r.get('pick')) == String.valueOf(m.get('runId'))) { it.hasBadge = true; it.badgeLabel = 'Pick'; it.badgeVariant = 'success'; }
+        }
+        c.itemsTitle = 'Options';
+        if (r.get('ready') == true && r.get('pickWhy') != null) callout(c, 'Assistant’s pick', String.valueOf(r.get('pickWhy')), 'info');
+        else if (r.get('ready') != true) badge(c, 'ESM is pricing', 'info');
+        return done(c);
+    }
+
+    /** Work prepared now: each change waiting for review. */
+    public static ESMCard forPrepared(Map<String, Object> r) {
+        ESMCard c = new ESMCard();
+        List<Object> prepared = r.get('prepared') instanceof List<Object> ? (List<Object>) r.get('prepared') : new List<Object>();
+        c.title = prepared.isEmpty() ? 'Nothing new to prepare' : 'Prepared ' + prepared.size() + ' change' + (prepared.size() == 1 ? '' : 's') + ' for you';
+        c.subtitle = 'Looked at ' + r.get('quotes') + ' quotes · ' + r.get('alreadyWaiting') + ' already waiting · nothing is applied';
+        Integer n = 0;
+        for (Object o : prepared) {
+            if (n == TOP) break;
+            Map<String, Object> m = (Map<String, Object>) o;
+            item(c, 'utility:magicwand', 'primary', String.valueOf(m.get('quoteName')), String.valueOf(m.get('why')), null); n++;
+        }
+        c.itemsTitle = prepared.isEmpty() ? ' ' : 'Waiting for your review';
+        ESMCardButton b = new ESMCardButton(); b.label = 'Open My day'; b.variant = 'primary'; b.isLink = true; b.url = EsmHarnessSettings.workspaceLink(null, null); b.message = ' ';
+        c.buttons.add(b); c.hasButtons = true;
+        return done(c);
     }
 
     /* ============================================================ building blocks */

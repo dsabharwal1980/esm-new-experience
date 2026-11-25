@@ -14,7 +14,7 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
     public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
         String quoteId = input.get('quoteId') != null ? String.valueOf(input.get('quoteId')) : ctx.quoteId;
         if (op == 'sites') return sites(quoteId, str(input.get('sites')), input.get('name') == null ? 'sites' : String.valueOf(input.get('name')), ctx);
-        if (op == 'offer') return offer(quoteId, str(input.get('offer')), input.get('name') == null ? 'offer' : String.valueOf(input.get('name')), input.get('onQuote') == true);
+        if (op == 'offer') return offer(quoteId, str(input.get('offer')), input.get('name') == null ? 'offer' : String.valueOf(input.get('name')), input.get('onQuote') == true, str(input.get('hint')));
         if (op == 'setting') return setting(input, ctx);
         if (op == 'promotion') return promotion(str(input.get('promotion')), str(input.get('offer')));
         if (op == 'newSites') return newSites(quoteId, input);
@@ -69,7 +69,22 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
     }
 
     /* ---------------------------------------------------------------- offer */
-    public static Map<String, Object> offer(String quoteId, String words, String inputName, Boolean onQuote) {
+    public static Map<String, Object> offer(String quoteId, String words, String inputName, Boolean onQuote) { return offer(quoteId, words, inputName, onQuote, null); }
+
+    /** How well an offer's name fits the settings asked for: the speed (1 Gbps → 1G) and the resilience (dual → Resilient). */
+    @TestVisible static Integer fit(String name, String asked) {
+        if (String.isBlank(asked)) return 0;
+        String n = name.toLowerCase().replaceAll('\\s+', ''), h = asked.toLowerCase();
+        Integer score = 0;
+        Matcher m = Pattern.compile('(\\d+)\\s*(g|gb|gbps|m|mb|mbps)\\b').matcher(h);
+        while (m.find()) { String unit = m.group(2).startsWith('g') ? 'g' : 'm'; if (n.contains(m.group(1) + unit) && !n.contains('0' + m.group(1) + unit)) score += 3; }
+        Boolean dual = h.contains('dual') || h.contains('resilien');
+        if (dual && n.contains('resilient')) score += 2;
+        if (!dual && n.contains('resilient')) score -= 1;
+        return score;
+    }
+
+    public static Map<String, Object> offer(String quoteId, String words, String inputName, Boolean onQuote, String asked) {
         if (String.isBlank(words)) return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Add', 'input' => inputName, 'prompt' => 'Which offer?', 'options' => new List<Object>() } } };
         String w = words;
         List<Object> used = new List<Object>();
@@ -92,7 +107,15 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
             return out;
         }
         List<Object> options = new List<Object>();
-        for (Map<String, Object> x : found) options.add(new Map<String, Object>{ 'label' => x.get('name'), 'value' => x.get('name'), 'detail' => x.get('family') });
+        // the offers that fit the settings asked for come first, so the suggestion is the likely one
+        Map<Integer, List<Object>> byFit = new Map<Integer, List<Object>>();
+        for (Map<String, Object> x : found) {
+            Integer f = fit(String.valueOf(x.get('name')), asked);
+            if (!byFit.containsKey(f)) byFit.put(f, new List<Object>());
+            byFit.get(f).add(new Map<String, Object>{ 'label' => x.get('name'), 'value' => x.get('name'), 'detail' => f > 0 ? 'fits ' + asked : x.get('family') });
+        }
+        List<Integer> fits = new List<Integer>(byFit.keySet()); fits.sort();
+        for (Integer i = fits.size() - 1; i >= 0; i--) options.addAll(byFit.get(fits[i]));
         return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{
             'kind' => found.isEmpty() ? 'Fix' : 'Clarify', 'input' => inputName,
             'prompt' => found.isEmpty() ? '"' + words + '" is not an offer on this quote\'s price list. Which offer do you mean?' : 'Which offer do you mean by "' + words + '"?',
@@ -110,7 +133,9 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
         else if (input.get('productId') != null) productIds.add((Id) String.valueOf(input.get('productId')));
         Map<String, Object> chosen = new Map<String, Object>(), labels = new Map<String, Object>(), owner = new Map<String, Object>();
         List<Object> questions = new List<Object>(), used = new List<Object>();
-        for (String part : text.split('[;\\n]')) {
+        List<String> parts = new List<String>(text.split('[;\\n]'));
+        for (Integer pi = 0; pi < parts.size(); pi++) {
+            String part = parts[pi];
             if (String.isBlank(part)) continue;
             String k = part.contains('=') ? part.substringBefore('=').trim() : part.substringBefore(':').trim();
             String v = part.contains('=') ? part.substringAfter('=').trim() : part.substringAfter(':').trim();
@@ -121,6 +146,14 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
                 for (Id pid : productIds) for (EsmCwSettings.Setting s0 : E.settingsOf(pid))
                     for (String allowed : s0.values) if (allowed.deleteWhitespace().equalsIgnoreCase(v.deleteWhitespace())) { fits.add(s0.label); break; }
                 if (fits.size() == 1) k = fits[0];
+                // the person said before which settings this value is for (with these same choices): use that
+                List<String> sortedFits = new List<String>(fits); sortedFits.sort();
+                ESM_Harness_Learned_Rule__c known = fits.size() > 1 ? EsmHarnessLearning.lookup('settingFor', v, String.join(sortedFits, ',')) : null;
+                List<String> rememberedFor = new List<String>();
+                if (known != null) for (String piece : String.valueOf(JSON.deserializeUntyped(known.Means__c)).split(';'))
+                    if (piece.contains('=') && piece.substringAfter('=').trim().deleteWhitespace().equalsIgnoreCase(v.deleteWhitespace()) && fits.contains(piece.substringBefore('=').trim())) rememberedFor.add(piece.substringBefore('=').trim());
+                if (fits.size() > 1 && !rememberedFor.isEmpty()) { used.add(known.Id); for (String f : rememberedFor) parts.add(f + ' = ' + v); continue; }
+                if (fits.size() == 1) { }
                 else {
                     // each choice keeps the rest of the settings as they were; "both" sets every setting that allows the value
                     List<Object> opts = new List<Object>();
@@ -131,7 +164,8 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
                     }
                     questions.add(new Map<String, Object>{ 'kind' => fits.isEmpty() ? 'Fix' : 'Clarify', 'input' => inputName,
                         'prompt' => fits.isEmpty() ? '"' + v + '" is not a value of any setting of this offer. Which setting is it for?' : 'Which setting is "' + v + '" for?', 'options' => opts,
-                        'suggested' => opts.isEmpty() ? null : ((Map<String, Object>) opts[0]).get('value') });
+                        'suggested' => opts.isEmpty() ? null : ((Map<String, Object>) opts[0]).get('value'),
+                        'learn' => fits.size() > 1 ? new Map<String, Object>{ 'kind' => 'settingFor', 'phrase' => v, 'context' => String.join(sortedFits, ',') } : null });
                     continue;
                 }
             }
@@ -205,6 +239,9 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
             existing.add(key(m.vlocity_cmt__Address1__c, m.vlocity_cmt__StreetAddress__c == null ? m.Name : m.vlocity_cmt__StreetAddress__c, m.vlocity_cmt__PostalCode__c));
         List<Object> toCreate = new List<Object>(), skipped = new List<Object>(), incomplete = new List<Object>();
         Set<String> seen = new Set<String>();
+        // typed fixes: one value per incomplete address that misses one part, in list order, separated by ';' (for example the missing postcode)
+        List<String> fixes = String.isBlank(str(input.get('fixes'))) ? new List<String>() : str(input.get('fixes')).split(';');
+        Integer fixAt = 0;
         for (Object o : rows) {
             Map<String, Object> r = (Map<String, Object>) o;
             String street = str(r.get('street')), house = str(r.get('houseNumber'));
@@ -215,6 +252,17 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
             if (String.isBlank(city)) missing.add('city');
             String pat = EsmHarnessSettings.get().postcodePattern;
             if (String.isBlank(pc) || (String.isNotBlank(pat) && !Pattern.matches(pat, pc.trim()))) missing.add('postcode');
+            if (missing.size() == 1 && fixAt < fixes.size()) {
+                String v = fixes[fixAt++].trim();
+                if (String.isNotBlank(v)) {
+                    if (missing[0] == 'street') { List<String> sp = EsmQuoteSetup.splitStreet(v); house = String.isBlank(house) ? sp[0] : house; street = sp[1]; }
+                    else if (missing[0] == 'city') city = v; else pc = v;
+                    missing.clear();
+                    if (String.isBlank(street)) missing.add('street');
+                    if (String.isBlank(city)) missing.add('city');
+                    if (String.isBlank(pc) || (String.isNotBlank(pat) && !Pattern.matches(pat, pc.trim()))) missing.add('postcode');
+                }
+            }
             Map<String, Object> row = new Map<String, Object>{ 'site' => site, 'houseNumber' => house, 'street' => street, 'city' => city, 'postcode' => pc == null ? null : pc.trim().toUpperCase(), 'group' => r.get('group') };
             if (!missing.isEmpty()) { row.put('missing', String.join(missing, ', ')); incomplete.add(row); continue; }
             String k = key(house, street, pc);
@@ -223,11 +271,21 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
             seen.add(k); toCreate.add(row);
         }
         if (!incomplete.isEmpty() && !skipIncomplete) {
-            return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Add', 'input' => 'skipIncomplete',
-                'prompt' => incomplete.size() + ' address' + (incomplete.size() == 1 ? ' is' : 'es are') + ' incomplete. Fix them in the list, or leave them out for now?',
-                'options' => new List<Object>{ new Map<String, Object>{ 'label' => 'Leave them out', 'value' => 'true', 'detail' => toCreate.size() + ' sites will be created' },
-                                               new Map<String, Object>{ 'label' => 'Fix them first', 'value' => null, 'detail' => 'Edit the list and prepare again' } },
-                'suggested' => 'true', 'rows' => incomplete } } };
+            List<String> named = new List<String>();
+            Boolean typable = true;
+            for (Object o : incomplete) { Map<String, Object> r = (Map<String, Object>) o;
+                String place = String.join(new List<String>{ str(r.get('houseNumber')) + ' ' + str(r.get('street')), str(r.get('city')) }, ', ').replace('null', '').trim().removeStart(',').removeEnd(',').trim();
+                named.add((String.isBlank(str(r.get('site'))) ? place : str(r.get('site')) + (String.isBlank(place) ? '' : ' (' + place + ')')) + ' has no ' + (str(r.get('missing')) == 'postcode' && String.isNotBlank(str(r.get('postcode'))) ? 'valid postcode (' + r.get('postcode') + ')' : str(r.get('missing'))));
+                if (str(r.get('missing')).contains(',')) typable = false; }
+            Boolean one = incomplete.size() == 1;
+            String miss = one ? str(((Map<String, Object>) incomplete[0]).get('missing')) : 'missing parts';
+            Map<String, Object> q = new Map<String, Object>{ 'kind' => 'Add', 'input' => 'skipIncomplete',
+                'prompt' => (one ? named[0] + '.' : incomplete.size() + ' addresses are incomplete: ' + String.join(named, '; ') + '.')
+                    + (typable ? (one ? ' Type the ' + miss + ', or leave the site out for now?' : ' Type the missing parts in that order, separated by ";", or leave them out for now?') : ' Fix ' + (one ? 'it' : 'them') + ' in the list and prepare again, or leave ' + (one ? 'it' : 'them') + ' out for now?'),
+                'options' => new List<Object>{ new Map<String, Object>{ 'label' => one ? 'Leave it out' : 'Leave them out', 'value' => 'true', 'detail' => toCreate.size() + ' site' + (toCreate.size() == 1 ? '' : 's') + ' will be created' } },
+                'suggested' => 'true', 'rows' => incomplete };
+            if (typable) q.put('typed', new Map<String, Object>{ 'input' => 'fixes', 'placeholder' => one ? 'The ' + miss + (String.isBlank(str(((Map<String, Object>) incomplete[0]).get('site'))) ? '' : ' for ' + ((Map<String, Object>) incomplete[0]).get('site')) : 'For example: CF10 5BR; Leeds' });
+            return new Map<String, Object>{ 'questions' => new List<Object>{ q } };
         }
         return new Map<String, Object>{ 'toCreate' => toCreate, 'skipped' => skipped, 'incomplete' => incomplete, 'count' => toCreate.size(),
             'label' => toCreate.size() + ' new sites · ' + skipped.size() + ' already on the quote · ' + incomplete.size() + ' left out' };

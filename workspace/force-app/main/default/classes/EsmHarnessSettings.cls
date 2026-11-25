@@ -53,9 +53,13 @@ public with sharing class EsmHarnessSettings {
 
     /** "Open in workspace": the configured workspace page for a quote (and a prepared change), or the quote record. */
     public static String workspaceLink(String quoteId, String runId) {
+        // the ESM Agentic Workspace (this org's app domain), opened at the quote and, when given, the change
+        if (String.isBlank(get().workspaceUrl)) {
+            String app = 'https://' + System.DomainCreator.getOrgMyDomainHostname().substringBefore('.my.salesforce.com') + '--c.my.salesforce.app/app/c__ESM_Agentic_Workspace';
+            return String.isBlank(quoteId) ? app : app + '?quoteId=' + quoteId + (String.isBlank(runId) ? '' : '&run=' + runId);
+        }
         String base = URL.getOrgDomainUrl().toExternalForm();
-        String path = String.isBlank(get().workspaceUrl) ? '/lightning/r/Quote/{quoteId}/view' : get().workspaceUrl;
-        return base + path.replace('{quoteId}', quoteId == null ? '' : quoteId).replace('{runId}', runId == null ? '' : runId);
+        return base + get().workspaceUrl.replace('{quoteId}', quoteId == null ? '' : quoteId).replace('{runId}', runId == null ? '' : runId);
     }
 
     /**

@@ -40,7 +40,7 @@ export type Card = {
   hasButtons?: boolean; buttons?: CardButton[];
 };
 export type Option = { label: string; value: string | null; detail?: string; count?: number };
-export type Question = { kind: string; input: string; prompt: string; options?: Option[]; suggested?: string | null; learn?: { kind: string; phrase: string; context?: string } };
+export type Question = { kind: string; input: string; prompt: string; options?: Option[]; suggested?: string | null; learn?: { kind: string; phrase: string; context?: string }; typed?: { input: string; placeholder?: string } };
 export type Run = {
   runId?: string; capability?: string; label?: string; status?: string; message?: string; risk?: string; decision?: string; reason?: string;
   inputs?: Record<string, unknown>; questions?: Question[]; summary?: Record<string, unknown>; quoteId?: string; data?: unknown; widget?: string;

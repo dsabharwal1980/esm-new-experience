@@ -22,8 +22,7 @@ public with sharing class EsmHX_Status {
             o.json = JSON.serialize(r);
             o.runId = i.runId;
             o.card = EsmHarnessView.forRun(r);
-            o.text = '"' + r.get('label') + '": ' + EsmHarness.statusWords(String.valueOf(r.get('status'))) + (r.get('message') == null ? '' : ' · ' + r.get('message'))
-                + ' In the ESM workspace: ' + EsmHX_Prepare.workspaceLink(String.valueOf(r.get('quoteId')), String.valueOf(r.get('runId')));
+            o.text = EsmHarnessView.text(o.card) + (r.get('message') == null ? '' : '\n' + r.get('message')) + '\n_(runId ' + i.runId + ')_';
             } catch (Exception e) {
                 o.error = e.getMessage();
                 o.text = 'Not done: ' + e.getMessage();

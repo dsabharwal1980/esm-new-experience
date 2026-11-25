@@ -7,6 +7,7 @@ public with sharing class EsmHX_MyDay {
         @InvocableVariable(description='What needs the person, in plain words, with quote Ids and run Ids.') public String text;
         @InvocableVariable(description='The full result as JSON.') public String json;
         @InvocableVariable(description='Set when it could not be done, with the reason.') public String error;
+        @InvocableVariable(description='The result as a card, for assistants that show cards (same facts as the text).') public ESMCard card;
     }
     @InvocableMethod(label='ESM Harness: My day' description='Read-only. Without search: what needs the person today across their ESM quotes (changes waiting for an answer or ready to review, work prepared overnight, discounts waiting for approval, quote checks), each with the quote Id and run Id. With search: the Enterprise Quotes whose name matches, with their Ids and the changes waiting on each (with run Ids and the workspace link). Use it first when no quote is named.')
     public static List<Output> run(List<Input> inputs) {
@@ -26,12 +27,12 @@ public with sharing class EsmHX_MyDay {
                                                  AND Status__c IN ('Question', 'Previewed', 'Preparing', 'Applying', 'Undoing') AND CreatedDate = LAST_N_DAYS:7 WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30]) {
                         if (!waiting.containsKey(r.Quote__c)) waiting.put(r.Quote__c, new List<String>());
                         EsmHarness.Capability cap = caps.get(r.Capability__c);
-                        waiting.get(r.Quote__c).add('"' + (cap == null ? r.Capability__c : cap.label) + '" ' + EsmHarness.statusWords(r.Status__c) + ' (runId ' + r.Id + ', review and apply it in the ESM workspace: ' + EsmHX_Prepare.workspaceLink(r.Quote__c, r.Id) + ')');
+                        waiting.get(r.Quote__c).add((cap == null ? r.Capability__c : cap.label) + ', ' + EsmHarness.statusWords(r.Status__c) + ' · [Review and apply in the ESM workspace](' + EsmHX_Prepare.workspaceLink(r.Quote__c, r.Id) + ') _(runId ' + r.Id + ')_');
                     }
                     for (Object x : (List<Object>) q.get('quotes')) { Map<String, Object> m = (Map<String, Object>) x; Id qid = (Id) m.get('id');
-                        lines.add(m.get('name') + ' (' + m.get('account') + ', ' + m.get('status') + ') quoteId ' + qid
-                            + (waiting.containsKey(qid) ? '; waiting: ' + String.join(waiting.get(qid), '; ') : '; no change waiting')); }
-                    o.text = lines.isEmpty() ? 'No Enterprise Quote matches "' + i.search + '".' : lines.size() + ' quote' + (lines.size() == 1 ? '' : 's') + ': ' + String.join(lines, '; ');
+                        lines.add('**' + m.get('name') + '** (' + m.get('account') + ', ' + m.get('status') + ') · [Open the quote](' + EsmHarnessSettings.workspaceLink(qid, null) + ') _(quoteId ' + qid + ')_'
+                            + (waiting.containsKey(qid) ? '\n  - Waiting: ' + String.join(waiting.get(qid), '\n  - Waiting: ') : '\n  - No change waiting')); }
+                    o.text = lines.isEmpty() ? 'No Enterprise Quote matches "' + i.search + '".' : '**' + lines.size() + ' quote' + (lines.size() == 1 ? '' : 's') + '**\n- ' + String.join(lines, '\n- ');
                     o.json = JSON.serialize(q);
                 } else {
                     Map<String, Object> d = EsmHarnessApi.inbox();
@@ -42,7 +43,8 @@ public with sharing class EsmHX_MyDay {
                             + ' [quoteId ' + m.get('quoteId') + (m.get('runId') == null ? '' : ', runId ' + m.get('runId')) + ']');
                         if (lines.size() >= 15) break;
                     }
-                    o.text = d.get('greeting') + '. ' + d.get('lead') + (d.get('since') == null ? '' : ' ' + d.get('since')) + (lines.isEmpty() ? '' : ' ' + String.join(lines, '; ') + '.');
+                    o.text = EsmHarnessView.myDayText(d);
+                    o.card = EsmHarnessView.forMyDay(d);
                     o.json = JSON.serialize(d);
                 }
             } catch (Exception e) { o.error = e.getMessage(); o.text = 'Could not read your day: ' + e.getMessage(); }

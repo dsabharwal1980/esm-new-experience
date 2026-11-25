@@ -28,11 +28,39 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
     Map<String, Object> eligible(String quoteId, Map<String, Object> input) {
         Map<String, Object> offer = mapOf(input.get('offer')), sites = mapOf(input.get('sites'));
         List<String> memberIds = strs(sites.get('memberIds')), groupIds = strs(sites.get('groupIds'));
+        // sites that already have this offer (on their own line or through their quote group's line) are left out, so it is never added twice
+        List<String> already = new List<String>();
+        if (offer.get('id') != null) {
+            Id productId = (Id) String.valueOf(offer.get('id'));
+            Set<Id> haveMembers = new Set<Id>(), haveGroups = new Set<Id>();
+            for (QuoteLineItem l : [SELECT vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteGroupId__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) {
+                if (l.vlocity_cmt__QuoteMemberId__c != null) haveMembers.add(l.vlocity_cmt__QuoteMemberId__c); else if (l.vlocity_cmt__QuoteGroupId__c != null) haveGroups.add(l.vlocity_cmt__QuoteGroupId__c);
+            }
+            if (!haveMembers.isEmpty() || !haveGroups.isEmpty()) {
+                List<String> keepMembers = new List<String>(), keepGroups = new List<String>();
+                Set<String> asked = new Set<String>(memberIds);
+                for (String g : groupIds) {
+                    if (haveGroups.contains((Id) g)) { for (vlocity_cmt__QuoteMember__c m : [SELECT vlocity_cmt__Title__c, Name FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :g WITH USER_MODE LIMIT 2000]) already.add(m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c); continue; }
+                    List<vlocity_cmt__QuoteMember__c> ms = [SELECT Id, vlocity_cmt__Title__c, Name FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :g AND (Id IN :haveMembers OR vlocity_cmt__QuoteGroupId__c IN :haveGroups) WITH USER_MODE LIMIT 2000];
+                    if (ms.isEmpty()) { keepGroups.add(g); continue; }
+                    Set<Id> drop = new Map<Id, vlocity_cmt__QuoteMember__c>(ms).keySet();
+                    for (vlocity_cmt__QuoteMember__c m : ms) already.add(m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c);
+                    for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :g AND Id NOT IN :drop WITH USER_MODE LIMIT 2000]) asked.add(m.Id);
+                }
+                for (vlocity_cmt__QuoteMember__c m : [SELECT Id, vlocity_cmt__Title__c, Name, vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c WHERE Id IN :asked WITH USER_MODE]) {
+                    if (haveMembers.contains(m.Id) || (m.vlocity_cmt__QuoteGroupId__c != null && haveGroups.contains(m.vlocity_cmt__QuoteGroupId__c))) already.add(m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c);
+                    else keepMembers.add(m.Id);
+                }
+                memberIds = keepMembers; groupIds = keepGroups;
+                if (memberIds.isEmpty() && groupIds.isEmpty())
+                    throw new EsmHarness.HarnessException((already.size() == 1 ? already[0] + ' already has ' : 'All ' + already.size() + ' sites already have ') + offer.get('name') + '. Nothing to add.');
+            }
+        }
         Map<String, Object> el = E.eligible(quoteId, memberIds, groupIds, String.valueOf(offer.get('code')));
         List<String> ok = (List<String>) el.get('memberIds');
         Map<String, List<String>> wg = E.wholeGroups(quoteId, ok, groupIds);
         Integer n = wg.get('memberIds').size() + (wg.get('groupIds').isEmpty() ? 0 : [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c IN :wg.get('groupIds') WITH USER_MODE]);
-        return new Map<String, Object>{ 'memberIds' => wg.get('memberIds'), 'groupIds' => wg.get('groupIds'), 'locations' => n, 'ineligible' => el.get('ineligible'), 'reasons' => el.get('reasons') };
+        return new Map<String, Object>{ 'memberIds' => wg.get('memberIds'), 'groupIds' => wg.get('groupIds'), 'locations' => n, 'ineligible' => el.get('ineligible'), 'reasons' => el.get('reasons'), 'already' => already };
     }
 
     Map<String, Object> prepare(String quoteId, Map<String, Object> input) {
@@ -61,10 +89,12 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
             money(rec) + ' a month each · ' + money(rec * n) + ' a month in total', money(ot) + ' one-time each · ' + money(ot * n) + ' one-time in total' };
         Integer left = elig.get('ineligible') == null ? 0 : Integer.valueOf(String.valueOf(elig.get('ineligible')));
         if (left > 0) facts.add('Left out: ' + left + ' cannot take it (' + elig.get('reasons') + ')');
+        List<String> had = strs(elig.get('already'));
+        if (!had.isEmpty()) facts.add('Left out: ' + (had.size() <= 3 ? String.join(had, ', ') : had[0] + ', ' + had[1] + ' and ' + (had.size() - 2) + ' more') + (had.size() == 1 ? ' already has ' : ' already have ') + offer.get('name'));
         return new Map<String, Object>{ 'kind' => 'cart', 'cartId' => cartId, 'rootLineId' => root.Id, 'productId' => productId, 'offer' => offer.get('name'),
             'memberIds' => elig.get('memberIds'), 'groupIds' => elig.get('groupIds'), 'locations' => n, 'ineligible' => left,
             'recurringEach' => rec, 'oneTimeEach' => ot, 'recurringTotal' => rec * n, 'oneTimeTotal' => ot * n, 'priceSteps' => steps,
-            'title' => offer.get('name') + ' for ' + n + ' site' + (n == 1 ? '' : 's'), 'facts' => facts };
+            'title' => offer.get('name') + ' for ' + n + ' site' + (n == 1 ? '' : 's') + whichSites(String.valueOf(mapOf(input.get('sites')).get('label'))), 'facts' => facts };
     }
 
     Map<String, Object> apply(String quoteId, Map<String, Object> input) {
@@ -113,6 +143,12 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
     }
 
     public static Map<String, Object> mapOf(Object o) { return o instanceof Map<String, Object> ? (Map<String, Object>) o : new Map<String, Object>(); }
+    /** Names the sites in a title when the words are short (a group, a town, one site), so two changes for different sites never read the same. */
+    static String whichSites(String label) {
+        if (String.isBlank(label) || label == 'null' || label == 'Sites' || label.contains('selected')) return '';
+        String l = label.replaceAll(' \\([0-9,]+ sites?\\)', '').replace(' · learned rule', '').trim();
+        return l.length() > 40 ? '' : ' · ' + l;
+    }
     public static List<String> strs(Object o) { List<String> out = new List<String>(); if (o instanceof List<Object>) for (Object x : (List<Object>) o) if (x != null) out.add(String.valueOf(x)); return out; }
     static Decimal nz(Decimal d) { return d == null ? 0 : d.setScale(2); }
     public static String money(Decimal d) { return EsmHarnessSettings.money(d); }
