@@ -114,11 +114,9 @@ function UserCard() {
           <button onClick={() => setModeOpen(!modeOpen)} className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50">
             <ShieldCheck className="size-4 shrink-0 text-green-600" /><span className="flex-1">Assistant: {me.mode}</span>{modeOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}</button>
           {modeOpen && (
-            <div className="grid gap-1.5 rounded-md bg-gray-50 p-2 text-xs">
-              <p className="font-semibold uppercase tracking-wide text-gray-500">What the assistant may do for you</p>
-              <div className={`rounded border p-2 ${me.mode === 'Suggest' ? 'border-brand bg-white' : 'border-gray-200 opacity-70'}`}><p className="font-semibold">Suggest{me.mode === 'Suggest' ? ' (yours)' : ''}</p><p className="text-gray-600">It prepares and prices every change; you review and apply it.</p></div>
-              <div className={`rounded border p-2 ${me.mode !== 'Suggest' ? 'border-brand bg-white' : 'border-gray-200 opacity-70'}`}><p className="font-semibold">Act within limits{me.mode !== 'Suggest' ? ' (yours)' : ''}</p><p className="text-gray-600">An assistant (Slack, Claude Desktop, Agentforce) may also apply small changes itself, within the limits set for each change.</p></div>
-              <p className="text-gray-600">Always yours: changes marked You confirm (quantities, discounts, orders, removals). Your admin sets the mode; on a quote, the Suggest button above the thread shows the limits for each change.</p>
+            <div className="grid gap-1 px-2 pb-1 text-xs" title="Your admin sets this">
+              <p className={me.mode === 'Suggest' ? 'font-semibold text-brand' : 'text-gray-400'}>{me.mode === 'Suggest' ? '● ' : '○ '}Suggest: you apply every change</p>
+              <p className={me.mode !== 'Suggest' ? 'font-semibold text-brand' : 'text-gray-400'}>{me.mode !== 'Suggest' ? '● ' : '○ '}Act within limits: small changes applied for you</p>
             </div>
           )}
           <a href={orgUrl('/lightning/settings/personal/PersonalInformation/home')} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-gray-50">
