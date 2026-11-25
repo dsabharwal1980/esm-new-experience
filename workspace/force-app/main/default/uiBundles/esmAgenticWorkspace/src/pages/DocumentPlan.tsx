@@ -66,11 +66,11 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
 
   // follow ESM's background work for the step in progress
   useEffect(() => {
-    if (!answer?.result.runId || !WORKING.has(answer.result.status ?? '')) {
-      if (answer?.result.status === 'Verified' && state.current != null && state.done[state.current] == null) finished(answer);
+    if (!answer?.result?.runId || !WORKING.has(answer.result?.status ?? '')) {
+      if (answer?.result?.status === 'Verified' && state.current != null && state.done[state.current] == null) finished(answer);
       return;
     }
-    const t = setTimeout(() => harness.run(answer.result.runId!).then(setAnswer).catch(() => undefined), 3000);
+    const t = setTimeout(() => harness.run(answer.result?.runId!).then(setAnswer).catch(() => undefined), 3000);
     return () => clearTimeout(t);
   }, [answer]);
 
@@ -113,8 +113,8 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
       {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-red-800">{error}</p>}
       {answer && (
         <HarnessCard answer={answer} busy={busy} onAnswer={reply}
-          onApply={() => answer.result.runId && go(() => harness.apply(quoteId ?? answer.result.quoteId ?? '', answer.result.runId!))}
-          onDiscard={() => { answer.result.runId && harness.discard(quoteId ?? '', answer.result.runId!).catch(() => undefined); keep({ ...state, current: undefined }); setAnswer(null); }} />
+          onApply={() => answer.result?.runId && go(() => harness.apply(quoteId ?? answer.result.quoteId ?? '', answer.result?.runId!))}
+          onDiscard={() => { answer.result?.runId && harness.discard(quoteId ?? '', answer.result?.runId!).catch(() => undefined); keep({ ...state, current: undefined }); setAnswer(null); }} />
       )}
     </Card>
   );

@@ -124,7 +124,7 @@ global with sharing class EsmHarnessApi {
         String pattern = '%' + (search == null ? '' : search.trim()) + '%';
         List<Object> out = new List<Object>();
         for (Quote q : [SELECT Id, Name, Status, LastModifiedDate, Opportunity.Account.Name FROM Quote
-                        WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND Name LIKE :pattern WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 25])
+                        WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND vlocity_cmt__ParentQuoteId__c = null AND Name LIKE :pattern WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 25])
             out.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name, 'modified' => q.LastModifiedDate });
         return new Map<String, Object>{ 'quotes' => out };
     }
@@ -141,7 +141,7 @@ global with sharing class EsmHarnessApi {
         // the monthly figure is an ESM field: a person without ESM access still gets My day, without it
         String fields = 'Id, Name, Status, LastModifiedDate, Opportunity.Account.Name, Opportunity.NextStep, Opportunity.CloseDate, ExpirationDate' + (hasEsmAccess() ? ', vlocity_cmt__EffectiveRecurringTotal__c' : '');
         Integer lim = MY_QUOTES;
-        Map<Id, Quote> quotes = new Map<Id, Quote>((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE RecordType.DeveloperName = \'EnterpriseQuote\' AND OwnerId = :me ORDER BY LastModifiedDate DESC LIMIT :lim',
+        Map<Id, Quote> quotes = new Map<Id, Quote>((List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE RecordType.DeveloperName = \'EnterpriseQuote\' AND vlocity_cmt__ParentQuoteId__c = null AND OwnerId = :me ORDER BY LastModifiedDate DESC LIMIT :lim',
             new Map<String, Object>{ 'me' => me, 'lim' => lim }, AccessLevel.USER_MODE));
         List<Object> items = new List<Object>();
         Map<Id, Integer> things = new Map<Id, Integer>();

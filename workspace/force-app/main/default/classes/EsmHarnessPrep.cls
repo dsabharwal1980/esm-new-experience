@@ -56,7 +56,7 @@ public with sharing class EsmHarnessPrep implements Schedulable {
     public static Map<String, Object> run(Id onlyQuote) {
         Id me = UserInfo.getUserId();
         List<Quote> quotes = onlyQuote != null ? [SELECT Id, Name FROM Quote WHERE Id = :onlyQuote WITH USER_MODE]
-            : [SELECT Id, Name FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :me AND LastModifiedDate = LAST_N_DAYS:30 WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MAX_QUOTES];
+            : [SELECT Id, Name FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND vlocity_cmt__ParentQuoteId__c = null AND OwnerId = :me AND LastModifiedDate = LAST_N_DAYS:30 WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT :MAX_QUOTES];
         // what already waits, so a finding is prepared once
         Set<String> waiting = new Set<String>();
         // the same change on the same quote for the same offer counts as waiting, however the sites were worded

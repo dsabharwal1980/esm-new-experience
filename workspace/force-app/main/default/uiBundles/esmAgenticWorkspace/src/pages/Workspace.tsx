@@ -37,13 +37,21 @@ export default function Workspace() {
   );
 }
 
+const CHIP_VIEW: Record<string, [string, Record<string, unknown>, string]> = {
+  Sites: ['Site_Breakdown', { by: 'city' }, 'Show the sites by city'],
+  Groups: ['Site_Breakdown', { by: 'group' }, 'Show the sites by quote group'],
+  Monthly: ['Quote_Lines', {}, 'Which offers are on the quote, and what they cost'],
+  'One time': ['Quote_Lines', {}, 'Which offers are on the quote, and what they cost'],
+  Discounts: ['Quote_Discounts', {}, 'Show the discounts and their approvals'],
+};
+
 const SUGGESTIONS = ['What needs attention?', 'Give me an overview of the quote', 'Which sites are on copper?', 'Which cart templates can I use?'];
 
 /** One line for the thread: the full answer stays on the canvas. */
 function oneLine(a: Answer): string {
   if (a.reply && !a.card) return a.reply;
   const c = a.card;
-  if (a.result.status === 'Question') return (a.result.questions?.[0]?.prompt ?? 'One question first') + ' The choices are on the page.';
+  if (a.result?.status === 'Question') return (a.result?.questions?.[0]?.prompt ?? 'One question first') + ' The choices are on the page.';
   const money = c.hasComparison ? ` ${c.nowRecurring} → ${c.afterRecurring}.` : '';
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money} It's on the page.`;
 }
@@ -116,15 +124,16 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const show = (a: Answer) => {
     if (!a?.result) return;
     // an answered question is replaced by the change it led to, so the canvas shows one card per piece of work
-    setAnswers((prev) => [a, ...prev.filter((p) => !(a.result.runId && p.result.runId === a.result.runId) && !(p.result.status === 'Question' && p.result.capability === a.result.capability && a.kind === 'change'))].slice(0, 4));
-    if (a.result.runId) refreshRuns();
+    setAnswers((prev) => [a, ...prev.filter((p) => !(a.result?.runId && p.result?.runId === a.result?.runId) && !(p.result?.status === 'Question' && p.result?.capability === a.result?.capability && a.kind === 'change'))].slice(0, 4));
+    if (a.result?.runId) refreshRuns();
   };
   const run = async (fn: () => Promise<Answer>, question?: string) => {
     setBusy(true); setError('');
     try {
       const a = await fn();
-      if (question) setThread((t) => [...t, { q: question, a: oneLine(a), at: Date.now() }]);
-      if (!(a.reply && !a.card)) show(a);
+      // the same question again replaces its earlier answer instead of repeating it
+      if (question) setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== question.trim().toLowerCase()), { q: question, a: oneLine(a), at: Date.now() }]);
+      if (a?.result && !(a.reply && !a.card)) show(a);
     } catch (e: any) {
       setError(String(e.message ?? e));
       if (question) setThread((t) => [...t, { q: question, a: 'Not done: ' + String(e.message ?? e), at: Date.now() }]);
@@ -133,19 +142,19 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
 
   // follow ESM's background work (preparing, applying, undoing)
   useEffect(() => {
-    const pending = answers.filter((a) => a.result.runId && WORKING.has(a.result.status ?? ''));
+    const pending = answers.filter((a) => a.result?.runId && WORKING.has(a.result?.status ?? ''));
     if (!pending.length) return;
-    const t = setTimeout(() => pending.forEach((a) => harness.run(a.result.runId!).then((n) => { show({ ...n, understood: a.understood }); if (!WORKING.has(n.result.status ?? '') && (a.result.status === 'Applying' || a.result.status === 'Undoing')) refreshBriefing(); }).catch(() => undefined)), 3000);
+    const t = setTimeout(() => pending.forEach((a) => harness.run(a.result?.runId!).then((n) => { show({ ...n, understood: a.understood }); if (!WORKING.has(n.result?.status ?? '') && (a.result?.status === 'Applying' || a.result?.status === 'Undoing')) refreshBriefing(); }).catch(() => undefined)), 3000);
     return () => clearTimeout(t);
   }, [answers]);
 
   const ask = (q: string) => run(() => harness.ask(quoteId, q), q);
   const answerQuestion = (a: Answer, input: string, o: Option, remember: boolean) => {
-    const q = a.result.questions?.[0];
+    const q = a.result?.questions?.[0];
     const rem = remember && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
     run(() => (a.kind === 'read'
-      ? harness.read(quoteId, a.result.capability!, { ...(a.result.inputs ?? {}), [input]: o.value })
-      : harness.prepare(quoteId, a.result.capability!, (a.result.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, rem, a.result.runId)), o.label);
+      ? harness.read(quoteId, a.result?.capability!, { ...(a.result?.inputs ?? {}), [input]: o.value })
+      : harness.prepare(quoteId, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, rem, a.result?.runId)), o.label);
   };
   const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start');
   const views = catalog.filter((c) => c.kind === 'Read');
@@ -155,8 +164,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const waiting = waitingAll.filter((r) => !r.optionGroup).slice(0, 3);
   const totals = briefing?.overview?.data as Record<string, any> | undefined;
   const money = (n?: number) => (n == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: briefing?.currency || 'EUR' }).format(Number(n)));
-  const ready = answers.find((a) => a.result.status === 'Previewed');
-  const status = busy ? 'Working on it…' : WORKING.has(answers[0]?.result.status ?? '') ? 'ESM is working in the background…' : ready ? 'A change is ready for you to review' : briefing ? `Keeping ${briefing.quote.name} in view` : 'Reading the quote…';
+  const ready = answers.find((a) => a.result?.status === 'Previewed');
+  const status = busy ? 'Working on it…' : WORKING.has(answers[0]?.result?.status ?? '') ? 'ESM is working in the background…' : ready ? 'A change is ready for you to review' : briefing ? `Keeping ${briefing.quote.name} in view` : 'Reading the quote…';
 
   const chips: [string, string][] = totals ? [['Sites', Number(totals.sites ?? 0).toLocaleString()], ['Groups', String((totals.groups ?? []).length)], ['Monthly', money(totals.recurringTotal)], ['One time', money(totals.oneTimeTotal)], ['Discounts', String(totals.discounts ?? 0)]] : [];
 
@@ -182,7 +191,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4"><SitePicker quoteId={quoteId} picked={picked.ids} onChange={pick} />
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
-      onOpen={(v) => run(() => harness.openView(quoteId, v.id), v.name)}
+      onOpen={openSaved}
       onShare={(v) => setSharing(v)}
       onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} /></div>
     } artifacts={
@@ -208,7 +217,13 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {briefing && <p className="-mt-2 text-gray-600">{briefing.lead}</p>}
       {chips.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {chips.map(([l, v]) => <span key={l} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></span>)}
+          {chips.map(([l, v]) => {
+            // each fact opens the view behind it, as an answer card on the quote
+            const [cap, inputs, q] = CHIP_VIEW[l] ?? [];
+            return cap
+              ? <button key={l} disabled={busy} title={q} onClick={() => run(() => harness.read(quoteId, cap, inputs ?? {}), q)} className="cursor-pointer rounded-full border border-gray-200 bg-white px-3 py-1 text-xs hover:border-brand hover:bg-blue-50"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></button>
+              : <span key={l} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></span>;
+          })}
         </div>
       )}
 
@@ -253,12 +268,12 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
       {answers.map((a, i) => (
-        <HarnessCard key={(a.result.runId ?? a.result.capability ?? '') + i} answer={a} busy={busy}
+        <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}
           onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
-          onApply={() => a.result.runId && run(() => harness.apply(quoteId, a.result.runId!))}
-          onDiscard={() => a.result.runId && run(() => harness.discard(quoteId, a.result.runId!))}
-          onUndo={() => a.result.runId && run(() => harness.undo(quoteId, a.result.runId!))}
-          onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result.capability!, (a.result.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }} />
+          onApply={() => a.result?.runId && run(() => harness.apply(quoteId, a.result?.runId!))}
+          onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
+          onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
+          onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 

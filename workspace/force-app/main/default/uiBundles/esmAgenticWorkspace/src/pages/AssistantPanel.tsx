@@ -23,6 +23,22 @@ type Props = {
   onOpenRun?: (runId: string) => void;
 };
 
+/** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
+function shown(rows: RunRow[]) {
+  const later = new Set<string>();
+  return rows.filter((r) => {
+    const superseded = ['Discarded', 'Answered', 'Superseded'].includes(r.status) && later.has(r.title);
+    later.add(r.title);
+    return !superseded;
+  });
+}
+function when(iso?: string) {
+  if (!iso) return '';
+  const d = new Date(iso), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
+}
+
 export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun }: Props) {
   const [tab, setTab] = useState<'thread' | 'activity'>('thread');
   const [showPolicy, setShowPolicy] = useState(false);
@@ -96,9 +112,9 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
         ) : (
           activity.length === 0 ? <p className="text-xs text-gray-500">No changes yet.</p> : (
             <ul className="grid gap-1">
-              {activity.map((r) => (
+              {shown(activity).map((r) => (
                 <li key={r.runId}><button className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => onOpenRun?.(r.runId)}>
-                  <span className="block truncate text-sm">{r.title}</span><span className="text-xs text-gray-500">{r.statusWords} · {r.by}{r.via !== 'IDE' ? ` via ${r.via}` : ''}</span></button></li>
+                  <span className="block truncate text-sm">{r.title}</span><span className="text-xs text-gray-500">{r.statusWords} · {when(r.when)} · {r.by}{r.via !== 'IDE' ? ` via ${r.via}` : ''}</span></button></li>
               ))}
             </ul>
           )

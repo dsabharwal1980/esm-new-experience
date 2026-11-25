@@ -65,7 +65,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       if (term) hit = (await harness.quotes(term).catch(() => []))[0];
     }
     if (hit) { setThread((t) => [...t, { q, a: `Opening ${hit!.name}.`, at: Date.now() }]); onOpen({ quoteId: hit.id, ask: q }); }
-    else setThread((t) => [...t, { q, a: 'Which quote do you mean? Name it in your question, or pick one on the left.', at: Date.now() }]);
+    else setThread((t) => [...t.filter((x) => x.q !== q), { q, a: 'Which quote do you mean? Name it in your question, or pick one on the left.', at: Date.now() }]);
   };
 
   const left = (

@@ -32,7 +32,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
 };
 
 export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave }: Props) {
-  const { card, result } = answer;
+  const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
   const [saving, setSaving] = useState(false);
