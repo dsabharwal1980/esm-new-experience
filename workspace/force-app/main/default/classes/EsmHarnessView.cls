@@ -24,7 +24,7 @@ public with sharing class EsmHarnessView {
         Object data = r.get('data');
         if (data instanceof Map<String, Object>) {
             Map<String, Object> d = (Map<String, Object>) data;
-            if (d.get('count') != null) c.title = c.title + ': ' + d.get('count');
+            if (d.get('count') != null && !c.title.endsWith('?')) c.title = c.title + ': ' + d.get('count');
             if (d.get('allClear') == true) { badge(c, 'All clear', 'success'); }
             List<String> numbers = new List<String>(), texts = new List<String>();
             List<Object> rows0 = null; String listKey = null; Map<String, Object> breakdown = null; String breakdownKey = null;

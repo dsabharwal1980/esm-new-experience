@@ -126,7 +126,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   useEffect(() => {
     const pending = answers.filter((a) => a.result.runId && WORKING.has(a.result.status ?? ''));
     if (!pending.length) return;
-    const t = setTimeout(() => pending.forEach((a) => harness.run(a.result.runId!).then((n) => show({ ...n, understood: a.understood })).catch(() => undefined)), 3000);
+    const t = setTimeout(() => pending.forEach((a) => harness.run(a.result.runId!).then((n) => { show({ ...n, understood: a.understood }); if (!WORKING.has(n.result.status ?? '') && (a.result.status === 'Applying' || a.result.status === 'Undoing')) refreshBriefing(); }).catch(() => undefined)), 3000);
     return () => clearTimeout(t);
   }, [answers]);
 
@@ -216,7 +216,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
             const rs = waitingAll.filter((r) => r.optionGroup === g);
             return (
               <li key={g} className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
-                <span className="text-blue-900"><span className="font-semibold">{rs.length} options to compare:</span> {rs.map((r) => r.optionLabel).join(' · ')}</span>
+                <span className="text-blue-900"><span className="font-semibold">{rs.length === 1 ? '1 option left from a comparison:' : `${rs.length} options to compare:`}</span> {rs.map((r) => r.optionLabel).join(' · ')}</span>
                 <button className={btn.neutral} onClick={() => setOptionGroup(g)}>Compare</button>
               </li>
             );

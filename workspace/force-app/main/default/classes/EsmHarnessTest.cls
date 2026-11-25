@@ -180,7 +180,7 @@ private class EsmHarnessTest {
             Quote q = new Quote(RecordTypeId = rtId('Quote', 'EnterpriseQuote'), Name = String.valueOf(b.get('quoteName')), OpportunityId = (Id) String.valueOf(b.get('opportunityId')), Pricebook2Id = Test.getStandardPricebookId());
             insert q; return new Map<String, Object>{ 'quoteId' => q.Id, 'opportunityId' => b.get('opportunityId'), 'newOpportunity' => false };
         }
-        public override Map<String, Object> applyApprovedDiscount(String quoteId, String discountId) { return new Map<String, Object>{ 'activated' => 1 }; }
+        public override Map<String, Object> applyApprovedDiscount(String quoteId, String discountId) { insert new vlocity_cmt__QuoteDiscountPricing__c(Name = 'Approved', vlocity_cmt__QuoteDiscountId__c = discountId, vlocity_cmt__AdjustmentValue__c = -5); return new Map<String, Object>{ 'activated' => 1 }; }
         public override Map<String, Object> resubmitDiscount(String quoteId, String discountId, String reason) {
             update new vlocity_cmt__QuoteDiscount__c(Id = discountId, vlocity_cmt__ApprovalStatus__c = 'Submitted'); return new Map<String, Object>(); }
         public override Map<String, Object> orderPreview(String quoteId) {

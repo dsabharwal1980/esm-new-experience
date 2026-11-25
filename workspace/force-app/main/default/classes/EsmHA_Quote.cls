@@ -134,6 +134,15 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             'monthly' => v.get('recurringNet'), 'oneTime' => v.get('oneTimeNet'), 'monthlySteps' => v.get('recurringTrail'), 'oneTimeSteps' => v.get('oneTimeTrail') };
     }
 
+    /** Where a discount stands, in business words (ESM's own status field stays "Not Activated" for custom discounts). */
+    static String stateOf(Map<String, Object> x, Boolean noPricing) {
+        String a = x.get('approvalStatus') == null ? '' : String.valueOf(x.get('approvalStatus'));
+        if (a == 'Rejected') return 'Rejected';
+        if (a == 'Pending' || a == 'Submitted') return 'Waiting for approval';
+        if (a == 'Approved' && (x.get('held') == true || noPricing)) return 'Approved, not applied yet';
+        return 'In the price' + (a == 'Approved' ? ' (approved)' : '');
+    }
+
     public static Map<String, Object> discounts(String quoteId) {
         Map<String, Object> d = EsmCartApi.getDiscounts(quoteId);
         List<Object> rows = new List<Object>();
@@ -146,7 +155,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
                 amounts.add((pm.get('method') == 'percent' ? String.valueOf(av) + '%' : EsmHarnessSettings.money(av)) + (pm.get('charge') == 'oneTime' ? ' one-time' : ' monthly'));
             }
             rows.add(new Map<String, Object>{ 'id' => x.get('id'), 'name' => x.get('name'), 'amount' => String.join(amounts, ', '), 'appliesTo' => x.get('appliesToAll') == true ? 'All lines' : 'Some offers',
-                'approval' => x.get('approvalStatus'), 'held' => x.get('held'), 'status' => x.get('status'), 'approver' => x.get('approver') });
+                'approval' => x.get('approvalStatus'), 'held' => x.get('held'), 'status' => stateOf(x, amounts.isEmpty()), 'approver' => x.get('approver') });
         }
         return new Map<String, Object>{ 'rows' => rows, 'total' => rows.size(), 'approval' => d.get('approval') };
     }

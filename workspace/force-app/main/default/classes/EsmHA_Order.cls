@@ -17,7 +17,9 @@ public with sharing class EsmHA_Order implements EsmHarness.Adapter {
             when 'approvedPreview' { return new Map<String, Object>{ 'kind' => 'approved', 'title' => 'Apply the approved discount ' + d.get('name'), 'facts' => new List<Object>{
                 'The discount was approved; ESM activates it and reprices the quote', 'Any copies held in open working carts are released', 'This cannot be undone here; remove the discount instead' } }; }
             when 'applyApproved' { Map<String, Object> r = E.applyApprovedDiscount(quoteId, str(d.get('id'))); try { E.startReprice(quoteId); } catch (Exception e) { } return new Map<String, Object>{ 'activated' => r.get('activated') }; }
-            when 'verifyApplied' { return new Map<String, Object>{ 'ok' => true, 'details' => d.get('name') + ' is active on the quote' }; }
+            when 'verifyApplied' { String did = str(d.get('id'));
+                Boolean priced = did != null && [SELECT COUNT() FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c = :did WITH USER_MODE] > 0;
+                return new Map<String, Object>{ 'ok' => priced, 'details' => priced ? d.get('name') + ' is in the price of the quote' : d.get('name') + ' has no price yet: ESM did not activate it' }; }
             when 'resubmitPreview' { return new Map<String, Object>{ 'kind' => 'resubmit', 'title' => 'Send ' + d.get('name') + ' for approval again', 'facts' => new List<Object>{
                 'It was rejected; it goes to the approver again', String.isBlank(str(input.get('reason'))) ? 'No new reason given' : 'With the reason: ' + input.get('reason'), 'Prices change only once it is approved' } }; }
             when 'resubmit' { E.resubmitDiscount(quoteId, str(d.get('id')), str(input.get('reason'))); return new Map<String, Object>{ 'sent' => true }; }
