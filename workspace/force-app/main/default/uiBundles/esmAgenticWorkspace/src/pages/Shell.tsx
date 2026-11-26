@@ -75,6 +75,10 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
       </div>
       <div ref={box} className="relative flex items-center gap-2">
         <AssistantToggle />
+        <button onClick={() => window.dispatchEvent(new Event('esm-catalogue'))} title="Catalogue: products, promotions, cart templates and discounts"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand">
+          <BookOpen className="size-3.5 text-brand" />Catalogue
+        </button>
         <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
           className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Design an artifact
@@ -182,7 +186,7 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
 }
 
 /** The left rail, as in the Revenue IDE: the quote (or My day) panel, and the Artifacts panel. */
-export function RailPanel({ first, artifacts, firstLabel, onCatalogue }: { first: ReactNode; artifacts: ReactNode; firstLabel: string; onCatalogue?: () => void }) {
+export function RailPanel({ first, artifacts, firstLabel }: { first: ReactNode; artifacts: ReactNode; firstLabel: string }) {
   const [tab, setTab] = useState<'first' | 'artifacts'>('first');
   const rail = (t: 'first' | 'artifacts', Icon: typeof Layers, label: string) => (
     <button aria-label={label} title={label} onClick={() => setTab(t)}
@@ -190,8 +194,7 @@ export function RailPanel({ first, artifacts, firstLabel, onCatalogue }: { first
   );
   return (
     <div className="flex min-w-0 gap-2">
-      <div className="grid content-start gap-2 border-r border-gray-100 pr-2">{rail('first', Layers, firstLabel)}{rail('artifacts', Boxes, 'Artifacts')}
-        {onCatalogue && <button aria-label="Catalogue" title="Catalogue: products, promotions, cart templates and discounts" onClick={onCatalogue} className="inline-flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"><BookOpen className="size-4" /></button>}</div>
+      <div className="grid content-start gap-2 border-r border-gray-100 pr-2">{rail('first', Layers, firstLabel)}{rail('artifacts', Boxes, 'Artifacts')}</div>
       <div className="min-w-0 flex-1">{tab === 'first' ? first : artifacts}</div>
     </div>
   );

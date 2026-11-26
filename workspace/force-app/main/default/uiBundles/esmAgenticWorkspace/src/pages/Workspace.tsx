@@ -75,6 +75,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [form, setForm] = useState<Capability | null>(null);
   const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
   const [catalogueOpen, setCatalogueOpen] = useState(false);
+  // the Catalogue opens from the top bar, on every screen
+  useEffect(() => { const o = () => setCatalogueOpen(true); window.addEventListener('esm-catalogue', o); return () => window.removeEventListener('esm-catalogue', o); }, []);
   // the working cart card: an offer being configured and priced before it goes onto the sites
   const [wcOffer, setWcOffer] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -215,7 +217,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     }
   };
   const left = (
-    <RailPanel firstLabel="This quote" onCatalogue={() => setCatalogueOpen(true)} first={
+    <RailPanel firstLabel="This quote" first={
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4"><SitePicker quoteId={quoteId} picked={picked.ids} onChange={pick} />
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}

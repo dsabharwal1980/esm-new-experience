@@ -23,6 +23,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   // a widget, job, new artifact or options chosen here first asks which quote it is for
   const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean; form?: string; values?: Record<string, string>; label?: string } | null>(null);
   const [catalogueOpen, setCatalogueOpen] = useState(false);
+  // the Catalogue opens from the top bar, on every screen
+  useEffect(() => { const o = () => setCatalogueOpen(true); window.addEventListener('esm-catalogue', o); return () => window.removeEventListener('esm-catalogue', o); }, []);
   const [pickSearch, setPickSearch] = useState('');
   const [pickQuotes, setPickQuotes] = useState<QuoteRow[] | null>(null);
   useEffect(() => {
@@ -225,7 +227,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       </div>
     </div>
   );
-  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} onCatalogue={() => setCatalogueOpen(true)} />} center={center} right={right} />
+  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} />
     {catalogueOpen && <CatalogueDrawer onClose={() => setCatalogueOpen(false)} onAction={(a) => {
       setCatalogueOpen(false);
       if (a.kind === 'openQuote') { onOpen({ quoteId: a.quoteId, ask: a.ask }); return; }

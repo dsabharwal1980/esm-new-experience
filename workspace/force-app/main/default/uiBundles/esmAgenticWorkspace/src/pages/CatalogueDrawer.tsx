@@ -88,8 +88,8 @@ export default function CatalogueDrawer({ quoteId, quoteName, onClose, onAction 
 
   return (
     <div className="fixed inset-0 z-40 flex" onClick={onClose}>
-      <div className="w-14 shrink-0" />
-      <div className="mt-[53px] flex h-[calc(100%-53px)] w-[min(760px,calc(100vw-4rem))] flex-col border-r border-gray-200 bg-white text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="flex-1 bg-slate-900/10" />
+      <div className="mt-[53px] flex h-[calc(100%-53px)] w-[min(760px,100vw)] flex-col border-l border-gray-200 bg-white text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 pb-3 pt-4">
           <div>
             <p className="text-base font-bold">Catalogue</p>
@@ -160,7 +160,6 @@ export default function CatalogueDrawer({ quoteId, quoteName, onClose, onAction 
           </ul>
         </div>
       </div>
-      <div className="flex-1 bg-slate-900/10" />
     </div>
   );
 }
