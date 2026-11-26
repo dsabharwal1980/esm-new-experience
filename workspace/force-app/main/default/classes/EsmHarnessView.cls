@@ -14,7 +14,7 @@ public with sharing class EsmHarnessView {
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
     static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid' };
     static final List<String> NAME_KEYS = new List<String>{ 'name', 'title', 'label', 'site', 'offer', 'product', 'number', 'key', 'setting', 'component' };
-    static final List<String> DETAIL_KEYS = new List<String>{ 'description', 'subtitle', 'family', 'city', 'status', 'detail', 'group', 'category', 'ask', 'catalog', 'why', 'after' };
+    static final List<String> DETAIL_KEYS = new List<String>{ 'appliesTo', 'description', 'subtitle', 'family', 'city', 'status', 'detail', 'group', 'category', 'ask', 'catalog', 'why', 'after' };
 
     /* ============================================================ reads */
 
@@ -39,11 +39,12 @@ public with sharing class EsmHarnessView {
                 else if (v instanceof Map<String, Object> && breakdown == null && numericMap((Map<String, Object>) v)) { breakdown = (Map<String, Object>) v; breakdownKey = k; }
                 else if (scalar(v) && !SKIP.contains(k.toLowerCase()) && String.valueOf(v) != c.subtitle) { if (dec(v) != null) numbers.add(k); else texts.add(k); }
             }
-            // figures first (numbers and money), then short facts
-            for (String k : numbers) if (c.stats.size() < TOP && dec(d.get(k)) != 0) stat(c, words(k), value(k, d.get(k)), null);
-            for (String k : texts) if (c.stats.size() < TOP) stat(c, words(k), value(k, d.get(k)), null);
+            // figures first (numbers and money), then short facts; a count the list already shows, or a word the person chose (such as "by group"), is not repeated
+            Map<String, Object> asked = r.get('inputs') instanceof Map<String, Object> ? (Map<String, Object>) r.get('inputs') : new Map<String, Object>();
+            for (String k : numbers) if (c.stats.size() < TOP && dec(d.get(k)) != 0 && !(rows0 != null && (k == 'total' || k == 'count') && dec(d.get(k)) == rows0.size())) stat(c, words(k), value(k, d.get(k)), null);
+            for (String k : texts) if (c.stats.size() < TOP && !asked.containsKey(k)) stat(c, words(k), value(k, d.get(k)), null);
             if (breakdown != null) breakdownItems(c, words(breakdownKey), breakdown);
-            if (rows0 != null) listItems(c, words(listKey), rows0);
+            if (rows0 != null) listItems(c, listKey == 'rows' ? '' : words(listKey), rows0);
             if (!c.hasStats && rows0 == null && breakdown == null) note(c, 'Nothing found.');
         } else if (data instanceof List<Object>) {
             listItems(c, 'Results', (List<Object>) data);
@@ -315,7 +316,7 @@ public with sharing class EsmHarnessView {
         String all = String.valueOf(rows.size());
         for (ESMCardStat st : c.stats) if (st.label == 'Total' && String.isNotBlank(st.value) && st.value.replace(',', '').isNumeric() && Integer.valueOf(st.value.replace(',', '')) > rows.size()) all = st.value;
         Boolean more = rows.size() > listLimit || all != String.valueOf(rows.size());
-        c.itemsTitle = title + (more ? ' (' + Math.min(listLimit, rows.size()) + ' of ' + all + ')' : '');
+        c.itemsTitle = String.isBlank(title) ? (more ? Math.min(listLimit, rows.size()) + ' of ' + all : '') : title + (more ? ' (' + Math.min(listLimit, rows.size()) + ' of ' + all + ')' : '');
         if (more) note(c, 'Showing ' + Math.min(listLimit, rows.size()) + ' of ' + all + '. ' + (inWorkspace ? 'Narrow the question (for example by town, group or access) to see the others.' : 'Open the workspace for all of them.'));
     }
 

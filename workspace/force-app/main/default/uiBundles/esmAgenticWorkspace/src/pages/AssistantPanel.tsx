@@ -95,15 +95,12 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {tab === 'thread' ? (
           thread.length === 0 ? (
-            <div className="rounded-md border border-gray-200 bg-gradient-to-br from-white to-blue-50/40 p-4 text-sm">
-              <p className="font-semibold">I'm your ESM assistant.</p>
-              <p className="mt-1 text-gray-600">Ask about the quote or say what to change. I check every value against the org, ask when something is unclear, and ESM prepares and prices every change before you apply it.</p>
-            </div>
+            <p className="text-sm text-gray-500">Ask about the quote or say what to change. Nothing changes until you apply it.</p>
           ) : (
             <ul className="grid gap-3">
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
-                  <span className="justify-self-end rounded-lg bg-gray-900 px-3 py-2 text-sm text-white">{t.q}</span>
+                  <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
                   <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" />{t.a}</span>
                 </li>
               ))}

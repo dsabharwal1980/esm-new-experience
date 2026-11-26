@@ -196,9 +196,12 @@ global with sharing class EsmHarnessApi {
         for (Integer n : things.values()) total += n;
         String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');
         List<Object> recent = new List<Object>();
-        for (ESM_Harness_Run__c r : [SELECT Id, Quote__c, Quote__r.Name, Capability__c, Status__c, CreatedDate FROM ESM_Harness_Run__c WHERE CreatedById = :me WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 5]) {
+        // what was done recently, in the change's own words (for example "BT Net 1G for 2 sites"); attempts discarded or answered are left out
+        for (ESM_Harness_Run__c r : [SELECT Id, Quote__c, Quote__r.Name, Capability__c, Status__c, Preview__c, CreatedDate FROM ESM_Harness_Run__c WHERE CreatedById = :me AND Status__c NOT IN ('Discarded', 'Answered') WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 6]) {
             EsmHarness.Capability c = caps.get(r.Capability__c);
-            recent.add(new Map<String, Object>{ 'runId' => r.Id, 'quoteId' => r.Quote__c, 'quoteName' => r.Quote__r?.Name, 'title' => c == null ? r.Capability__c : c.label, 'statusWords' => EsmHarness.statusWords(r.Status__c), 'when' => r.CreatedDate });
+            String title = null;
+            try { Map<String, Object> sm = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (sm != null) title = (String) sm.get('title'); } catch (Exception e) { }
+            recent.add(new Map<String, Object>{ 'runId' => r.Id, 'quoteId' => r.Quote__c, 'quoteName' => r.Quote__r?.Name, 'title' => title != null ? title : (c == null ? r.Capability__c : c.label), 'statusWords' => EsmHarness.statusWords(r.Status__c), 'when' => r.CreatedDate });
         }
         return new Map<String, Object>{ 'greeting' => greeting(), 'lead' => lead, 'items' => items, 'quotes' => mine, 'recent' => recent, 'currency' => EsmHarnessSettings.get().currencyCode,
             'since' => since(me, quotes.keySet()) };

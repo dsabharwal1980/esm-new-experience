@@ -51,9 +51,10 @@ const SUGGESTIONS = ['What needs attention?', 'Give me an overview of the quote'
 function oneLine(a: Answer): string {
   if (a.reply && !a.card) return a.reply;
   const c = a.card;
-  if (a.result?.status === 'Question') return (a.result?.questions?.[0]?.prompt ?? 'One question first') + ' The choices are on the page.';
+  if (!c) return a.reply ?? 'Done.';
+  if (a.result?.status === 'Question') return a.result?.questions?.[0]?.prompt ?? 'One question first.';
   const money = c.hasComparison ? ` ${c.nowRecurring} → ${c.afterRecurring}.` : '';
-  return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money} It's on the page.`;
+  return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money}`;
 }
 
 function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, onHome }: { quoteId: string; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {

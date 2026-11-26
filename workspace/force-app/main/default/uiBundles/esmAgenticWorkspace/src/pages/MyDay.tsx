@@ -38,7 +38,17 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [prepping, setPrepping] = useState(false);
   const load = () => harness.inbox().then(setInbox).catch((e) => setError(String(e.message ?? e)));
   /** Prepare work now, instead of waiting for tonight. */
-  const prepNow = async () => { setPrepping(true); try { await harness.prep(); await load(); } catch (e: any) { setError(String(e.message ?? e)); } finally { setPrepping(false); } };
+  const prepNow = async () => {
+    setPrepping(true);
+    try {
+      const r = await harness.prep();
+      const n = r.prepared.length;
+      setThread((t) => [...t.filter((x) => x.q !== 'Prepare my work now'), { q: 'Prepare my work now', at: Date.now(),
+        a: n === 0 ? `Nothing new to prepare. I looked at ${r.quotes} quotes; ${r.alreadyWaiting} change${r.alreadyWaiting === 1 ? ' is' : 's are'} already waiting for you.`
+          : `Prepared ${n} change${n === 1 ? '' : 's'} for you: ${r.prepared.slice(0, 3).map((p) => p.quoteName).join(', ')}${n > 3 ? ' and more' : ''}. Nothing is applied; each one waits for your review.` }]);
+      await load();
+    } catch (e: any) { setError(String(e.message ?? e)); } finally { setPrepping(false); }
+  };
   useEffect(() => {
     load();
     harness.views().then(setViews).catch(() => undefined);
@@ -56,6 +66,14 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     const score = (g: InboxItem[]) => g.filter((i) => i.prepared).length * 10 + g.filter((i) => i.kind === 'waiting' || i.kind === 'approval').length * 3 + g.length;
     return [...by.values()].sort((a, b) => score(b) - score(a));
   }, [inbox]);
+  const [allQuotes, setAllQuotes] = useState(false);
+  const listed = useMemo(() => {
+    const qs = [...(found ?? inbox?.quotes ?? [])] as (QuoteRow & { things?: number })[];
+    if (found) return qs;
+    // the same order as the list in the middle: the quote to start with first
+    const rank = new Map(rows.map((g, i) => [g[0].quoteId, i] as [string, number]));
+    return qs.sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+  }, [found, inbox, rows]);
   const monthly = (quoteId: string) => {
     const q = inbox?.quotes.find((x) => x.id === quoteId) as (QuoteRow & { monthly?: number }) | undefined;
     return q?.monthly ? new Intl.NumberFormat(undefined, { style: 'currency', currency: (inbox as any)?.currency || 'EUR', maximumFractionDigits: 0 }).format(q.monthly) + '/mo' : '';
@@ -74,7 +92,12 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       if (term) hit = (await harness.quotes(term).catch(() => []))[0];
     }
     if (hit) { setThread((t) => [...t, { q, a: `Opening ${hit!.name}.`, at: Date.now() }]); onOpen({ quoteId: hit.id, ask: q }); }
-    else setThread((t) => [...t.filter((x) => x.q !== q), { q, a: 'Which quote do you mean? Name it in your question, or pick one on the left.', at: Date.now() }]);
+    else {
+      const top = rows.slice(0, 3).map((g) => `${g[0].quoteName} (${g.length})`).join(', ');
+      const a = rows.length === 0 ? 'Nothing needs you today. Name a quote to ask about it.'
+        : `${rows.reduce((n, g) => n + g.length, 0)} things need you across ${rows.length} quote${rows.length === 1 ? '' : 's'}: ${top}${rows.length > 3 ? ' and more' : ''}. They are listed in the middle; click one to open it, or name a quote to ask about it.`;
+      setThread((t) => [...t.filter((x) => x.q !== q), { q, a, at: Date.now() }]);
+    }
   };
 
   const left = (
@@ -87,28 +110,29 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Quotes</p>
         <label className="relative block"><Search className="absolute left-2 top-2 size-4 text-gray-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" /></label>
-        {(found ?? inbox?.quotes ?? []).slice(0, 8).map((q) => (
-          <button key={q.id} onClick={() => onOpen({ quoteId: q.id })} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50">
-            <FileText className="size-4 shrink-0 text-gray-400" /><span className="min-w-0 flex-1 truncate">{q.name}</span>
-            {'things' in q && (q as { things: number }).things > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900">{(q as { things: number }).things}</span>}
+          <input aria-label="Search quote" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 py-1.5 pl-8 pr-2" /></label>
+        {listed.slice(0, allQuotes || found ? 25 : 8).map((q) => (
+          <button key={q.id} onClick={() => onOpen({ quoteId: q.id })} title={q.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50">
+            <FileText className="size-4 shrink-0 text-gray-400" /><span className="min-w-0 flex-1 leading-snug">{q.name}</span>
+            {'things' in q && (q as { things: number }).things > 0 && <span className="rounded-full bg-gray-100 px-1.5 text-[11px] font-medium text-gray-600" title="Things that need you">{(q as { things: number }).things}</span>}
           </button>
         ))}
+        {!found && listed.length > 8 && <button className="justify-self-start px-2 text-xs text-brand hover:underline" onClick={() => setAllQuotes(!allQuotes)}>{allQuotes ? 'Show fewer' : `Show all (${listed.length})`}</button>}
       </div>
       <div className="grid gap-1">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><Bookmark className="size-3.5" />Saved views</p>
-        {views.mine.filter((v) => v.quoteId).length === 0 ? <p className="px-2 text-xs text-gray-500">Save a view on a quote to keep it here.</p> : views.mine.filter((v) => v.quoteId).slice(0, 6).map((v) => (
+        {views.mine.filter((v) => v.quoteId).length === 0 ? <p className="px-2 text-xs text-gray-400">None yet. Use Save view on an answer.</p> : views.mine.filter((v) => v.quoteId).slice(0, 6).map((v) => (
           <button key={v.id} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => onOpen({ quoteId: v.quoteId!, viewId: v.id })}>
-            <span className="block truncate">{v.name}</span><span className="text-[11px] text-gray-500">{v.quoteName}{v.shared ? ' · shared' : ''}</span></button>
+            <span className="block leading-snug">{v.name}</span><span className="block truncate text-[11px] text-gray-500">{v.quoteName}{v.shared ? ' · shared' : ''}</span></button>
         ))}
       </div>
-      <div className="grid gap-1">
+      {views.shared.filter((v) => v.quoteId).length > 0 && (<div className="grid gap-1">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><Users className="size-3.5" />Shared with me</p>
-        {views.shared.filter((v) => v.quoteId).length === 0 ? <p className="px-2 text-xs text-gray-500">Nothing yet.</p> : views.shared.filter((v) => v.quoteId).slice(0, 6).map((v) => (
+        {views.shared.filter((v) => v.quoteId).slice(0, 6).map((v) => (
           <button key={v.id} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => onOpen({ quoteId: v.quoteId!, viewId: v.id })}>
-            <span className="block truncate">{v.name}</span><span className="text-[11px] text-gray-500">from {v.owner}</span></button>
+            <span className="block leading-snug">{v.name}</span><span className="text-[11px] text-gray-500">from {v.owner}</span></button>
         ))}
-      </div>
+      </div>)}
     </nav>
   );
 

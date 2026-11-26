@@ -104,7 +104,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         List<Object> rows = new List<Object>();
         Integer top = Math.min(intOr(input.get('top'), 12), 50);
         for (AggregateResult ar : (List<AggregateResult>) Database.queryWithBinds('SELECT ' + f + ' k, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c' + w + ' GROUP BY ' + f + ' ORDER BY COUNT(Id) DESC LIMIT ' + top, b, AccessLevel.USER_MODE))
-            rows.add(new Map<String, Object>{ 'label' => ar.get('k') == null ? (byWhat == 'access' ? 'Not checked' : 'None') : ar.get('k'), 'value' => ar.get('n') });
+            rows.add(new Map<String, Object>{ 'label' => ar.get('k') == null ? (byWhat == 'access' ? 'Not checked' : byWhat == 'group' ? 'Not in a group' : 'No town given') : ar.get('k'), 'value' => ar.get('n') });
         return new Map<String, Object>{ 'by' => byWhat == null ? 'city' : byWhat, 'rows' => rows };
     }
 
