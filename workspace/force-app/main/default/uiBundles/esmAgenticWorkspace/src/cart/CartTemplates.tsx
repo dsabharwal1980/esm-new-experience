@@ -31,7 +31,7 @@ export default function CartTemplates({ templates, loading, error, selectedIds, 
   const chip = (on: boolean) => 'rounded-full border px-2.5 py-1 text-xs ' + (on ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white hover:border-brand');
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="grid gap-4 xl:grid-cols-[200px_minmax(0,1fr)]">
       {/* LEFT RAIL: search and filters, as on the Products tab */}
       <aside className="grid content-start gap-4 xl:sticky xl:top-2 xl:max-h-[calc(100vh-1rem)] xl:self-start xl:overflow-y-auto">
         <section className="grid gap-4 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
@@ -82,7 +82,7 @@ export default function CartTemplates({ templates, loading, error, selectedIds, 
           <div className="overflow-x-auto rounded-md border border-gray-200 bg-white shadow-sm">
             <table className="w-full text-left text-sm">
               <thead className="bg-gray-50 text-xs font-semibold text-gray-700">
-                <tr><th className="p-2 pl-3">Name and description</th><th className="p-2">Category</th><th className="p-2 text-right">One-time total</th><th className="p-2 text-right">Monthly total</th><th className="p-2">Tags</th><th className="p-2 pr-3 text-right">Actions</th></tr>
+                <tr><th className="p-2 pl-3">Name and description</th><th className="p-2 text-right">One-time total</th><th className="p-2 text-right">Monthly total</th><th className="p-2 pr-3 text-right">Actions</th></tr>
               </thead>
               <tbody>
                 {list.map((t) => {
@@ -90,15 +90,14 @@ export default function CartTemplates({ templates, loading, error, selectedIds, 
                   const presets = t.lines.reduce((n, l) => n + l.options.filter((o) => o.preset).length, 0);
                   return [
                     <tr key={t.id} className={'border-t border-gray-200 align-top ' + (on ? 'bg-blue-50/60' : '')}>
-                      <td className="min-w-[240px] p-2 pl-3">
+                      <td className="min-w-[200px] p-2 pl-3">
                         <p className="font-semibold text-gray-900">{t.name}</p>
                         {t.description && <p className="text-xs text-gray-600">{t.description}</p>}
                         <p className="mt-1 text-xs text-gray-500">{t.products.length} product{t.products.length === 1 ? '' : 's'}{presets ? ` · ${presets} option${presets === 1 ? '' : 's'} pre-set` : ''}{t.promotions.length ? ` · ${t.promotions.length} promotion${t.promotions.length === 1 ? '' : 's'}` : ''}{t.adjustedLines ? ` · ${t.adjustedLines} price adjustment${t.adjustedLines === 1 ? '' : 's'}` : ''}</p>
+                        <div className="mt-1 flex flex-wrap gap-1">{t.category && <span className="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600">{t.category}</span>}{t.tags.length ? t.tags.map((x) => <button key={x} title={`Show templates tagged ${x}`} onClick={() => setTags((cur) => (cur.includes(x) ? cur : [...cur, x]))} className={'rounded px-1.5 py-0.5 text-xs ' + (tags.includes(x) ? 'bg-brand text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')}>{x}</button>) : null}</div>
                       </td>
-                      <td className="p-2">{t.category ?? '—'}</td>
-                      <td className="whitespace-nowrap p-2 pl-4 text-right tabular-nums">{money(t.oneTime)}</td>
+                                            <td className="whitespace-nowrap p-2 pl-4 text-right tabular-nums">{money(t.oneTime)}</td>
                       <td className="whitespace-nowrap p-2 pl-4 text-right tabular-nums">{money(t.recurring)}</td>
-                      <td className="p-2"><div className="flex max-w-[180px] flex-wrap gap-1">{t.tags.length ? t.tags.map((x) => <button key={x} title={`Show templates tagged ${x}`} onClick={() => setTags((cur) => (cur.includes(x) ? cur : [...cur, x]))} className={'rounded px-1.5 py-0.5 text-xs ' + (tags.includes(x) ? 'bg-brand text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')}>{x}</button>) : <span className="text-xs text-gray-400">—</span>}</div></td>
                       <td className="p-2 pr-3">
                         <div className="flex flex-col items-end gap-1.5">
                           <button onClick={() => onToggle(t)} className={(on ? btn.neutral : btn.brand) + ' whitespace-nowrap px-2 py-1 text-xs'}>{on ? <><Check className="size-3" />Applied · remove</> : <><Plus className="size-3" />Apply Template</>}</button>
@@ -106,10 +105,10 @@ export default function CartTemplates({ templates, loading, error, selectedIds, 
                         </div>
                       </td>
                     </tr>,
-                    isOpen && <tr key={t.id + '-d'} className="border-t border-gray-100 bg-gray-50"><td colSpan={6} className="p-3 pl-3"><TemplateDetails t={t} /></td></tr>,
+                    isOpen && <tr key={t.id + '-d'} className="border-t border-gray-100 bg-gray-50"><td colSpan={4} className="p-3 pl-3"><TemplateDetails t={t} /></td></tr>,
                   ];
                 })}
-                {!list.length && <tr><td colSpan={6} className="p-4 text-gray-500">No templates match. Templates must be approved and use this quote's price list.</td></tr>}
+                {!list.length && <tr><td colSpan={4} className="p-4 text-gray-500">No templates match. Templates must be approved and use this quote's price list.</td></tr>}
               </tbody>
             </table>
           </div>

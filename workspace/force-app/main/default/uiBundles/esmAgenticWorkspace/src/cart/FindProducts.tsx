@@ -377,13 +377,13 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
           ))}
           <span className="ml-auto pb-1 text-xs text-gray-500">{!elig ? 'Checking eligibility…' : `Checked by ${elig.evaluatedBy ?? "ESM's eligibility rules"} · ${fmt(elig.total)} locations in this working cart${elig.unsupported?.length ? ` · ${elig.unsupported.length} rule(s) could not be checked` : ''}`}</span>
         </div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
           {page.map((p) => {
             const added = !!active?.productIds.includes(p.id);
             const attrs = Object.entries(p.attributes ?? {}).filter(([k]) => !/contract|extra/i.test(k)).slice(0, 3);
             const extras = asList(p.attributes?.['Inclusive extras']).filter((x) => x !== 'None');
             return (
-              <article key={p.id} className={'grid min-w-0 content-start gap-3 rounded-md border bg-white p-4 shadow-sm ' + (added ? 'border-brand ring-1 ring-brand' : 'border-gray-200')}>
+              <article key={p.id} className={'grid min-w-0 content-start gap-2 rounded-md border bg-white p-3 shadow-sm ' + (added ? 'border-brand ring-1 ring-brand' : 'border-gray-200')}>
                 <div className="flex items-start gap-3">
                   <IconTile icon={familyStyle(iconKey(p)).icon} />
                   <div className="min-w-0"><p className="font-bold text-brand">{p.name}</p><p className="break-all text-xs text-gray-500">{p.subCatalog ?? famOf(p)} · {p.code}</p></div>
@@ -432,7 +432,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
     const c = active!;
     const narrowed = !!(c.target.groupIds.length || c.target.connectionType || c.target.city);
     return (
-      <aside className="grid content-start gap-4">
+      <aside className="grid content-start gap-4 xl:sticky xl:top-2 xl:self-start">
         <Card icon={Layers} color="bg-[#0176d3]" title={`Preview cart (${c.productIds.length + (c.templates?.length ?? 0)})`} subtitle={hasContent(c) ? `${c.productIds.length + (c.templates?.length ?? 0)} item${c.productIds.length + (c.templates?.length ?? 0) === 1 ? '' : 's'} · ${c.count == null ? '…' : fmt(c.count)} locations` : 'Nothing added yet'}>
           <div className="grid gap-1 rounded-md border border-gray-200 bg-gray-50 p-2 text-xs">
             <p className="text-gray-500">Applies to</p>
@@ -450,11 +450,10 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
               {(c.promotionIds ?? []).map((id) => { const pr = promotions.find((x) => x.id === id); return pr ? <span key={id} className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-1 text-xs text-blue-900"><Tag className="size-3" />Promotion: {pr.name}</span> : null; })}
               {c.count != null && <p className="text-xs tabular-nums text-gray-600">Indicative {money(monthlyOf(c))}/mo at list price, before discounts</p>}
             </div>
-          ) : <p className="text-xs text-gray-500">Add root products from the catalog or apply a cart template. They all go into one working cart for these locations.</p>}
+          ) : <p className="text-xs text-gray-500">Nothing yet. Add products or a template.</p>}
           <button disabled={!ready.length} onClick={onConfigure} className={btn.brand + ' py-2'}>
             {ready.length ? <>Add to working cart</> : 'Add products or a template'} <ArrowRight className="size-4" />
           </button>
-          <p className="text-xs text-gray-500">Different products for other locations? Apply this working cart first, then add products for the other locations.</p>
         </Card>
       </aside>
     );
@@ -473,9 +472,9 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
         <span className="ml-auto pb-2 text-xs text-gray-500">Add root products, apply templates, or both. They go into the working cart together.</span>
       </div>
       {view === 'products' ? (
-        <div className="grid gap-6 xl:grid-cols-[300px_minmax(0,1fr)_380px]">{productsView}{configPanel}</div>
+        <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_260px]">{productsView}{configPanel}</div>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="grid min-w-0 content-start gap-3">
             <CartTemplates templates={templates ?? []} loading={!templates} error={tplError} selectedIds={(active?.templates ?? []).map((x) => x.id)} onToggle={toggleTemplate}
               configName="the preview cart" />
