@@ -405,7 +405,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         </div>
       )}
       <Card icon={edit ? Pencil : Link2} title={edit ? <>Editing {edit.name} on {edit.lines === 1 ? (edit.variants[0]?.site ?? '1 location') : `${edit.lines.toLocaleString()} locations`}</> : <>Working cart · {ctx.quote.name}</>}
-        subtitle={edit ? 'Opened from the Summary tab with its promotions, discounts and adjustments' : `${ctx.quote.accountName} · price list ${ctx.quote.priceList} `}
+        subtitle={edit ? 'Opened from Offers on the quote with its promotions, discounts and adjustments' : `${ctx.quote.accountName} · price list ${ctx.quote.priceList} `}
         actions={<div className="flex gap-2"><button onClick={() => setShowLegend((x) => !x)} className={btn.neutral + ' px-2'} title="How to read a price"><HelpCircle className="size-4" /></button><button title={edit ? 'Close without saving; the line on the quote stays as it was' : 'Close the working cart without adding anything to the quote'} onClick={async () => { if (await leave()) onBack(); }} className={btn.neutral}><X className="size-4" /> Cancel</button></div>}>
         {(() => {
           /* any number of quote discounts in one compact line; the full list and each discount's details open below on demand */

@@ -173,8 +173,13 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         if (String.isBlank(cartId) || rootIds.isEmpty()) throw new EsmHarness.HarnessException('Open a line in the working cart first.');
         Decimal recOld = 0, otOld = 0, recNew = 0, otNew = 0, recNow = 0, otNow = 0;
         Set<String> names = new Set<String>(), productIds = new Set<String>(), places = new Set<String>();
+        // ESM's save also changes the other lines that came from the same copy (same root reference): they are part of the change
+        Set<String> refs = new Set<String>();
+        for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :rootIds AND QuoteId = :quoteId WITH USER_MODE]) if (l.vlocity_cmt__RootItemId__c != null) refs.add(l.vlocity_cmt__RootItemId__c);
+        List<String> allRoots = new List<String>(rootIds);
+        for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__RootItemId__c IN :refs AND Id NOT IN :rootIds WITH USER_MODE]) allRoots.add(l.Id);
         for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteGroupId__r.Name
-                                FROM QuoteLineItem WHERE Id IN :rootIds AND QuoteId = :quoteId WITH USER_MODE]) {
+                                FROM QuoteLineItem WHERE Id IN :allRoots AND QuoteId = :quoteId WITH USER_MODE]) {
             recOld += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); otOld += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);
             names.add(l.Product2.Name); productIds.add(l.Product2Id);
             places.add(l.vlocity_cmt__QuoteGroupId__r.Name != null ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c != null ? l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c : l.vlocity_cmt__QuoteMemberId__r.Name);
@@ -191,7 +196,7 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
                 'ESM replaces the line' + (rootIds.size() == 1 ? '' : 's') + ' with the version edited in the working cart (settings, quantity, adjustments, promotions)',
                 'Undo puts the original back: ESM keeps an untouched copy of it' },
             'monthlyBefore' => recNow, 'monthlyAfter' => (recNow - recOld + recNew).setScale(2), 'oneTimeBefore' => otNow, 'oneTimeAfter' => (otNow - otOld + otNew).setScale(2),
-            'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'productIds' => new List<String>(productIds), 'locations' => places.size() };
+            'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'allRootIds' => allRoots, 'productIds' => new List<String>(productIds), 'locations' => places.size() };
     }
 
     Map<String, Object> editSave(String quoteId, Map<String, Object> pv) {
@@ -214,7 +219,7 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         return new Map<String, Object>{ 'reverted' => now.size() };
     }
     Map<String, Object> editVerify(String quoteId, Map<String, Object> pv, Map<String, Object> saved) {
-        List<String> old = EsmHA_Offer.strs(pv.get('rootIds')), now = EsmHA_Offer.strs(saved.get('newRootIds'));
+        List<String> old = EsmHA_Offer.strs(pv.get(pv.containsKey('allRootIds') ? 'allRootIds' : 'rootIds')), now = EsmHA_Offer.strs(saved.get('newRootIds'));
         Integer stillOld = [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :old WITH USER_MODE];
         Boolean ok = stillOld == 0 && !now.isEmpty();
         return new Map<String, Object>{ 'ok' => ok, 'details' => ok ? 'the edited version replaced ' + old.size() + ' line' + (old.size() == 1 ? '' : 's') : (stillOld > 0 ? 'the original line is still on the quote' : 'ESM did not say which lines it saved') };
