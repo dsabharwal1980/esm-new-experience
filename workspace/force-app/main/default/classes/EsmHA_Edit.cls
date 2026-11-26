@@ -154,6 +154,7 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
         // ESM tries one target per configuration
         List<Object> changes = new List<Object>(), carts = new List<Object>(), changing = new List<Object>();
         Set<String> seenChange = new Set<String>();
+        Map<String, Object> ownerAll = new Map<String, Object>(owner);   // the settings asked for, plus those ESM's rules changed (for undo)
         Decimal recAfter = 0, otAfter = 0;
         Integer tried = 0, untriedTargets = 0;
         for (String sig : bySig.keySet()) {
@@ -162,6 +163,8 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             if (tried >= SAMPLES) { untriedTargets += grp.size(); for (Map<String, Object> t : grp) { recAfter += (Decimal) t.get('monthlyBefore'); otAfter += (Decimal) t.get('oneTimeBefore'); } continue; }
             tried++;
             Map<String, Object> sample = grp[0];
+            String backupId = E.openForEdit(quoteId, EsmHA_Offer.strs(sample.get('rootIds')));   // untouched copy first (ESM saves from the latest copy), for undo
+            EsmHarness.track(backupId); sample.put('backupCartId', backupId); carts.add(backupId);
             String cartId = E.openForEdit(quoteId, EsmHA_Offer.strs(sample.get('rootIds')));
         EsmHarness.track(cartId);
             sample.put('cartId', cartId); carts.add(cartId);
@@ -188,6 +191,10 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
                     if (bv == av || !seenChange.add(comp + '|' + code + '|' + bv + '|' + av)) continue;
                     changes.add(new Map<String, Object>{ 'component' => comp, 'code' => code, 'setting' => labelOf.containsKey(comp + '|' + code) ? labelOf.get(comp + '|' + code) : code,
                         'before' => bv, 'after' => av, 'byRule' => !chosen.containsKey(code), 'targets' => grp.size() });
+                    if (!chosen.containsKey(code) && bv != null) {
+                        if (!ownerAll.containsKey(code)) for (QuoteLineItem cl : [SELECT Product2Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2.Name = :comp WITH USER_MODE LIMIT 1]) ownerAll.put(code, String.valueOf(cl.Product2Id));
+                        for (Map<String, Object> t : grp) { Map<String, Object> bf = EsmHA_Offer.mapOf(t.get('before')); if (!bf.containsKey(code)) bf.put(code, bv); t.put('before', bf); }
+                    }
                 }
             }
         }
@@ -200,7 +207,7 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             'Monthly ' + EsmHA_Offer.money(recBefore) + ' → ' + EsmHA_Offer.money(recAfter) + ' (' + (recAfter >= recBefore ? '+' : '') + EsmHA_Offer.money(recAfter - recBefore) + ')' };
         if (already > 0) facts.add('Left out: ' + already + ' already ' + (already == 1 ? 'has' : 'have') + ' ' + String.join(asked, ', '));
         if (untriedTargets > 0) facts.add(untriedTargets + ' target' + (untriedTargets == 1 ? ' has' : 's have') + ' another configuration; ESM prices ' + (untriedTargets == 1 ? 'it' : 'them') + ' as the change is applied (not in the total above)');
-        return new Map<String, Object>{ 'kind' => 'edit', 'targets' => changing, 'carts' => carts, 'productId' => offer.get('id'), 'offer' => offer.get('name'), 'chosen' => chosen, 'owner' => owner,
+        return new Map<String, Object>{ 'kind' => 'edit', 'targets' => changing, 'carts' => carts, 'productId' => offer.get('id'), 'offer' => offer.get('name'), 'chosen' => chosen, 'owner' => owner, 'ownerAll' => ownerAll,
             'changes' => changes, 'byRule' => byRule, 'monthlyBefore' => recBefore, 'monthlyAfter' => recAfter, 'oneTimeBefore' => otBefore, 'oneTimeAfter' => otAfter,
             'monthlyDelta' => recAfter - recBefore, 'lines' => lineCount, 'locations' => n, 'leftOut' => already, 'untried' => untriedTargets,
             'title' => 'Change ' + String.join(asked, ', ') + ' on ' + n + ' target' + (n == 1 ? '' : 's'), 'facts' => facts };
@@ -218,7 +225,12 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             if (String.valueOf(l.Product2Id) != String.valueOf(owner.get(code)) || values.get(code) == null) continue;
             calls++;
             String rootId = rootByRef.containsKey(l.vlocity_cmt__RootItemId__c) ? rootByRef.get(l.vlocity_cmt__RootItemId__c) : l.Id;
-            E.setBundleAttribute(cartId, rootId, l.Id, code, String.valueOf(values.get(code)), calls == total);
+            try { E.setBundleAttribute(cartId, rootId, l.Id, code, String.valueOf(values.get(code)), calls == total); }
+            catch (Exception e) {
+                if (String.valueOf(e.getMessage()).contains('does not exist in the item') || String.valueOf(e.getMessage()).contains('Unable to fetch details'))
+                    throw new EsmHarness.HarnessException('This setting sits inside a component of a component, which ESM only changes in the working cart. Open the line with Edit in working cart and change it there.');
+                throw e;
+            }
         }
     }
 
@@ -227,9 +239,13 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
         Map<String, Object> t = EsmHA_Offer.mapOf(input.get('item')), cart = EsmHA_Offer.mapOf(input.get('cart'));
         List<String> roots = EsmHA_Offer.strs(t.get('rootIds'));
         String cartId = t.get('cartId') == null ? null : String.valueOf(t.get('cartId'));
-        if (cartId == null) { cartId = E.openForEdit(quoteId, roots); setAll(cartId, EsmHA_Offer.mapOf(cart.get('chosen')), EsmHA_Offer.mapOf(cart.get('owner'))); }
+        String backup = t.get('backupCartId') == null ? null : String.valueOf(t.get('backupCartId'));
+        if (cartId == null) {   // not tried in the preview: the untouched copy first, then the cart that is edited
+            backup = E.openForEdit(quoteId, roots);
+            cartId = E.openForEdit(quoteId, roots); setAll(cartId, EsmHA_Offer.mapOf(cart.get('chosen')), EsmHA_Offer.mapOf(cart.get('owner')));
+        }
         Map<String, Object> out = E.saveEdit(quoteId, cartId, roots);
-        return new Map<String, Object>{ 'target' => t.get('key'), 'replaced' => out.get('removedLines'), 'warning' => out.get('warning') };
+        return new Map<String, Object>{ 'target' => t.get('key'), 'replaced' => out.get('removedLines'), 'warning' => out.get('warning'), 'backupCartId' => backup };
     }
 
     /** Undo for one target: the offer's current lines there are edited back to the values they had before, through ESM. */
@@ -242,8 +258,14 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
                 ? [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteGroupId__c = :gid WITH USER_MODE]
                 : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteMemberId__c = :mid AND vlocity_cmt__QuoteGroupId__c = null WITH USER_MODE]) roots.add(l.Id);
         if (roots.isEmpty()) return new Map<String, Object>{ 'reverted' => false };
+        Map<String, Object> res = EsmHA_Offer.mapOf(input.get('result'));
+        if (res.get('backupCartId') != null) {   // the untouched copy goes back: the target is exactly as before
+            E.saveEdit(quoteId, String.valueOf(res.get('backupCartId')), roots);
+            return new Map<String, Object>{ 'reverted' => true, 'from' => 'copy' };
+        }
         String cartId = E.openForEdit(quoteId, roots);
-        setAll(cartId, EsmHA_Offer.mapOf(t.get('before')), EsmHA_Offer.mapOf(cart.get('owner')));
+        Map<String, Object> owners = EsmHA_Offer.mapOf(cart.get(cart.containsKey('ownerAll') ? 'ownerAll' : 'owner'));
+        setAll(cartId, EsmHA_Offer.mapOf(t.get('before')), owners);
         E.saveEdit(quoteId, cartId, roots);
         return new Map<String, Object>{ 'reverted' => true };
     }

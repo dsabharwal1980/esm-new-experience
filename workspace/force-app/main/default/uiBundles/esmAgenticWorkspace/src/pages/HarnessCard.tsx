@@ -18,7 +18,7 @@ type Props = {
   /** On the discounts card: open the Discounts panel for the quote (add, remove, approvals). */
   onManageDiscounts?: () => void;
   /** On the offers card: open a line in the working cart. */
-  onEditLine?: (lineId: string) => void;
+  onEditLine?: (lineId: string, row: { offer?: string; appliesTo?: string }) => void;
   onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
   /** A row of a catalogue list that can be used on this quote (for example a cart template): prepares that change. */
   onUseRow?: (capability: string, inputs: Record<string, unknown>, label: string) => void;
@@ -143,7 +143,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
                   <div className="min-w-0"><p className="truncate font-medium">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
                   <span className="flex shrink-0 items-center gap-3">
                     {it.value?.trim() && <span className="tabular-nums text-gray-700">{it.value}</span>}
-                    {onEditLine && result.capability === 'Quote_Lines' && (() => { const lid = ((result as any).data?.rows ?? [])[i]?.lineId; return lid ? <button className={btn.neutral} disabled={busy} onClick={() => onEditLine(lid)}>Edit in working cart</button> : null; })()}
+                    {onEditLine && result.capability === 'Quote_Lines' && (() => { const row = ((result as any).data?.rows ?? [])[i]; const lid = row?.lineId; return lid ? <button className={btn.neutral} disabled={busy} onClick={() => onEditLine(lid, { offer: row.offer, appliesTo: row.appliesTo })}>Edit in working cart</button> : null; })()}
                     {rowAction && onUseRow && it.title?.trim() && <button className={btn.neutral} disabled={busy} onClick={() => onUseRow(rowAction.capability, { [rowAction.input]: it.title }, `${rowAction.label}: ${it.title}`)}>{rowAction.label}</button>}
                   </span>
                 </div>

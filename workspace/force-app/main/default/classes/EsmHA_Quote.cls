@@ -117,8 +117,16 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             Map<String, Object> v = (Map<String, Object>) ((List<Object>) r.get('variants'))[0];
             List<String> settings = new List<String>();
             for (Object x : (List<Object>) v.get('settings')) if (x instanceof Map<String, Object>) settings.add(String.valueOf(((Map<String, Object>) x).get('label')) + ': ' + String.valueOf(((Map<String, Object>) x).get('value')));
+            // what the offer costs: the whole bundle (its components too), for every location the line covers
+            Integer n = v.get('count') == null ? 1 : Integer.valueOf(v.get('count'));
+            Decimal perR = EsmHarness.toDecimal(v.get('bundleRecurring')), perO = EsmHarness.toDecimal(v.get('bundleOneTime'));
+            if (perR == null) perR = EsmHarness.toDecimal(v.get('recurringNet'));
+            if (perO == null) perO = EsmHarness.toDecimal(v.get('oneTimeNet'));
+            Decimal mo = perR == null ? 0 : perR * n, ot = perO == null ? 0 : perO * n;
+            String price = EsmHarnessSettings.money(mo) + ' a month' + (ot != 0 ? ' · ' + EsmHarnessSettings.money(ot) + ' one-time' : '')
+                + (n > 1 ? ' (' + n + ' sites, ' + EsmHarnessSettings.money(perR == null ? 0 : perR) + ' a month each)' : '');
             rows.add(new Map<String, Object>{ 'lineId' => v.get('lineId'), 'offer' => r.get('name'), 'appliesTo' => v.get('member') != null ? v.get('member') : v.get('site'),
-                'sites' => v.get('count'), 'monthly' => v.get('recurringNet'), 'oneTime' => v.get('oneTimeNet'), 'monthlyTotal' => v.get('bundleRecurring'),
+                'price' => price, 'sites' => n, 'monthly' => mo, 'oneTime' => ot, 'monthlyEach' => perR, 'oneTimeEach' => perO,
                 'settings' => String.join(settings, ' · '), 'action' => v.get('action'), 'added' => v.get('createdDate') });
         }
         return new Map<String, Object>{ 'total' => s.get('total'), 'rows' => rows, 'recurringTotal' => s.get('recurringTotal'), 'oneTimeTotal' => s.get('oneTimeTotal') };

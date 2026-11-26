@@ -82,7 +82,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   // the quote's Discounts panel (the same as in Add products), opened from the discounts card
   const [discOpen, setDiscOpen] = useState(false);
   // a line already on the quote, opened in the working cart
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ lineId: string; offer?: string; appliesTo?: string } | null>(null);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
@@ -114,7 +114,24 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       else show(r as Answer);
     } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   };
-  const refreshBriefing = () => harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined);
+  // the answers on the page read the quote again whenever it changes, so none shows lines or prices that are gone
+  const answersRef = useRef<Answer[]>([]);
+  const refreshReads = () => {
+    answersRef.current.forEach((a) => {
+      const cap = a.result?.capability;
+      if (a.kind !== 'read' || !cap || a.result?.runId || a.result?.status === 'Question') return;
+      harness.read(quoteId, cap, (a.result?.inputs ?? {}) as Record<string, string>)
+        .then((n) => { if (n?.card) setAnswers((prev) => prev.map((p) => (p === a ? { ...n, understood: a.understood } : p))); })
+        .catch(() => undefined);
+    });
+  };
+  const refreshBriefing = () => { refreshReads(); return harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined); };
+  useEffect(() => {
+    // back to this tab (the quote may have changed in ESM or in another window): read it again
+    const back = () => { if (document.visibilityState === 'visible') refreshBriefing(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [quoteId]);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
   const refreshRuns = useCallback(() => harness.runs(quoteId).then(setRuns).catch(() => undefined), [quoteId]);
@@ -163,6 +180,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     } finally { setBusy(false); }
   };
 
+  useEffect(() => { answersRef.current = answers; }, [answers]);
   // follow ESM's background work (preparing, applying, undoing)
   useEffect(() => {
     const pending = answers.filter((a) => a.result?.runId && WORKING.has(a.result?.status ?? ''));
@@ -302,7 +320,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
 
       <div id="newest" className="scroll-mt-4" />
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
-      {editing && !adding && <EditLine key={editing} quoteId={quoteId} lineId={editing} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
+      {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && !editing && (<>
       {answers.map((a, i) => (
         <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}
@@ -312,7 +330,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
           onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
           onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
-          onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id) => setEditing(id)} />
+          onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id, row) => setEditing({ lineId: id, ...row })} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 

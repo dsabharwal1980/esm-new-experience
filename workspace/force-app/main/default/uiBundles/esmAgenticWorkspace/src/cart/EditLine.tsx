@@ -11,7 +11,7 @@ import { btn } from './ui';
  * A line already on the quote, opened in the working cart as in ESM: its settings, quantity, adjustments and promotions can be changed,
  * with the price waterfall. Saving goes to one review (save, check, undo), like everything else in the workspace.
  */
-export default function EditLine({ quoteId, lineId, onClose, onChanged }: { quoteId: string; lineId: string; onClose: () => void; onChanged: () => void }) {
+export default function EditLine({ quoteId, lineId, offer, appliesTo, onClose, onChanged }: { quoteId: string; lineId: string; offer?: string; appliesTo?: string; onClose: () => void; onChanged: () => void }) {
   const [ctx, setCtx] = useState<Context | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [edit, setEdit] = useState<QuoteLineProduct | null>(null);
@@ -24,7 +24,13 @@ export default function EditLine({ quoteId, lineId, onClose, onChanged }: { quot
       registerDiscounts((c.quoteAdjustments ?? []).filter((a) => a.kind === 'discount'));
       setCtx(c); setProducts(p.products);
       // the line opened: one site, or a group's sites
-      for (const qp of q.products) { const v = qp.variants.find((x) => x.lineId === lineId); if (v) { const n = v.groupId ? (v.count ?? 1) : 1; setEdit({ ...qp, lines: n, variants: [{ ...v, count: n }] }); return; } }
+      // ESM lists identical lines together (one line id per group): find the line itself, or the group that has its site
+      const site = (appliesTo ?? '').toLowerCase();
+      for (const qp of q.products) {
+        const v = qp.variants.find((x) => x.lineId === lineId)
+          ?? (offer && qp.name === offer ? qp.variants.find((x) => [x.member, x.site].some((m) => (m ?? '').toLowerCase() === site)) ?? qp.variants.find((x) => !x.groupId && (x.count ?? 1) > 1) : undefined);
+        if (v) { const n = v.groupId ? (v.count ?? 1) : 1; setEdit({ ...qp, lines: n, variants: [{ ...v, lineId, count: n, member: appliesTo ?? v.member, site: appliesTo ?? v.site }] }); return; }
+      }
       setError('That line is no longer on the quote.');
     }).catch((e) => setError(String(e.message ?? e)));
   }, [quoteId, lineId]);
