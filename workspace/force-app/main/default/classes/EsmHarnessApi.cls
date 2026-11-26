@@ -283,12 +283,12 @@ global with sharing class EsmHarnessApi {
      * approvals (no discount waiting), orders. Each step is done, the current one, or still to do.
      */
     public static Map<String, Object> path(Map<String, Object> ov) {
-        Integer sites = int(ov.get('sites')), notChecked = int(ov.get('notChecked')), lines = int(ov.get('rootLines')), carts = int(ov.get('openCarts')),
+        Integer sites = int(ov.get('sites')), notChecked = int(ov.get('notChecked')), lines = int(ov.get('rootLines')), carts = int(ov.get('waitingChanges')),
             rules = ov.get('ruleMessages') instanceof List<Object> ? ((List<Object>) ov.get('ruleMessages')).size() : int(ov.get('ruleMessages')), pending = int(ov.get('pendingDiscounts'));
         List<Object[]> steps = new List<Object[]>{
             new Object[]{ 'Sites', sites > 0, sites == 0 ? 'No sites yet' : (notChecked > 0 ? notChecked + ' without an access check' : sites + ' sites') },
             new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },
-            new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' working cart' + (carts == 1 ? '' : 's') + ' not applied' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
+            new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' change' + (carts == 1 ? '' : 's') + ' waiting for you to apply' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
             new Object[]{ 'Approvals', lines > 0 && pending == 0, pending > 0 ? pending + ' discount' + (pending == 1 ? '' : 's') + ' waiting' : 'Nothing waiting' },
             new Object[]{ 'Orders', false, 'Create final orders' } };
         List<Object> out = new List<Object>();

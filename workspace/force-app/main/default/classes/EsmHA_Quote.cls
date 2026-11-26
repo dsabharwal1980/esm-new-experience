@@ -46,6 +46,8 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             roots = (Integer) ar.get('n'); rec = nz((Decimal) ar.get('r')); ot = nz((Decimal) ar.get('o'));
         }
         Integer carts = [SELECT COUNT() FROM Quote WHERE vlocity_cmt__ParentQuoteId__c = :quoteId AND RecordType.DeveloperName = 'WorkingCart' WITH USER_MODE];
+        // what the seller sees: prepared changes waiting to be applied or discarded (a working cart is only where ESM priced one)
+        Integer waitingChanges = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c = 'Previewed' AND Option_Group__c = null WITH USER_MODE];
         Integer pending = 0, discounts = 0;
         for (vlocity_cmt__QuoteDiscount__c d : [SELECT vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 500]) {
             discounts++;
@@ -54,7 +56,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         Integer harnessOpen = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Previewed', 'Applying') WITH USER_MODE];
         return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Account.Name, 'status' => q.Status, 'priceList' => q.vlocity_cmt__PriceListId__r.Name,
             'sites' => sites, 'access' => access, 'notChecked' => notChecked, 'noAccess' => noAccess, 'groups' => groups, 'rootLines' => roots,
-            'recurringTotal' => rec.setScale(2), 'oneTimeTotal' => ot.setScale(2), 'openCarts' => carts, 'discounts' => discounts, 'pendingDiscounts' => pending,
+            'recurringTotal' => rec.setScale(2), 'oneTimeTotal' => ot.setScale(2), 'openCarts' => carts, 'waitingChanges' => waitingChanges, 'discounts' => discounts, 'pendingDiscounts' => pending,
             'ruleMessages' => ruleMessages(quoteId), 'openChanges' => harnessOpen };
     }
 
@@ -199,7 +201,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         List<Object> items = new List<Object>();
         items.add(item('Sites checked for access', (Integer) o.get('notChecked'), 'site not checked yet', 'sites not checked yet', 'Warn'));
         items.add(item('Sites with access', (Integer) o.get('noAccess'), 'site has no access', 'sites have no access', 'Warn'));
-        items.add(item('Working carts applied', (Integer) o.get('openCarts'), 'working cart not applied', 'working carts not applied', 'Warn'));
+        items.add(item('Prepared changes applied or discarded', (Integer) o.get('waitingChanges'), 'change waiting for you to apply', 'changes waiting for you to apply', 'Warn'));
         items.add(item('Discounts decided', (Integer) o.get('pendingDiscounts'), 'discount awaiting approval', 'discounts awaiting approval', 'Warn'));
         items.add(item('Rule messages cleared', (Integer) o.get('ruleMessages'), 'rule message', 'rule messages', 'Warn'));
         items.add(item('Lines on the quote', (Integer) o.get('rootLines') == 0 ? 1 : 0, 'no lines yet', 'no lines yet', 'Block'));
