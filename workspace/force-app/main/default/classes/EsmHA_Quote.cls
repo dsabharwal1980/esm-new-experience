@@ -54,10 +54,16 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             if (d.vlocity_cmt__ApprovalStatus__c == 'Submitted' || d.vlocity_cmt__ApprovalStatus__c == 'Pending') pending++;
         }
         Integer harnessOpen = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Previewed', 'Applying') WITH USER_MODE];
+        // the quote's orders, once created: the master order and its sub-orders (the last step of the path to order)
+        String masterOrder = null, orderStatus = null; Integer subOrders = 0;
+        for (Order o : [SELECT OrderNumber, Status, RecordType.DeveloperName FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 200]) {
+            if (o.RecordType.DeveloperName == 'MasterOrder') { if (masterOrder == null) { masterOrder = o.OrderNumber; orderStatus = o.Status; } }
+            else subOrders++;
+        }
         return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Account.Name, 'status' => q.Status, 'priceList' => q.vlocity_cmt__PriceListId__r.Name,
             'sites' => sites, 'access' => access, 'notChecked' => notChecked, 'noAccess' => noAccess, 'groups' => groups, 'rootLines' => roots,
             'recurringTotal' => rec.setScale(2), 'oneTimeTotal' => ot.setScale(2), 'openCarts' => carts, 'waitingChanges' => waitingChanges, 'discounts' => discounts, 'pendingDiscounts' => pending,
-            'ruleMessages' => ruleMessages(quoteId), 'openChanges' => harnessOpen };
+            'ruleMessages' => ruleMessages(quoteId), 'openChanges' => harnessOpen, 'masterOrder' => masterOrder, 'orderStatus' => orderStatus, 'subOrders' => subOrders };
     }
 
     /** Rule and validation messages ESM recorded for the quote (site check toolkit's results object, when installed). */
@@ -199,6 +205,9 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
     public static Map<String, Object> readiness(String quoteId) {
         Map<String, Object> o = overview(quoteId);
         List<Object> items = new List<Object>();
+        // the orders themselves, once created (master order, sub-orders and their status)
+        items.add(new Map<String, Object>{ 'label' => 'Orders', 'ok' => true, 'severity' => 'Info',
+            'detail' => o.get('masterOrder') == null ? 'Not created yet' : 'Order ' + o.get('masterOrder') + ' with ' + o.get('subOrders') + ' sub-order' + ((Integer) o.get('subOrders') == 1 ? '' : 's') + (o.get('orderStatus') == null ? '' : ' (' + o.get('orderStatus') + ')') });
         items.add(item('Sites checked for access', (Integer) o.get('notChecked'), 'site not checked yet', 'sites not checked yet', 'Warn'));
         items.add(item('Sites with access', (Integer) o.get('noAccess'), 'site has no access', 'sites have no access', 'Warn'));
         items.add(item('Prepared changes applied or discarded', (Integer) o.get('waitingChanges'), 'change waiting for you to apply', 'changes waiting for you to apply', 'Warn'));

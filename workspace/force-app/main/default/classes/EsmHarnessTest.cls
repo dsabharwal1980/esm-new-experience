@@ -390,9 +390,9 @@ private class EsmHarnessTest {
             Map<String, Object> q = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'Nothing like it', 'quantity' => 2 }, ctx());
             Test.stopTest();
             System.assertEquals('Verified', EsmHarness.load((Id) a.get('runId')).Status__c);
-            System.assertEquals('Question', p.get('status'), 'no promotion applied: asked');
-            System.assertEquals('Question', d.get('status'), 'nothing waiting for this approver: asked');
-            System.assertEquals('Question', q.get('status'));
+            System.assertEquals('Blocked', p.get('status'), 'no promotion applied: not prepared, and says why (nothing to choose)');
+            System.assertEquals('Blocked', d.get('status'), 'nothing waiting for this approver: not prepared, and says why');
+            System.assertEquals('Blocked', q.get('status'), 'an item that is not on the quote: not prepared, and says why');
         }
     }
 
@@ -430,7 +430,7 @@ private class EsmHarnessTest {
             Test.stopTest();
             System.assertEquals('Verified', EsmHarness.load((Id) o.get('runId')).Status__c);
             System.assert(String.valueOf(EsmHarness.load((Id) s.get('runId')).Message__c).contains('no final orders'), 'submitting needs orders first');
-            System.assertEquals('Question', q.get('status'), 'no approved discount: asked, not guessed');
+            System.assertEquals('Blocked', q.get('status'), 'no approved discount: not prepared, and says why (never guessed)');
         }
     }
 

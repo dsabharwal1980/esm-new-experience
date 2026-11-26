@@ -44,6 +44,7 @@ export default function Workspace() {
 }
 
 const CHIP_VIEW: Record<string, [string, Record<string, unknown>, string]> = {
+  Orders: ['Order_Readiness', {}, 'Show the orders and what stands before submitting them'],
   Sites: ['Site_Breakdown', { by: 'city' }, 'Show the sites by city'],
   Groups: ['Site_Breakdown', { by: 'group' }, 'Show the sites by quote group'],
   Monthly: ['Quote_Lines', {}, 'Which offers are on the quote, and what they cost'],
@@ -240,7 +241,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const ready = answers.find((a) => a.result?.status === 'Previewed');
   const status = busy ? 'Working on it…' : WORKING.has(answers[0]?.result?.status ?? '') ? 'ESM is working in the background…' : ready ? 'A change is ready for you to review' : briefing ? `Keeping ${briefing.quote.name} in view` : 'Reading the quote…';
 
-  const chips: [string, string][] = totals ? [['Sites', Number(totals.sites ?? 0).toLocaleString()], ['Groups', String((totals.groups ?? []).length)], ['Monthly', money(totals.recurringTotal)], ['One time', money(totals.oneTimeTotal)], ['Discounts', String(totals.discounts ?? 0)]] : [];
+  const chips: [string, string][] = totals ? [['Sites', Number(totals.sites ?? 0).toLocaleString()], ['Groups', String((totals.groups ?? []).length)], ['Monthly', money(totals.recurringTotal)], ['One time', money(totals.oneTimeTotal)], ['Discounts', String(totals.discounts ?? 0)], ...(totals.masterOrder ? [['Orders', String(totals.masterOrder)] as [string, string]] : [])] : [];
 
   /** A widget from the catalog: read it now (or ask for its inputs first) and show it on the canvas. */
   const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };

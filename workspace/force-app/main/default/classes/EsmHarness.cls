@@ -158,7 +158,12 @@ public with sharing class EsmHarness {
         List<Object> questions = null;
 
         Map<String, Object> grounded = runGround(c, vars, ctx);
-        if (grounded != null) { status = 'Question'; questions = (List<Object>) grounded.get('questions'); message = 'Needs ' + questions.size() + ' answer' + (questions.size() == 1 ? '' : 's') + ' before preparing'; }
+        if (grounded != null) { status = 'Question'; questions = (List<Object>) grounded.get('questions'); message = 'Needs ' + questions.size() + ' answer' + (questions.size() == 1 ? '' : 's') + ' before preparing';
+            // a "question" with nothing to choose (for example: that offer is not on those sites) cannot be answered: it is not prepared, and says why
+            Boolean answerable = false;
+            for (Object o : questions) { Map<String, Object> q = (Map<String, Object>) o; if (!(String.valueOf(q.get('kind')) == 'Fix' && (!(q.get('options') instanceof List<Object>) || ((List<Object>) q.get('options')).isEmpty()))) answerable = true; }
+            if (!answerable) { status = 'Blocked'; message = left(String.valueOf(((Map<String, Object>) questions[0]).get('prompt')), 255); questions = null; }
+        }
         if (status == 'Previewed') {
             checkResults.addAll(runChecks(c, 'before', vars, ctx));
             if (blocked(checkResults)) { status = 'Blocked'; message = firstBlock(checkResults); }

@@ -290,7 +290,8 @@ global with sharing class EsmHarnessApi {
             new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },
             new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' change' + (carts == 1 ? '' : 's') + ' waiting for you to apply' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
             new Object[]{ 'Approvals', lines > 0 && pending == 0, pending > 0 ? pending + ' discount' + (pending == 1 ? '' : 's') + ' waiting' : 'Nothing waiting' },
-            new Object[]{ 'Orders', false, 'Create final orders' } };
+            new Object[]{ 'Orders', ov.get('masterOrder') != null, ov.get('masterOrder') == null ? 'Create final orders'
+                : 'Orders ' + ov.get('masterOrder') + ' · ' + ov.get('subOrders') + ' sub-order' + (int(ov.get('subOrders')) == 1 ? '' : 's') + (ov.get('orderStatus') == null ? '' : ' (' + ov.get('orderStatus') + ')') } };
         List<Object> out = new List<Object>();
         Boolean currentSet = false;
         Integer left = 0;

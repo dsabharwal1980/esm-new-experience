@@ -20,11 +20,12 @@ export function Card({ icon, color, title, subtitle, actions, children, classNam
   icon: LucideIcon; color?: string; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
-    <section className={`grid content-start gap-3 rounded-xl border border-gray-200/70 bg-white p-5 shadow-xs ${className}`}>
-      <header className="flex items-center gap-3">
+    // one column that never grows past the card: long lines wrap or truncate inside it, and nothing is pushed off the screen
+    <section className={`grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 rounded-xl border border-gray-200/70 bg-white p-5 shadow-xs ${className}`}>
+      <header className="flex flex-wrap items-center gap-3">
         <IconTile icon={icon} color={color} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-bold">{title}</h2>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="text-base font-bold break-words">{title}</h2>
           {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
         </div>
         {actions}

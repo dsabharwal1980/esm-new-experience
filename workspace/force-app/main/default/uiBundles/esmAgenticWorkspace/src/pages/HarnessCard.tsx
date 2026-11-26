@@ -146,7 +146,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
             {card.items!.map((it, i) => (
               <li key={i} className="px-3 py-2">
                 <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0"><p className="truncate font-medium">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
+                  <div className="min-w-0"><p className="font-medium break-words">{it.title}</p>{it.subtitle?.trim() && <p className="text-xs text-gray-500">{it.subtitle}</p>}</div>
                   <span className="flex shrink-0 items-center gap-3">
                     {it.value?.trim() && <span className="tabular-nums text-gray-700">{it.value}</span>}
                     {onEditLine && result.capability === 'Quote_Lines' && (() => { const row = ((result as any).data?.rows ?? [])[i]; const lid = row?.lineId; return lid ? <button className={btn.neutral} disabled={busy} onClick={() => onEditLine(lid, { offer: row.offer, appliesTo: row.appliesTo })}>Edit in working cart</button> : null; })()}
@@ -175,10 +175,10 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
         </div>
       )}
 
-      {(status === 'Previewed' || status === 'Verified' || status === 'Mismatch' || link?.url) && (
+      {(status === 'Previewed' || status === 'Question' || status === 'Verified' || status === 'Mismatch' || link?.url) && (
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3">
           {link?.url && <a href={link.url} target="_blank" rel="noreferrer" className="mr-auto inline-flex items-center gap-1 text-xs text-brand hover:underline">Open quote <ExternalLink className="size-3.5" /></a>}
-          {status === 'Previewed' && onDiscard && <button className={btn.neutral} disabled={busy} onClick={onDiscard}>Discard</button>}
+          {(status === 'Previewed' || status === 'Question') && onDiscard && <button className={btn.neutral} disabled={busy} onClick={onDiscard} title={status === 'Question' ? 'Not now: nothing is prepared or changed' : undefined}>Discard</button>}
           {/* out of date: it is prepared again from its record, never applied as it is */}
           {status === 'Previewed' && result.stale && result.canPrepareAgain && onPrepareAgain && <button className={btn.brand} disabled={busy} onClick={onPrepareAgain}>{busy && <Loader2 className="size-4 animate-spin" />}Prepare again</button>}
           {status === 'Previewed' && !result.stale && onOpenInCart && <button className={btn.neutral} disabled={busy} onClick={onOpenInCart} title="Open its working cart to change settings, components, quantity, prices or promotions">Open in working cart</button>}

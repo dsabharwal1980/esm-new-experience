@@ -87,6 +87,8 @@ public with sharing class EsmHarnessView {
             stat(c, 'This change', '+' + EsmHarnessSettings.money(addR) + ' a month' + (addO != 0 ? ' · +' + EsmHarnessSettings.money(addO) + ' one-time' : ''),
                 String.join(new List<String>{ each == null ? '' : each, left == null ? '' : left }, ' · ').removeStart(' · ').removeEnd(' · '));
         }
+        // a change that is not on the quote and will not be (discarded, undone, not prepared) shows what it was, not a before and after
+        if (new Set<String>{ 'Discarded', 'Undone', 'Blocked', 'Failed', 'Answered', 'Superseded', 'No change' }.contains(status)) after = null;
         if (after != null) {
             c.hasComparison = true;
             c.nowRecurring = EsmHarnessSettings.money(before) + ' a month';
