@@ -8,6 +8,8 @@ import SavedViews from './SavedViews';
 import ShareDialog from './ShareDialog';
 import OptionsBoard from './OptionsBoard';
 import DesignCanvas, { type Design } from './DesignCanvas';
+import CatalogueDrawer, { type CatalogueAction } from './CatalogueDrawer';
+import WorkingCart from './WorkingCart';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels, TopBar } from './Shell';
@@ -26,12 +28,12 @@ import { MapPin, X } from 'lucide-react';
 export default function Workspace() {
   const [params, setParams] = useSearchParams();
   const quoteId = params.get('quoteId') ?? params.get('c__quoteId') ?? '';
-  const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId, design: o.design || o.widget ? '1' : '', widget: o.widget, job: o.job, compare: o.compare ? '1' : '' }).filter(([, v]) => !!v)) as Record<string, string>);
+  const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId, design: o.design || o.widget ? '1' : '', widget: o.widget, job: o.job, compare: o.compare ? '1' : '', form: o.form, values: o.values ? JSON.stringify(o.values) : '' }).filter(([, v]) => !!v)) as Record<string, string>);
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
       <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1' })} />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
         : <MyDay onOpen={open} />}
     </div>
   );
@@ -57,7 +59,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money}`;
 }
 
-function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, onHome }: { quoteId: string; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
+function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, initialForm, initialValues, onHome }: { quoteId: string; initialForm?: string; initialValues?: Record<string, string>; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -70,6 +72,10 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   useEffect(() => { selection.set([]); return () => selection.set([]); }, [quoteId]);
   const [error, setError] = useState('');
   const [form, setForm] = useState<Capability | null>(null);
+  const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
+  // the working cart card: an offer being configured and priced before it goes onto the sites
+  const [wcOffer, setWcOffer] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
@@ -174,12 +180,20 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };
   /** A job: its steps in order, each an ordinary read, or the document or options flow. */
   const startJob = (j: Job) => runSteps(j.steps);
+  /** A row used from the catalogue: its form opens filled in, or the change is prepared (and priced) for review; nothing is applied. */
+  const applyCatalogue = (a: CatalogueAction) => {
+    setCatalogueOpen(false);
+    if (a.kind === 'prepare') run(() => harness.prepare(quoteId, a.capability, a.inputs), a.label);
+    else if (a.kind === 'form' && a.capability === 'Add_Offer_To_Sites' && a.values.offer) setWcOffer(a.values.offer);
+    else if (a.kind === 'form') { const c = catalog.find((x) => x.name === a.capability); if (c) { setFormInitial(a.values); setForm(c); } }
+  };
   // chosen on My day before the quote was open: carry it out here once, when the catalog is loaded
   const carried = useRef(false);
   useEffect(() => {
     if (carried.current || catalog.length === 0) return;
     if (initialWidget && design) { carried.current = true; const c = catalog.find((x) => x.name === initialWidget); if (c) addWidget(c); }
     else if (initialJob) { carried.current = true; harness.jobs().then((js) => { const j = js.find((x) => x.name === initialJob); if (j) startJob(j); }).catch(() => undefined); }
+    else if (initialForm) { carried.current = true; if (initialForm === 'Add_Offer_To_Sites' && initialValues?.offer) setWcOffer(initialValues.offer); else { const c = catalog.find((x) => x.name === initialForm); if (c) { setFormInitial(initialValues); setForm(c); } } }
     else if (initialCompare) { carried.current = true; const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } }
   }, [catalog, design]);
   // a step that needs input opens its form; the rest of the job carries on after it
@@ -196,7 +210,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     }
   };
   const left = (
-    <RailPanel firstLabel="This quote" first={
+    <RailPanel firstLabel="This quote" onCatalogue={() => setCatalogueOpen(true)} first={
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4"><SitePicker quoteId={quoteId} picked={picked.ids} onChange={pick} />
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
@@ -276,6 +290,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
+      {wcOffer && <WorkingCart key={wcOffer} quoteId={quoteId} offer={wcOffer} onClose={() => setWcOffer(null)}
+        onReview={(answer, label) => { setWcOffer(null); show(answer); setThread((t) => [...t, { q: label, a: oneLine(answer), at: Date.now() }]); refreshRuns(); }} />}
       {answers.map((a, i) => (
         <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}
           onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
@@ -290,7 +306,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       <Card icon={LayoutGrid} title="What I can do" subtitle={`${changes.length} changes · ${views.length} views, from the definitions`}>
         <div className="grid gap-2 sm:grid-cols-2">
           {(showAll ? [...changes, ...views] : changes.slice(0, 4)).map((c) => (
-            <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => setForm(c)}>
+            <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => (c.name === 'Add_Offer_To_Sites' ? setCatalogueOpen(true) : setForm(c))}>
               <span className="block font-medium">{c.label}</span><span className="block text-xs leading-snug text-gray-500">{c.description}</span>
             </button>
           ))}
@@ -323,10 +339,11 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
   return (
     <>
-      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} />
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} openRight={answers.length} />
+      {catalogueOpen && <CatalogueDrawer quoteId={quoteId} quoteName={briefing?.quote.name} onClose={() => setCatalogueOpen(false)} onAction={applyCatalogue} />}
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
-        <CapabilityForm capability={form} quoteId={quoteId} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setCompareForm(false); setJobRest(null); }}
+        <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); }}
           onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
           onRun={async (inputs) => { const c = form; setForm(null); await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
             if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />

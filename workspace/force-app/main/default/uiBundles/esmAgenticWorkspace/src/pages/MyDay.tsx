@@ -4,6 +4,7 @@ import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './Documen
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
+import CatalogueDrawer from './CatalogueDrawer';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -12,14 +13,15 @@ import { harness } from '@/api/harness';
  * quote that needs the person (what needs doing, the monthly amount), and a box to ask about any quote. Built from the harness records,
  * ESM's discount approvals and the defined quote checks: a new check adds a new kind of item without code.
  */
-export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: string; design?: boolean; widget?: string; job?: string; compare?: boolean };
+export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: string; design?: boolean; widget?: string; job?: string; compare?: boolean; form?: string; values?: Record<string, string> };
 
 const NOUN: Record<InboxItem['kind'], string> = { waiting: 'waiting for you', working: 'ESM is working on it', approval: 'discount approval', attention: 'needs a look' };
 
 export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   // a widget, job, new artifact or options chosen here first asks which quote it is for
-  const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean } | null>(null);
+  const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean; form?: string; values?: Record<string, string>; label?: string } | null>(null);
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [pickSearch, setPickSearch] = useState('');
   const [pickQuotes, setPickQuotes] = useState<QuoteRow[] | null>(null);
   useEffect(() => {
@@ -207,7 +209,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onClick={() => setPickFor(null)}>
       <div className="grid w-96 gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
         <p className="font-semibold">Which quote is it for?</p>
-        <p className="text-xs text-gray-500">{pickFor.widget ? 'The widget is added to a new canvas on that quote.' : pickFor.job ? 'The job starts on that quote.' : pickFor.compare ? 'The options are prepared on that quote.' : 'A new canvas opens on that quote.'}</p>
+        <p className="text-xs text-gray-500">{pickFor.label ? `${pickFor.label}: the form opens on that quote, filled in.` : pickFor.widget ? 'The widget is added to a new canvas on that quote.' : pickFor.job ? 'The job starts on that quote.' : pickFor.compare ? 'The options are prepared on that quote.' : 'A new canvas opens on that quote.'}</p>
         <input autoFocus value={pickSearch} onChange={(e) => setPickSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 px-2 py-1.5" />
         <ul className="grid max-h-72 gap-0.5 overflow-y-auto">
           {pickQuotes === null && <li className="px-2 py-1 text-xs text-gray-500">Loading…</li>}
@@ -221,5 +223,12 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       </div>
     </div>
   );
-  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} /></>;
+  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} onCatalogue={() => setCatalogueOpen(true)} />} center={center} right={right} openRight={thread.length} />
+    {catalogueOpen && <CatalogueDrawer onClose={() => setCatalogueOpen(false)} onAction={(a) => {
+      setCatalogueOpen(false);
+      if (a.kind === 'openQuote') { onOpen({ quoteId: a.quoteId, ask: a.ask }); return; }
+      // used from My day: choose the quote, then the form opens there filled in
+      setPickSearch(''); setPickQuotes(null);
+      setPickFor(a.kind === 'form' ? { form: a.capability, values: a.values, label: a.label } : { form: a.capability, values: Object.fromEntries(Object.entries(a.inputs).map(([k, v]) => [k, String(v)])), label: a.label });
+    }} />}</>;
 }

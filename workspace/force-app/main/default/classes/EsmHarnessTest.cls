@@ -762,6 +762,60 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void theCatalogueListsWhatIsAvailable() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
+            for (String k : new List<String>{ 'promotions', 'discounts' }) {
+                Map<String, Object> c = EsmHarnessApi.handle('GET', 'catalogue', new Map<String, String>{ 'quoteId' => qid, 'kind' => k }, null);
+                System.assertEquals(k, c.get('kind'));
+                System.assertNotEquals(null, c.get('rows'));
+            }
+            Map<String, Object> mine = EsmHarnessApi.handle('GET', 'catalogue', new Map<String, String>{ 'kind' => 'discounts' }, null);
+            Test.stopTest();
+            System.assertEquals(false, mine.get('onQuote'), 'on My day the discounts are across the quotes');
+            Map<String, List<String>> f = EsmHarnessApi.filterable('{"Details":[{"attributefilterable__c":true,"attributedisplayname__c":"Access speed","attributeRunTimeInfo":{"values":[{"value":"1 Gbps"},{"value":"10 Gbps"}]}},{"attributefilterable__c":false,"attributedisplayname__c":"Term"}]}');
+            System.assertEquals(new List<String>{ '1 Gbps', '10 Gbps' }, f.get('Access speed'), 'only filterable attributes, with their values');
+            System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'settingsof', new Map<String, String>{ 'offer' => 'BT Net Managed' }, null).get('settings'));
+        }
+    }
+
+    @IsTest static void theWorkingCartConfiguresPricesAndDiscards() {
+        System.runAs(me()) {
+            fakes();
+            EsmCartApi.mockAppliedPromotions = new List<Object>();
+            Id qid = quote().Id;
+            Test.startTest();
+            Map<String, Object> st = EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), new Map<String, Object>{ 'quoteId' => qid, 'op' => 'start', 'offer' => 'BT Net Managed' });
+            String cart = (String) st.get('cartId'), rootId = (String) st.get('rootLineId');
+            System.assertNotEquals(null, cart, 'a working cart of its own');
+            System.assertEquals('BT Net Managed', st.get('offer'));
+            Map<String, Object> base = new Map<String, Object>{ 'quoteId' => qid, 'cartId' => cart, 'rootLineId' => rootId };
+            Map<String, Object> b = new Map<String, Object>(base); b.putAll(new Map<String, Object>{ 'op' => 'set', 'code' => 'BT_ATTR_RESILIENCE', 'value' => 'Dual' });
+            EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            b = new Map<String, Object>(base); b.putAll(new Map<String, Object>{ 'op' => 'promotion', 'promotionId' => 'a4YWs000002qZJtMAM', 'on' => true });
+            EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            b.put('on', false); EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            b = new Map<String, Object>(base); b.putAll(new Map<String, Object>{ 'op' => 'adjust', 'charge' => 'monthly', 'method' => 'percent', 'value' => -10 });
+            Map<String, Object> adj = EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            System.assertEquals(null, adj.get('error'), 'adjust: ' + adj.get('error'));
+            List<Object> adjs = (List<Object>) adj.get('adjustments');
+            if (adjs != null && !adjs.isEmpty()) {
+                b = new Map<String, Object>(base); b.putAll(new Map<String, Object>{ 'op' => 'unadjust', 'adjustmentId' => ((Map<String, Object>) adjs[0]).get('id') });
+                EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            }
+            b = new Map<String, Object>(base); b.put('op', 'state'); System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b).get('settings'));
+            b = new Map<String, Object>(base); b.put('op', 'discard');
+            Map<String, Object> d = EsmHarnessApi.handle('POST', 'wc', new Map<String, String>(), b);
+            Test.stopTest();
+            System.assertEquals(true, d.get('discarded'));
+            Boolean failed = false;
+            try { EsmHarnessCart.start(qid, 'No such offer'); } catch (EsmHarnessCart.CartException e) { failed = true; }
+            System.assert(failed, 'an offer that is not in the catalogue says so');
+        }
+    }
+
     @IsTest static void discountNeedsApprovalAndCanBeUndone() {
         System.runAs(me()) {
             fakes();

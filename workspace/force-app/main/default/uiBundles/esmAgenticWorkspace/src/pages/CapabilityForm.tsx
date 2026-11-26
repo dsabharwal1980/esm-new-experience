@@ -2,18 +2,18 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { btn } from './ui';
 import { harness, type Capability, type Choices } from '@/api/harness';
-import { OfferPicker, SitesPicker } from './FormPickers';
+import { OfferPicker, PromotionPicker, SettingsPicker, SitesPicker } from './FormPickers';
 
 /**
  * A form built from the capability's definition: one field per declared input, in plain words. Nothing here is specific to a
  * capability, so a new definition appears here without new code. Values are checked by the harness, which asks when unsure.
  */
-export default function CapabilityForm({ capability, quoteId, busy, onClose, onRun, onOptions, compareDefault }: { capability: Capability; quoteId?: string; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void; compareDefault?: boolean;
+export default function CapabilityForm({ capability, quoteId, initial, busy, onClose, onRun, onOptions, compareDefault }: { capability: Capability; quoteId?: string; initial?: Record<string, string>; busy?: boolean; onClose: () => void; onRun: (inputs: Record<string, unknown>) => void; compareDefault?: boolean;
   onOptions?: (inputs: Record<string, unknown>, vary: string, values: string[]) => void }) {
   const [compare, setCompare] = useState(!!compareDefault);
   const [vary, setVary] = useState('');
   const [alts, setAlts] = useState<string[]>(['', '', '']);
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(initial ?? {});
   // what the quote has, so offers and sites are chosen rather than typed from memory
   const [choices, setChoices] = useState<Choices | null>(null);
   useEffect(() => { if (quoteId) harness.choices(quoteId).then(setChoices).catch(() => setChoices(null)); }, [quoteId]);
@@ -59,6 +59,10 @@ export default function CapabilityForm({ capability, quoteId, busy, onClose, onR
               <span className="text-sm font-medium text-slate-800">{label(d.name)}{d.required ? ' *' : ''}</span>
               {quoteId && OFFER_INPUTS.has(d.name) ? (
                 <OfferPicker quoteId={quoteId} choices={choices} withComponents={d.name !== 'offer'} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
+              ) : d.name === 'settings' && inputs.some((x) => x.name === 'offer') ? (
+                <SettingsPicker offer={values.offer ?? ''} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
+              ) : d.name === 'promotion' ? (
+                <PromotionPicker quoteId={quoteId} offer={values.offer ?? ''} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
               ) : quoteId && d.name === 'sites' ? (
                 <SitesPicker quoteId={quoteId} choices={choices} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} emptyMeans={d.required ? undefined : 'all sites'} />
               ) : d.options && d.options.length > 0 ? (

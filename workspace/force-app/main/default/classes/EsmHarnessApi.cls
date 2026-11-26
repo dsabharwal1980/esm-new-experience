@@ -44,6 +44,8 @@ global with sharing class EsmHarnessApi {
                 if (a == 'jobs') return jobs();
                 if (a == 'sites') return sites(params.get('quoteId'), params.get('search'));
                 if (a == 'choices') return choices(params.get('quoteId'));
+                if (a == 'catalogue') return catalogue(params.get('quoteId'), params.get('kind'));
+                if (a == 'settingsof') return settingsOf(params.get('offer'));
                 if (a == 'offersearch') return new Map<String, Object>{ 'offers' => String.isBlank(params.get('q')) || params.get('q').trim().length() < 2 ? new List<Object>() : (List<Object>) EsmHarnessEsm.svc.catalogSearch(params.get('quoteId'), params.get('q').trim(), 15) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
@@ -64,6 +66,17 @@ global with sharing class EsmHarnessApi {
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
                 if (a == 'saveartifact') return EsmHarnessViews.saveArtifact(quoteId, String.isBlank(str(body.get('id'))) ? null : (Id) str(body.get('id')), str(body.get('name')), body.get('widgets'), body.get('allQuotes') == true);
+                if (a == 'wc') {   // the working cart: start, configure, promote, adjust, discard (nothing reaches the quote)
+                    String op = str(body.get('op')), cart = str(body.get('cartId')), rootId = str(body.get('rootLineId'));
+                    if (op == 'start') return EsmHarnessCart.start(quoteId, str(body.get('offer')));
+                    if (op == 'state') return EsmHarnessCart.state(quoteId, cart, rootId);
+                    if (op == 'set') return EsmHarnessCart.setValue(quoteId, cart, rootId, str(body.get('code')), str(body.get('value')));
+                    if (op == 'promotion') return EsmHarnessCart.promotion(quoteId, cart, rootId, str(body.get('promotionId')), body.get('on') == true);
+                    if (op == 'adjust') return EsmHarnessCart.adjust(quoteId, cart, rootId, str(body.get('charge')), str(body.get('method')), EsmHarness.toDecimal(body.get('value')));
+                    if (op == 'unadjust') return EsmHarnessCart.removeAdjustment(quoteId, cart, rootId, str(body.get('adjustmentId')));
+                    if (op == 'discard') return EsmHarnessCart.discard(quoteId, cart);
+                    throw new EsmHarness.HarnessException('Unknown working cart step ' + op);
+                }
                 if (a == 'openview') {
                     Map<String, Object> r = EsmHarnessViews.recipe((Id) str(body.get('id')));
                     // an artifact with several widgets: each one read again, live
@@ -338,6 +351,105 @@ global with sharing class EsmHarnessApi {
             out.add(new Map<String, Object>{ 'id' => m.Id, 'name' => String.isBlank(m.vlocity_cmt__Title__c) ? m.Name : m.vlocity_cmt__Title__c,
                 'street' => String.join(new List<String>{ m.vlocity_cmt__Address1__c == null ? '' : m.vlocity_cmt__Address1__c, m.Name == null ? '' : m.Name }, ' ').trim(), 'city' => m.vlocity_cmt__City__c, 'postcode' => m.vlocity_cmt__PostalCode__c, 'group' => m.vlocity_cmt__QuoteGroupId__r.Name });
         return new Map<String, Object>{ 'groups' => groups, 'sites' => out, 'total' => [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE] };
+    }
+
+    /**
+     * The catalogue drawer: what is available to sell, with what is already on the open quote marked. Products, promotions and cart
+     * templates come from ESM (the price list of the open quote, or of the person's latest quote on My day); discounts are the quote's own,
+     * or the discount approvals across the person's quotes on My day. Read with the person's own access; nothing is changed.
+     */
+    public static Map<String, Object> catalogue(String quoteId, String kind) {
+        String k = String.isBlank(kind) ? 'products' : kind;
+        Id me = UserInfo.getUserId();
+        String ctx = quoteId;
+        if (String.isBlank(ctx) && k != 'discounts') {
+            List<Quote> latest = [SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND vlocity_cmt__ParentQuoteId__c = null AND OwnerId = :me WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 1];
+            if (!latest.isEmpty()) ctx = latest[0].Id;
+        }
+        Set<String> onQuote = new Set<String>();
+        if (String.isNotBlank(quoteId)) for (AggregateResult ar : [SELECT Product2.Name n FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE GROUP BY Product2.Name LIMIT 500]) onQuote.add(String.valueOf(ar.get('n')));
+        List<Object> rows = new List<Object>();
+        if (k == 'products') {
+            List<Object> catalog = ctx == null ? new List<Object>() : (List<Object>) EsmCartApi.getCatalog(ctx, null).get('products');
+            // the attributes ESM marks as filterable, with their allowed values, per offer (for the catalogue's filters)
+            Set<Id> pids = new Set<Id>();
+            for (Object o : catalog) { Object pid = ((Map<String, Object>) o).get('id'); if (pid != null) pids.add((Id) String.valueOf(pid)); }
+            Map<Id, Map<String, List<String>>> filtersOf = new Map<Id, Map<String, List<String>>>();
+            for (Product2 pr : [SELECT Id, vlocity_cmt__JSONAttribute__c FROM Product2 WHERE Id IN :pids WITH USER_MODE]) filtersOf.put(pr.Id, filterable(pr.vlocity_cmt__JSONAttribute__c));
+            for (Object o : catalog) {
+                Map<String, Object> p = (Map<String, Object>) o;
+                rows.add(new Map<String, Object>{ 'name' => p.get('name'), 'family' => p.get('family') == null || p.get('family') == 'None' ? 'Other' : p.get('family'), 'description' => p.get('description'),
+                    'code' => p.get('code'), 'monthly' => p.get('recurring'), 'oneTime' => p.get('oneTime'), 'onQuote' => onQuote.contains(String.valueOf(p.get('name'))),
+                    'filters' => p.get('id') == null ? null : filtersOf.get((Id) String.valueOf(p.get('id'))) });
+            }
+        } else if (k == 'promotions') {
+            Map<Id, List<String>> offersOf = new Map<Id, List<String>>();
+            for (vlocity_cmt__PromotionItem__c i : [SELECT vlocity_cmt__PromotionId__c, vlocity_cmt__ProductId__r.Name FROM vlocity_cmt__PromotionItem__c WHERE vlocity_cmt__PromotionId__r.vlocity_cmt__IsActive__c = true WITH USER_MODE LIMIT 1000]) {
+                if (!offersOf.containsKey(i.vlocity_cmt__PromotionId__c)) offersOf.put(i.vlocity_cmt__PromotionId__c, new List<String>());
+                if (i.vlocity_cmt__ProductId__r.Name != null) offersOf.get(i.vlocity_cmt__PromotionId__c).add(i.vlocity_cmt__ProductId__r.Name);
+            }
+            for (vlocity_cmt__Promotion__c p : [SELECT Id, Name, vlocity_cmt__Code__c, vlocity_cmt__Description__c, vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__EffectiveEndDate__c FROM vlocity_cmt__Promotion__c WHERE vlocity_cmt__IsActive__c = true WITH USER_MODE ORDER BY Name LIMIT 200]) {
+                List<String> offers = offersOf.containsKey(p.Id) ? offersOf.get(p.Id) : new List<String>();
+                Boolean fits = false; for (String o : offers) if (onQuote.contains(o)) fits = true;
+                rows.add(new Map<String, Object>{ 'name' => p.Name, 'code' => p.vlocity_cmt__Code__c, 'description' => p.vlocity_cmt__Description__c, 'offers' => offers, 'from' => p.vlocity_cmt__EffectiveStartDate__c == null ? null : p.vlocity_cmt__EffectiveStartDate__c.date(),
+                    'until' => p.vlocity_cmt__EffectiveEndDate__c == null ? null : p.vlocity_cmt__EffectiveEndDate__c.date(), 'onQuote' => fits });
+            }
+        } else if (k == 'templates') {
+            if (ctx != null) for (Map<String, Object> t : EsmHarnessEsm.svc.templates(ctx, null)) {
+                List<String> products = new List<String>();
+                if (t.get('products') instanceof List<Object>) for (Object p : (List<Object>) t.get('products')) products.add(String.valueOf(((Map<String, Object>) p).get('name')));
+                rows.add(new Map<String, Object>{ 'name' => t.get('name'), 'category' => t.get('category'), 'description' => t.get('description'), 'products' => products, 'monthly' => t.get('recurring'), 'oneTime' => t.get('oneTime') });
+            }
+        } else if (k == 'discounts') {
+            if (String.isNotBlank(quoteId)) {
+                Map<String, Object> r = read(quoteId, 'Quote_Discounts', new Map<String, Object>(), null, null);
+                Object data = ((Map<String, Object>) r.get('result')).get('data');
+                if (data instanceof Map<String, Object> && ((Map<String, Object>) data).get('rows') instanceof List<Object>) rows.addAll((List<Object>) ((Map<String, Object>) data).get('rows'));
+            } else {
+                for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name, vlocity_cmt__QuoteId__c, vlocity_cmt__QuoteId__r.Name, vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c
+                                                        WHERE vlocity_cmt__QuoteId__r.OwnerId = :me WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 50])
+                    rows.add(new Map<String, Object>{ 'name' => d.Name, 'quoteId' => d.vlocity_cmt__QuoteId__c, 'quoteName' => d.vlocity_cmt__QuoteId__r.Name, 'approval' => d.vlocity_cmt__ApprovalStatus__c,
+                        'status' => d.vlocity_cmt__ApprovalStatus__c == 'Approved' ? 'Approved' : d.vlocity_cmt__ApprovalStatus__c == 'Rejected' ? 'Rejected' : d.vlocity_cmt__ApprovalStatus__c == null ? 'Not sent for approval' : 'Waiting for approval' });
+            }
+        }
+        return new Map<String, Object>{ 'kind' => k, 'rows' => rows, 'count' => rows.size(), 'onQuote' => String.isNotBlank(quoteId) };
+    }
+
+    /** An offer's filterable attributes (as ESM marks them) and their allowed values: { "Access speed" => [100 Mbps, 1 Gbps, 10 Gbps] }. */
+    @TestVisible static Map<String, List<String>> filterable(String jsonAttribute) {
+        Map<String, List<String>> out = new Map<String, List<String>>();
+        if (String.isBlank(jsonAttribute)) return out;
+        Object parsed;
+        try { parsed = JSON.deserializeUntyped(jsonAttribute); } catch (Exception e) { return out; }
+        if (!(parsed instanceof Map<String, Object>)) return out;
+        for (Object cat : ((Map<String, Object>) parsed).values()) {
+            if (!(cat instanceof List<Object>)) continue;
+            for (Object o : (List<Object>) cat) {
+                if (!(o instanceof Map<String, Object>)) continue;
+                Map<String, Object> a = (Map<String, Object>) o;
+                if (a.get('attributefilterable__c') != true || a.get('ishidden__c') == true) continue;
+                String label = String.valueOf(a.get('attributedisplayname__c')).trim();
+                if (label.length() > 1) label = label.substring(0, 1).toUpperCase() + label.substring(1).toLowerCase();   // "Contract Term" and "Contract term" are one filter
+                List<String> values = new List<String>();
+                Object rt = a.get('attributeRunTimeInfo');
+                if (rt instanceof Map<String, Object> && ((Map<String, Object>) rt).get('values') instanceof List<Object>)
+                    for (Object v : (List<Object>) ((Map<String, Object>) rt).get('values')) if (v instanceof Map<String, Object>) values.add(String.valueOf(((Map<String, Object>) v).get('value')));
+                if (values.isEmpty() && a.get('value__c') != null) values.add(String.valueOf(a.get('value__c')));
+                if (String.isNotBlank(label) && label != 'null' && !values.isEmpty()) out.put(label, values);
+            }
+        }
+        return out;
+    }
+
+    /** The settings of an offer and their allowed values, so a form offers them to choose (nothing to type). */
+    public static Map<String, Object> settingsOf(String offer) {
+        List<Object> out = new List<Object>();
+        if (String.isNotBlank(offer)) {
+            List<Product2> ps = [SELECT Id FROM Product2 WHERE Name = :offer.trim() AND IsActive = true WITH USER_MODE LIMIT 1];
+            if (!ps.isEmpty()) for (EsmCwSettings.Setting st : EsmCwSettings.of(ps[0].Id)) if (st.values.size() > 1)
+                out.add(new Map<String, Object>{ 'label' => st.label, 'values' => st.values, 'default' => st.defaultValue });
+        }
+        return new Map<String, Object>{ 'offer' => offer, 'settings' => out };
     }
 
     /** What a form can offer to choose from on this quote: its offers and components, quote groups, towns and access types, with how many sites each. */

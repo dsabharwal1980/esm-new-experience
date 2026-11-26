@@ -593,6 +593,7 @@ public with sharing class EsmHarness {
                 else if (t == 'list') v = v instanceof List<Object> ? v : (Object) splitList(String.valueOf(v));
                 else if (t == 'date') v = String.valueOf(Date.valueOf(String.valueOf(v)));
                 else if (t == 'rows') v = v instanceof List<Object> ? v : JSON.deserializeUntyped(String.valueOf(v));
+                else if (t == 'object') v = v instanceof Map<String, Object> ? v : JSON.deserializeUntyped(String.valueOf(v));
                 else v = String.valueOf(v).trim();
             } catch (Exception e) { problems.add(n + ' must be a ' + t); continue; }
             if (d.get('options') instanceof List<Object> && !((List<Object>) d.get('options')).isEmpty()) {

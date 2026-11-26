@@ -57,12 +57,23 @@ export type Briefing = { quote: QuoteRow; lead: string; currency?: string; overv
 
 /* ---------- the sites the person selected on the quote: sent with every request, so "these sites" means them ---------- */
 let selected: string[] = [];
+export type CatalogueRow = { name: string; filters?: Record<string, string[]> | null; family?: string; category?: string; description?: string; code?: string; monthly?: number; oneTime?: number; onQuote?: boolean; offers?: string[]; products?: string[]; from?: string; until?: string; status?: string; approval?: string; approver?: string; amount?: string; appliesTo?: string; quoteId?: string; quoteName?: string };
+export type TrailStep = { label: string; how?: string; amount: number; running?: number; kind?: string };
+export type WorkingCartState = { quoteId: string; cartId: string; rootLineId: string; offer: string; productId: string; message?: string | null;
+  settings: { code: string; label: string; values: string[]; value?: string; default?: string; changed?: boolean }[];
+  monthly: number; oneTime: number; monthlyTrail: TrailStep[]; oneTimeTrail: TrailStep[];
+  components: { lineId: string; name: string; monthly?: number; oneTime?: number }[];
+  promotions: { id: string; name: string; description?: string; applied: boolean }[];
+  adjustments: { id: string; value: number; amount?: number; charge: 'monthly' | 'oneTime' }[] };
 export type Choices = { offers: { name: string; lines: number }[]; components: { name: string; lines: number }[]; cities: { name: string; sites: number }[]; access: { name: string; sites: number }[]; groups: { id: string; name: string; sites: number }[]; total: number };
 export const selection = { get: () => selected, set: (ids: string[]) => { selected = ids; } };
 export type SiteRowLite = { id: string; name: string; street?: string; city?: string; postcode?: string; group?: string };
 
 /* ---------- calls ---------- */
 export const harness = {
+  catalogue: (quoteId: string | undefined, kind: string) => call<{ kind: string; rows: CatalogueRow[]; count: number }>('GET', `/catalogue?quoteId=${quoteId ?? ''}&kind=${kind}`),
+  settingsOf: (offer: string) => call<{ settings: { label: string; values: string[]; default?: string }[] }>('GET', `/settingsof?offer=${encodeURIComponent(offer)}`),
+  wc: (body: Record<string, unknown>) => call<WorkingCartState>('POST', '/wc', body),
   choices: (quoteId: string) => call<Choices>('GET', `/choices?quoteId=${quoteId}`),
   offerSearch: (quoteId: string, q: string) => call<{ offers: { name: string; family?: string }[] }>('GET', `/offersearch?quoteId=${quoteId}&q=${encodeURIComponent(q)}`).then((r) => r.offers),
   sites: (quoteId: string, search = '') => call<{ groups: { id: string; name: string; sites: number }[]; sites: SiteRowLite[]; total: number }>('GET', `/sites?quoteId=${quoteId}&search=${encodeURIComponent(search)}`),

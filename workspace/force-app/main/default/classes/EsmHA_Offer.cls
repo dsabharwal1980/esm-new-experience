@@ -69,13 +69,23 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         Id productId = (Id) String.valueOf(offer.get('id'));
         Map<String, Object> chosen = mapOf(setting.get('chosen')), labels = mapOf(setting.get('labels'));
         String promoId = promo.get('id') == null ? null : String.valueOf(promo.get('id'));
-        String cartId = E.createWorkingCart(quoteId);
-        EsmHarness.track(cartId);
-        E.addProduct(cartId, String.valueOf(offer.get('pricebookEntryId')), chosen.isEmpty() && promoId == null);
-        QuoteLineItem root = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 1];
-        List<String> codes = new List<String>(chosen.keySet());
-        for (Integer k = 0; k < codes.size(); k++) E.setAttribute(cartId, root.Id, codes[k], String.valueOf(chosen.get(codes[k])), k == codes.size() - 1 && promoId == null);
-        if (promoId != null) E.applyPromotion(cartId, promoId);
+        // a working cart the person configured and priced already (the working cart card) is used as it is
+        Map<String, Object> wc = mapOf(input.get('workingCart'));
+        String cartId;
+        QuoteLineItem root;
+        if (wc.get('cartId') != null && wc.get('rootLineId') != null) {
+            cartId = String.valueOf(wc.get('cartId'));
+            EsmHarness.track(cartId);
+            root = [SELECT Id FROM QuoteLineItem WHERE Id = :String.valueOf(wc.get('rootLineId')) AND QuoteId = :cartId WITH USER_MODE];
+        } else {
+            cartId = E.createWorkingCart(quoteId);
+            EsmHarness.track(cartId);
+            E.addProduct(cartId, String.valueOf(offer.get('pricebookEntryId')), chosen.isEmpty() && promoId == null);
+            root = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 1];
+            List<String> codes = new List<String>(chosen.keySet());
+            for (Integer k = 0; k < codes.size(); k++) E.setAttribute(cartId, root.Id, codes[k], String.valueOf(chosen.get(codes[k])), k == codes.size() - 1 && promoId == null);
+            if (promoId != null) E.applyPromotion(cartId, promoId);
+        }
         QuoteLineItem priced = [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__RecurringCalculatedPrice__c, vlocity_cmt__OneTimeCalculatedPrice__c FROM QuoteLineItem WHERE Id = :root.Id WITH USER_MODE];
         Decimal rec = nz(priced.vlocity_cmt__EffectiveRecurringTotal__c != null ? priced.vlocity_cmt__EffectiveRecurringTotal__c : priced.vlocity_cmt__RecurringCalculatedPrice__c);
         Decimal ot = nz(priced.vlocity_cmt__EffectiveOneTimeTotal__c != null ? priced.vlocity_cmt__EffectiveOneTimeTotal__c : priced.vlocity_cmt__OneTimeCalculatedPrice__c);

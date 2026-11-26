@@ -75,3 +75,47 @@ export function SitesPicker({ quoteId, choices, value, onChange, emptyMeans }: {
     </div>
   );
 }
+
+/** An offer's settings, each a list of its allowed values; untouched ones keep the offer's default. The value is "Setting = value; …". */
+export function SettingsPicker({ offer, value, onChange }: { offer: string; value: string; onChange: (v: string) => void }) {
+  const [settings, setSettings] = useState<{ label: string; values: string[]; default?: string }[] | null>(null);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!offer.trim()) { setSettings([]); return; }
+    const t = setTimeout(() => harness.settingsOf(offer.trim()).then((r) => setSettings(r.settings)).catch(() => setSettings([])), 300);
+    return () => clearTimeout(t);
+  }, [offer]);
+  useEffect(() => { if (!value) setPicked({}); }, [value]);
+  const set = (label: string, v: string) => {
+    const next = { ...picked, [label]: v }; if (!v) delete next[label];
+    setPicked(next); onChange(Object.entries(next).map(([k, x]) => `${k} = ${x}`).join('; '));
+  };
+  if (!offer.trim()) return <p className="mt-1 text-xs text-gray-500">Choose the offer first; its settings appear here.</p>;
+  if (settings === null) return <p className="mt-1 text-xs text-gray-500">Reading the settings…</p>;
+  if (settings.length === 0) return <p className="mt-1 text-xs text-gray-500">No settings to choose for this offer.</p>;
+  return (
+    <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
+      {settings.map((st) => (
+        <label key={st.label} className="grid gap-0.5 text-xs text-gray-600">{st.label}
+          <select className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" value={picked[st.label] ?? ''} onChange={(e) => set(st.label, e.target.value)}>
+            <option value="">{st.default ? `${st.default} (default)` : 'Default'}</option>
+            {st.values.filter((v) => v !== st.default).map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** The promotions that apply to the chosen offer (from the catalogue), to choose one or none. */
+export function PromotionPicker({ quoteId, offer, value, onChange }: { quoteId?: string; offer: string; value: string; onChange: (v: string) => void }) {
+  const [promos, setPromos] = useState<{ name: string; offers?: string[]; description?: string }[] | null>(null);
+  useEffect(() => { harness.catalogue(quoteId, 'promotions').then((r) => setPromos(r.rows)).catch(() => setPromos([])); }, [quoteId]);
+  const fits = (promos ?? []).filter((p) => !offer.trim() || !(p.offers ?? []).length || (p.offers ?? []).some((o) => o.toLowerCase() === offer.trim().toLowerCase()));
+  return (
+    <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{promos === null ? 'Reading the promotions…' : fits.length === 0 ? 'No promotion for this offer' : 'No promotion'}</option>
+      {fits.map((p) => <option key={p.name} value={p.name} title={p.description}>{p.name}{(p.offers ?? []).length ? '' : ' (any offer)'}</option>)}
+    </select>
+  );
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Boxes, ChevronDown, ChevronRight, ExternalLink, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, PanelRightOpen, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -35,7 +35,7 @@ function Avatar({ me, size = 'size-9' }: { me: Me | null; size?: string }) {
   return <span className={`inline-flex ${size} shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-semibold text-white`}>{me?.initials ?? ''}</span>;
 }
 
-export function TopBar({ status, onAssistant, onPickQuote }: { status?: string; onAssistant?: () => void; onPickQuote?: (quoteId: string) => void }) {
+export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssistant?: () => void; onPickQuote?: (quoteId: string) => void }) {
   // on a quote the chip opens the design canvas; elsewhere it first asks which quote the artifact is for
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
@@ -63,7 +63,7 @@ export function TopBar({ status, onAssistant, onPickQuote }: { status?: string; 
       <div ref={box} className="relative flex items-center gap-2">
         <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
           className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
-          <Sparkles className="size-3.5 text-brand" />Assistant · ESM harness<span className="size-2 rounded-full bg-green-500" title={status ?? 'Ready'} />
+          <Sparkles className="size-3.5 text-brand" />Design an artifact
         </button>
         {picking && (
           <div className="absolute right-0 top-9 z-50 grid w-80 gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
@@ -135,21 +135,40 @@ function UserCard() {
   );
 }
 
-export function ThreePanels({ left, center, right, wide }: { left: ReactNode; center: ReactNode; right: ReactNode; wide?: boolean }) {
+export function ThreePanels({ left, center, right, wide, openRight }: { left: ReactNode; center: ReactNode; right: ReactNode; wide?: boolean; openRight?: number }) {
+  // the assistant panel can be folded away so the centre has the room; the choice is kept, and it starts folded on a smaller screen
+  const [rightOpen, setRightOpen] = useState<boolean>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('esm.assistantOpen') : null;
+    return saved != null ? saved === '1' : typeof window === 'undefined' || window.innerWidth >= 1280;
+  });
+  const setOpen = (v: boolean) => { setRightOpen(v); try { localStorage.setItem('esm.assistantOpen', v ? '1' : '0'); } catch { /* private mode */ } };
+  // something to answer (a question asked, a change to review) opens it again
+  useEffect(() => { if (openRight) setRightOpen(true); }, [openRight]);
+  const cols = wide ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : rightOpen ? 'lg:grid-cols-[270px_minmax(0,1fr)_340px]' : 'lg:grid-cols-[270px_minmax(0,1fr)_44px]';
   return (
-    <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden ${wide ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : 'lg:grid-cols-[270px_minmax(0,1fr)_340px]'} lg:overflow-hidden`}>
+    <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden ${cols} lg:overflow-hidden`}>
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-gray-200 bg-white">
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [&_*]:min-w-0">{left}</div>
         <UserCard />
       </aside>
       <section className={`min-h-0 min-w-0 bg-canvas p-5 ${wide ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
-      {!wide && <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">{right}</aside>}
+      {!wide && (rightOpen ? (
+        <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">
+          <button aria-label="Fold the assistant away" title="Fold the assistant away (more room for the quote)" onClick={() => setOpen(false)} className="absolute right-2 top-2 z-10 hidden rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 lg:block"><PanelRightClose className="size-4" /></button>
+          {right}
+        </aside>
+      ) : (
+        <aside className="hidden min-h-0 flex-col items-center gap-2 border-l border-gray-200 bg-white pt-3 lg:flex">
+          <button aria-label="Open the assistant" title="Open the assistant" onClick={() => setOpen(true)} className="inline-flex size-9 items-center justify-center rounded-lg bg-brand text-white"><Sparkles className="size-4" /></button>
+          <button aria-label="Open the assistant" title="Open the assistant" onClick={() => setOpen(true)} className="rounded p-1 text-gray-400 hover:bg-gray-100"><PanelRightOpen className="size-4" /></button>
+        </aside>
+      ))}
     </div>
   );
 }
 
 /** The left rail, as in the Revenue IDE: the quote (or My day) panel, and the Artifacts panel. */
-export function RailPanel({ first, artifacts, firstLabel }: { first: ReactNode; artifacts: ReactNode; firstLabel: string }) {
+export function RailPanel({ first, artifacts, firstLabel, onCatalogue }: { first: ReactNode; artifacts: ReactNode; firstLabel: string; onCatalogue?: () => void }) {
   const [tab, setTab] = useState<'first' | 'artifacts'>('first');
   const rail = (t: 'first' | 'artifacts', Icon: typeof Layers, label: string) => (
     <button aria-label={label} title={label} onClick={() => setTab(t)}
@@ -157,7 +176,8 @@ export function RailPanel({ first, artifacts, firstLabel }: { first: ReactNode; 
   );
   return (
     <div className="flex min-w-0 gap-2">
-      <div className="grid content-start gap-2 border-r border-gray-100 pr-2">{rail('first', Layers, firstLabel)}{rail('artifacts', Boxes, 'Artifacts')}</div>
+      <div className="grid content-start gap-2 border-r border-gray-100 pr-2">{rail('first', Layers, firstLabel)}{rail('artifacts', Boxes, 'Artifacts')}
+        {onCatalogue && <button aria-label="Catalogue" title="Catalogue: products, promotions, cart templates and discounts" onClick={onCatalogue} className="inline-flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"><BookOpen className="size-4" /></button>}</div>
       <div className="min-w-0 flex-1">{tab === 'first' ? first : artifacts}</div>
     </div>
   );
