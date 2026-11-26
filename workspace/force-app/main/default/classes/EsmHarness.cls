@@ -220,6 +220,8 @@ public with sharing class EsmHarness {
         return [SELECT COUNT() FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' WITH USER_MODE] > 0;
     }
     public static String staleReason(ESM_Harness_Run__c run) {
+        // a question left on a quote that has since been ordered cannot be answered into a change any more
+        if (run.Status__c == 'Question' && run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) return ORDERED;
         if (run.Status__c != 'Previewed') return null;
         Integer hours = EsmHarnessSettings.get().previewHours;
         if (run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) return ORDERED;

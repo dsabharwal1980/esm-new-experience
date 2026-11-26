@@ -118,7 +118,8 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
         </div>
       )}
 
-      {question && onAnswer && (
+      {question && result.stale && <p className="text-sm text-amber-900">{result.stale}</p>}
+      {question && onAnswer && !result.stale && (
         <div className="grid gap-2">
           {((question.options ?? []).filter((o) => o.value !== null).length === 0 || question.typed) && (
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) onAnswer(question.typed?.input ?? question.input, { label: typed.trim(), value: typed.trim() } as Option, false); }}>

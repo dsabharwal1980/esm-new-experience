@@ -56,9 +56,9 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
   const isDone = (a: Answer) => a.result.status === 'Verified' || a.result.status === 'Mismatch';
   const done = waiting.filter(isDone).length, toDo = waiting.length - done;
   // changes that can no longer be applied or prepared again: one click clears them all
-  const dead = waiting.filter((a) => a.result.stale && !a.result.canPrepareAgain && a.result.status === 'Previewed');
+  const dead = waiting.filter((a) => a.result.stale && !a.result.canPrepareAgain && (a.result.status === 'Previewed' || a.result.status === 'Question'));
   // a question or a change being prepared is shown in full; the others as one row each, opened on Review
-  const isOpen = (a: Answer) => open[a.result.runId ?? ''] ?? (a.result.status === 'Question' || WORKING.has(a.result.status ?? ''));
+  const isOpen = (a: Answer) => open[a.result.runId ?? ''] ?? ((a.result.status === 'Question' && !a.result.stale) || WORKING.has(a.result.status ?? ''));
   const createOrders = can['Create_Orders'];
   const lockedNote = view?.stage === 'ordered' ? why('Change_Quantity') : '';
   const groupsById = useMemo(() => Object.fromEntries((view?.groups ?? []).map((g) => [g.id, g.name])), [view?.groups]);

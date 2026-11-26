@@ -359,8 +359,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
             const rs = waitingAll.filter((r) => r.optionGroup === g);
             return (
               <li key={g} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
-                <span className="min-w-0 text-blue-900"><span className="font-semibold">{rs.length === 1 ? '1 option left from a comparison:' : `${rs.length} options to compare:`}</span> {rs.map((r) => r.optionLabel).join(' · ')}</span>
-                <button className={btn.neutral} onClick={() => setOptionGroup(g)}>Compare</button>
+                <span className="min-w-0 text-blue-900"><span className="font-semibold">{rs.length === 1 ? '1 option left from a comparison:' : `${rs.length} options to compare:`}</span> {rs.map((r) => r.optionLabel).join(' · ')}{view?.stage === 'ordered' ? '. The orders have been created, so none can be applied.' : ''}</span>
+                {view?.stage === 'ordered'
+                  ? <button className={btn.neutral} disabled={busy} onClick={() => run(async () => { let last: Answer | null = null; for (const r of rs) last = await harness.discard(quoteId, r.runId); return last!; }, `Discard ${rs.length} option${rs.length === 1 ? '' : 's'}`)}>Discard</button>
+                  : <button className={btn.neutral} onClick={() => setOptionGroup(g)}>Compare</button>}
               </li>
             );
           })}

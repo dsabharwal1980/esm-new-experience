@@ -12,7 +12,7 @@ public with sharing class EsmHarnessView {
     public static Boolean inWorkspace = false;
     static final Set<String> MONEY = new Set<String>{ 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
-    static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid' };
+    static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid', 'found' };
     static final List<String> NAME_KEYS = new List<String>{ 'name', 'title', 'label', 'site', 'offer', 'product', 'number', 'key', 'setting', 'component' };
     static final List<String> DETAIL_KEYS = new List<String>{ 'appliesTo', 'description', 'subtitle', 'family', 'city', 'status', 'detail', 'group', 'category', 'ask', 'catalog', 'why', 'after' };
 
