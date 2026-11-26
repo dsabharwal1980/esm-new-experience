@@ -227,7 +227,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
 
   const center = (
-    <div className="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24">
+    <div className="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 group-data-[full=true]/center:max-w-6xl">
       {/* breadcrumb, title, the facts as chips */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-xs text-gray-600">
@@ -339,7 +339,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
   return (
     <>
-      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} openRight={answers.length} />
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} />
       {catalogueOpen && <CatalogueDrawer quoteId={quoteId} quoteName={briefing?.quote.name} onClose={() => setCatalogueOpen(false)} onAction={applyCatalogue} />}
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (

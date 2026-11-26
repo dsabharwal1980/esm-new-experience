@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, PanelRightOpen, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -142,27 +142,27 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
     return saved != null ? saved === '1' : typeof window === 'undefined' || window.innerWidth >= 1280;
   });
   const setOpen = (v: boolean) => { setRightOpen(v); try { localStorage.setItem('esm.assistantOpen', v ? '1' : '0'); } catch { /* private mode */ } };
-  // something to answer (a question asked, a change to review) opens it again
+  // it opens again only when the person asks for it (openRight changes when they choose to ask the assistant)
   useEffect(() => { if (openRight) setRightOpen(true); }, [openRight]);
-  const cols = wide ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : rightOpen ? 'lg:grid-cols-[270px_minmax(0,1fr)_340px]' : 'lg:grid-cols-[270px_minmax(0,1fr)_44px]';
+  const cols = wide || !rightOpen ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : 'lg:grid-cols-[270px_minmax(0,1fr)_340px]';
   return (
     <div className={`grid min-h-0 flex-1 grid-cols-1 overflow-x-hidden ${cols} lg:overflow-hidden`}>
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-gray-200 bg-white">
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [&_*]:min-w-0">{left}</div>
         <UserCard />
       </aside>
-      <section className={`min-h-0 min-w-0 bg-canvas p-5 ${wide ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
-      {!wide && (rightOpen ? (
+      <section data-full={!wide && !rightOpen ? 'true' : 'false'} className={`group/center min-h-0 min-w-0 bg-canvas p-5 ${wide ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
+      {!wide && rightOpen && (
         <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">
-          <button aria-label="Fold the assistant away" title="Fold the assistant away (more room for the quote)" onClick={() => setOpen(false)} className="absolute right-2 top-2 z-10 hidden rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 lg:block"><PanelRightClose className="size-4" /></button>
+          <button aria-label="Hide the assistant" title="Hide the assistant: the quote gets the full width" onClick={() => setOpen(false)}
+            className="absolute right-2 top-2 z-10 hidden items-center gap-1 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] text-gray-600 hover:bg-gray-50 lg:inline-flex"><PanelRightClose className="size-3.5" />Hide</button>
           {right}
         </aside>
-      ) : (
-        <aside className="hidden min-h-0 flex-col items-center gap-2 border-l border-gray-200 bg-white pt-3 lg:flex">
-          <button aria-label="Open the assistant" title="Open the assistant" onClick={() => setOpen(true)} className="inline-flex size-9 items-center justify-center rounded-lg bg-brand text-white"><Sparkles className="size-4" /></button>
-          <button aria-label="Open the assistant" title="Open the assistant" onClick={() => setOpen(true)} className="rounded p-1 text-gray-400 hover:bg-gray-100"><PanelRightOpen className="size-4" /></button>
-        </aside>
-      ))}
+      )}
+      {!wide && !rightOpen && (
+        <button aria-label="Show the assistant" title="Show the assistant" onClick={() => setOpen(true)}
+          className="fixed bottom-5 right-5 z-30 hidden items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-brand-dark lg:inline-flex"><Sparkles className="size-4" />Assistant</button>
+      )}
     </div>
   );
 }

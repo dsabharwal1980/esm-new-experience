@@ -140,7 +140,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
 
   const urgent = rows[0];
   const center = (
-    <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6">
+    <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
       <div className="grid justify-items-center gap-4 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white shadow-sm"><span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand text-white"><Sparkles className="size-5" /></span></span>
         {!inbox && !error && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Looking across your quotes…</p>}
@@ -223,7 +223,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       </div>
     </div>
   );
-  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} onCatalogue={() => setCatalogueOpen(true)} />} center={center} right={right} openRight={thread.length} />
+  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} onCatalogue={() => setCatalogueOpen(true)} />} center={center} right={right} />
     {catalogueOpen && <CatalogueDrawer onClose={() => setCatalogueOpen(false)} onAction={(a) => {
       setCatalogueOpen(false);
       if (a.kind === 'openQuote') { onOpen({ quoteId: a.quoteId, ask: a.ask }); return; }

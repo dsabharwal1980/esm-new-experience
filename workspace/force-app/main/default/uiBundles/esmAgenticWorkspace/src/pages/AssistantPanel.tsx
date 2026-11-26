@@ -48,7 +48,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
   return (
     <>
       <div className="grid gap-3 border-b border-gray-100 p-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pr-14">
           <span className="inline-flex size-10 items-center justify-center rounded-md bg-brand text-white"><Sparkles className="size-5" /></span>
           <div className="min-w-0">
             <p className="flex items-center gap-2 font-bold">Assistant <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand">ESM harness</span></p>
