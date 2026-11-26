@@ -22,7 +22,14 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
 
     Map<String, Object> customer(String words, String document) {
         String w = String.isBlank(words) ? customerIn(document) : words;
-        if (String.isBlank(w)) return question('Clarify', 'customer', 'Which customer is the quote for?', new List<Object>());
+        // nothing named: the person's recent active customers to choose from (a name can still be typed)
+        if (String.isBlank(w)) {
+            Map<String, Object> q = question('Clarify', 'customer', 'Which customer is the quote for?', recentCustomers());
+            Map<String, Object> q0 = (Map<String, Object>) ((List<Object>) q.get('questions'))[0];
+            q0.remove('suggested');   // nothing named: no customer is suggested over another
+            q0.put('typed', new Map<String, Object>{ 'input' => 'customer', 'placeholder' => 'Or type the customer name' });
+            return q;
+        }
         List<Object> hits = E.accounts(w);
         Map<String, Object> exact = null;
         for (Object o : hits) if (String.valueOf(((Map<String, Object>) o).get('name')).equalsIgnoreCase(w.trim())) exact = (Map<String, Object>) o;
@@ -34,6 +41,16 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         List<Object> options = new List<Object>();
         for (Object o : hits) { Map<String, Object> a = (Map<String, Object>) o; options.add(new Map<String, Object>{ 'label' => a.get('name'), 'value' => a.get('name'), 'detail' => (a.get('city') == null ? '' : a.get('city') + ' · ') + a.get('quotes') + ' quotes' }); }
         return question(hits.isEmpty() ? 'Fix' : 'Clarify', 'customer', hits.isEmpty() ? 'No customer matches "' + w + '". What is the customer called in Salesforce?' : 'Which customer do you mean by "' + w + '"?', options);
+    }
+
+    /** Active customers with an open opportunity, the ones the person worked on most recently first. */
+    static List<Object> recentCustomers() {
+        List<Object> out = new List<Object>();
+        for (Account a : [SELECT Name, BillingCity, (SELECT Id FROM Opportunities WHERE IsClosed = false LIMIT 1) FROM Account
+                          WHERE vlocity_cmt__Status__c = 'Active' AND Id IN (SELECT AccountId FROM Opportunity WHERE IsClosed = false)
+                          WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 6])
+            out.add(new Map<String, Object>{ 'label' => a.Name, 'value' => a.Name, 'detail' => a.BillingCity == null ? null : a.BillingCity });
+        return out;
     }
 
     /** The customer a document names: the longest account name (with an opportunity) found in its text. */

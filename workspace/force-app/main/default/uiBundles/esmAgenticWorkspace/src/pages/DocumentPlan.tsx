@@ -28,7 +28,7 @@ export function PlanFromDocument({ quoteId, onPlan }: { quoteId: string | null; 
   const pick = async (f?: File) => {
     if (!f) return;
     setError(''); setBusy(`Reading ${f.name}…`);
-    try { const r = await readFile(f); await make(r.kind === 'rows' ? { fileName: f.name, rows: r.rows } : { fileName: f.name, text: r.text }); }
+    try { const r = await readFile(f); await make(r.kind === 'rows' ? { fileName: f.name, rows: r.rows, text: r.title } : { fileName: f.name, text: r.text }); }
     catch (e: any) { setError(String(e.message ?? e)); setBusy(''); }
   };
   return (
@@ -55,13 +55,18 @@ export function PlanFromDocument({ quoteId, onPlan }: { quoteId: string | null; 
 }
 
 /** The plan, step by step: prepare the next step, answer its questions, apply it; then the next. */
-export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }: { quoteId: string | null; saved: SavedPlan; onQuoteCreated?: (quoteId: string, p: SavedPlan) => void; onChanged?: () => void; onClose: () => void }) {
+export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, onShowing, seen, onChangeStep, onOpenInCart, onRemaining, waitingCaps }: { quoteId: string | null; saved: SavedPlan; onQuoteCreated?: (quoteId: string, p: SavedPlan) => void; onChanged?: () => void; onClose: () => void; /** the change this plan shows itself (so the quote does not show it twice) */ onShowing?: (runId: string | undefined) => void; /** changes whenever the quote is read again */ seen?: unknown;
+  /** the step's prepared change, changed in its form or in the working cart: it leaves the plan and waits under Changes on the quote */
+  onChangeStep?: (a: Answer) => void; onOpenInCart?: (a: Answer) => void; /** how many steps are still to do */ onRemaining?: (n: number) => void; /** the kinds of change still waiting on the quote */ waitingCaps?: string[] }) {
   // a step left half-way (page reloaded) is offered again; its earlier run stays in the activity
   const [state, setState] = useState<SavedPlan>({ ...saved, current: undefined });
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  useEffect(() => { onShowing?.(answer?.result?.runId); }, [answer?.result?.runId]);
+  useEffect(() => () => onShowing?.(undefined), []);
   const steps = state.plan.steps;
   const next = steps.findIndex((_, i) => !state.done[i]);
+  useEffect(() => { onRemaining?.(steps.filter((_, i) => !state.done[i]).length); }, [state.done]);
   const keep = (s: SavedPlan) => { setState(s); savePlan(quoteId, s); };
 
   // follow ESM's background work for the step in progress
@@ -73,6 +78,17 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
     const t = setTimeout(() => harness.run(answer.result?.runId!).then(setAnswer).catch(() => undefined), 3000);
     return () => clearTimeout(t);
   }, [answer]);
+
+  // the step's change as it stands (page reloaded, or applied or discarded under Changes on the quote): shown here, marked done, or offered again
+  useEffect(() => {
+    if (next < 0 || answer || busy) return;
+    const id = state.tried?.[next]; if (!id) return;
+    harness.run(id).then((a) => {
+      const st = a.result?.status ?? '';
+      if (st === 'Verified' || st === 'Mismatch') { const s = { ...state, done: { ...state.done, [next]: id }, current: undefined }; keep(s); onChanged?.(); }
+      else if (st === 'Previewed' || st === 'Question' || WORKING.has(st)) { setState((x) => ({ ...x, current: next })); setAnswer(a); }
+    }).catch(() => undefined);
+  }, [next, seen]);
 
   const finished = (a: Answer) => {
     const i = state.current!;
@@ -92,6 +108,8 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
     const rem = remember && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
     go(() => harness.prepare(quoteId ?? '', steps[state.current!].capability, (answer!.result.inputs as Record<string, unknown>) ?? steps[state.current!].inputs, { [input]: o.value }, rem, answer!.result.runId));
   };
+  // changed outside the plan: the step is done here, and its change is finished under Changes on the quote
+  const moved = () => { const i = state.current!; keep({ ...state, done: { ...state.done, [i]: 'moved' }, current: undefined }); setAnswer(null); };
   const skip = (i: number) => keep({ ...state, done: { ...state.done, [i]: 'skipped' }, current: undefined });
 
   return (
@@ -103,18 +121,24 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose }
           return (
             <li key={i} className={`flex items-start gap-3 rounded-lg border px-3 py-2 ${now ? 'border-brand bg-blue-50/40' : 'border-gray-200'}`}>
               {d ? <CheckCircle2 className={`mt-0.5 size-4 shrink-0 ${d === 'skipped' ? 'text-gray-400' : 'text-green-600'}`} /> : now && busy ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-brand" /> : <Circle className="mt-0.5 size-4 shrink-0 text-gray-300" />}
-              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
-              {!d && i === next && !now && <span className="flex shrink-0 gap-1.5"><button className={btn.neutral} onClick={() => skip(i)}>Skip</button><button className={btn.brand} disabled={busy} onClick={() => prepare(i)}>Prepare</button></span>}
+              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{d === 'moved' && (waitingCaps ?? []).includes(s.capability) ? <span className="block text-xs text-gray-500">Being changed: finish it under Changes on the quote.</span> : s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
+              {!d && i === next && !now && <span className="flex shrink-0 gap-1.5">{steps[i].capability !== 'Start_Deal' && <button className={btn.neutral} onClick={() => skip(i)}>Skip</button>}<button className={btn.brand} disabled={busy} onClick={() => prepare(i)}>Prepare</button></span>}
             </li>
           );
         })}
       </ol>
-      {next === -1 && <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done: the sites and services from the document are on the quote.</p>}
+      {next === -1 && (steps.some((st, i) => state.done[i] === 'moved' && (waitingCaps ?? []).includes(st.capability))
+        ? <p className="text-sm text-gray-700">Every step is prepared. Finish the step being changed under Changes on the quote.</p>
+        : <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done: the sites and services from the document are on the quote.</p>)}
       {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-red-800">{error}</p>}
       {answer && (
         <HarnessCard answer={answer} busy={busy} onAnswer={reply}
           onApply={() => answer.result?.runId && go(() => harness.apply(quoteId ?? answer.result.quoteId ?? '', answer.result?.runId!))}
-          onDiscard={() => { answer.result?.runId && harness.discard(quoteId ?? '', answer.result?.runId!).catch(() => undefined); keep({ ...state, current: undefined }); setAnswer(null); }} />
+          onDiscard={() => { answer.result?.runId && harness.discard(quoteId ?? '', answer.result?.runId!).catch(() => undefined); keep({ ...state, current: undefined }); setAnswer(null); setTimeout(() => onChanged?.(), 800); }}
+          compact
+          onPrepareAgain={answer.result?.stale && answer.result?.canPrepareAgain ? () => prepare(state.current!) : undefined}
+          onChange={onChangeStep && answer.result?.canPrepareAgain && answer.result?.status === 'Previewed' ? () => { const a = answer; moved(); onChangeStep(a); } : undefined}
+          onOpenInCart={onOpenInCart && answer.result?.capability === 'Add_Offer_To_Sites' && (answer.result?.summary as any)?.cartId ? () => { const a = answer; moved(); onOpenInCart(a); } : undefined} />
       )}
     </Card>
   );

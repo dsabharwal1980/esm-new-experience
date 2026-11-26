@@ -8,18 +8,20 @@ public with sharing class EsmHarnessQuoteView {
 
     public static Map<String, Object> build(String quoteId, Map<String, Object> params) {
         Map<String, Object> ov = EsmHA_Quote.overview(quoteId);
-        Map<String, Object> path = EsmHarnessApi.path(ov);
         Map<String, Object> lines = EsmHA_Quote.lines(quoteId, null, 100);
         Map<String, Object> sites = EsmHA_Quote.sites(quoteId, new Map<String, Object>{ 'search' => params == null ? null : params.get('siteSearch'), 'size' => 50 });
         Map<String, Object> disc = new Map<String, Object>{ 'rows' => new List<Object>() };
         try { disc = EsmHA_Quote.discounts(quoteId); } catch (Exception e) { }
         Integer promotions = 0;
         try { Object ps = EsmCartApi.getAppliedPromotions(quoteId).get('promotions'); if (ps instanceof List<Object>) promotions = ((List<Object>) ps).size(); } catch (Exception e) { }
+        // ESM may finish applying in the background between the reads: the lines actually read count too
+        Integer shown = lines.get('rows') instanceof List<Object> ? ((List<Object>) lines.get('rows')).size() : 0;
+        if (shown > (Integer) ov.get('rootLines')) ov.put('rootLines', shown);
         Map<String, Object> facts = facts(ov, (List<Object>) disc.get('rows'), promotions);
         return new Map<String, Object>{
             'quote' => new Map<String, Object>{ 'id' => ov.get('quoteId'), 'name' => ov.get('quoteName'), 'account' => ov.get('account'), 'status' => ov.get('status') },
             'totals' => new Map<String, Object>{ 'monthly' => ov.get('recurringTotal'), 'oneTime' => ov.get('oneTimeTotal'), 'sites' => ov.get('sites'), 'groups' => ((List<Object>) ov.get('groups')).size(), 'discounts' => ov.get('discounts') },
-            'path' => path, 'stage' => facts.get('stage'), 'next' => next(facts),
+            'path' => EsmHarnessApi.path(ov), 'stage' => facts.get('stage'), 'next' => next(facts),
             'waiting' => waiting(quoteId),
             'lines' => lines.get('rows'), 'linesTotal' => lines.get('total'),
             'sites' => sites.get('rows'), 'sitesTotal' => sites.get('total'), 'groups' => ov.get('groups'),
@@ -104,13 +106,14 @@ public with sharing class EsmHarnessQuoteView {
         Datetime recent = Datetime.now().addMinutes(-30);
         Id me = UserInfo.getUserId();
         for (ESM_Harness_Run__c r : [SELECT Id, Name, Quote__c, Capability__c, Caller__c, Surface__c, Status__c, Request_Text__c, Inputs__c, Preview__c, Checks__c, Policy__c,
-                                     Result__c, Read_Back__c, Working_Cart__c, Message__c, Ms__c, Trace__c, Questions__c, Risk__c, Decision__c, Undo__c, CreatedById, CreatedBy.Name, CreatedDate
+                                     Result__c, Read_Back__c, Working_Cart__c, Message__c, Ms__c, Trace__c, Questions__c, Risk__c, Decision__c, Undo__c, CreatedById, CreatedBy.Name, CreatedDate, LastModifiedDate
                                      FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Option_Group__c = null
                                        AND (Status__c IN ('Previewed', 'Question', 'Preparing', 'Applying', 'Undoing')
                                             OR (Status__c IN ('Verified', 'Mismatch') AND CreatedById = :me AND LastModifiedDate >= :recent))
                                      WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 10]) {
             Map<String, Object> v = EsmHarness.view(r, caps.get(r.Capability__c));
-            if ((r.Status__c == 'Verified' || r.Status__c == 'Mismatch') && v.get('canUndo') == false) continue;   // done, and nothing more to do with it
+            if ((r.Status__c == 'Verified' || r.Status__c == 'Mismatch') && (v.get('canUndo') == false || v.get('undoAfter') != null)) continue;   // only the latest applied change, the one that can be undone
+            if (caps.get(r.Capability__c) != null && caps.get(r.Capability__c).kind == 'Start') continue;   // starting the deal made this quote; it is not a change to it   // done, and nothing more to do with it
             out.add(new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) });
         }
         return out;

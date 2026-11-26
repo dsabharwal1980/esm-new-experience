@@ -64,7 +64,7 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
             for (String g : groups) n += sizes.containsKey(g) ? Math.max(1, sizes.get(g)) : 1;
             Decimal cRec = 0, cOne = 0;
             List<String> names = new List<String>(), productIds = new List<String>(), qtyNote = new List<String>();
-            for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
+            for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, Quantity, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
                                     FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c]) {
                 Decimal q = l.Quantity == null || l.Quantity == 0 ? 1 : l.Quantity;
                 cRec += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); cOne += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);   // for one location, at the quantity chosen in the cart
@@ -178,25 +178,52 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         for (QuoteLineItem l : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE Id IN :rootIds AND QuoteId = :quoteId WITH USER_MODE]) if (l.vlocity_cmt__RootItemId__c != null) refs.add(l.vlocity_cmt__RootItemId__c);
         List<String> allRoots = new List<String>(rootIds);
         for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__RootItemId__c IN :refs AND Id NOT IN :rootIds WITH USER_MODE]) allRoots.add(l.Id);
-        for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteGroupId__r.Name
+        // a quote-group line takes its quantity from the group size (ESM keeps it on save); the cart holds it once, so the cart's price is per unit
+        Map<String, Decimal> qtyOnQuote = new Map<String, Decimal>();
+        Integer siteCount = 0;
+        for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, Quantity, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c
                                 FROM QuoteLineItem WHERE Id IN :allRoots AND QuoteId = :quoteId WITH USER_MODE]) {
             recOld += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); otOld += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);
+            qtyOnQuote.put(l.Product2Id, (qtyOnQuote.containsKey(l.Product2Id) ? qtyOnQuote.get(l.Product2Id) : 0) + (l.Quantity == null ? 1 : l.Quantity));
+            siteCount += l.vlocity_cmt__QuoteGroupId__c != null && l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c != null ? Integer.valueOf(l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c) : 1;
             names.add(l.Product2.Name); productIds.add(l.Product2Id);
             places.add(l.vlocity_cmt__QuoteGroupId__r.Name != null ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c != null ? l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c : l.vlocity_cmt__QuoteMemberId__r.Name);
         }
         if (names.isEmpty()) throw new EsmHarness.HarnessException('Those lines are no longer on the quote.');
-        for (QuoteLineItem l : [SELECT Product2Id, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) {
-            recNew += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); otNew += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); productIds.add(l.Product2Id);
+        Map<String, Decimal> qtyInCart = new Map<String, Decimal>();
+        List<QuoteLineItem> cartRoots = [SELECT Product2Id, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE];
+        for (QuoteLineItem l : cartRoots) qtyInCart.put(l.Product2Id, (qtyInCart.containsKey(l.Product2Id) ? qtyInCart.get(l.Product2Id) : 0) + (l.Quantity == null ? 1 : l.Quantity));
+        for (QuoteLineItem l : cartRoots) {
+            // scaled to the quantity the line has on the quote (the group size), as ESM saves it
+            Decimal f = qtyOnQuote.containsKey(l.Product2Id) && qtyInCart.get(l.Product2Id) > 0 && qtyOnQuote.get(l.Product2Id) > qtyInCart.get(l.Product2Id) ? qtyOnQuote.get(l.Product2Id) / qtyInCart.get(l.Product2Id) : 1;
+            recNew += nz(l.vlocity_cmt__EffectiveRecurringTotal__c) * f; otNew += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c) * f; productIds.add(l.Product2Id);
         }
         for (AggregateResult ar : [SELECT SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { recNow = nz((Decimal) ar.get('r')); otNow = nz((Decimal) ar.get('o')); }
         String backup = E.openForEdit(quoteId, rootIds);
         String what = String.join(new List<String>(names), ', '), at = String.join(new List<String>(places), ', ');
         return new Map<String, Object>{ 'kind' => 'edit', 'title' => 'Save the changes to ' + what + (String.isBlank(at) ? '' : ' at ' + at),
-            'facts' => new List<Object>{ what + ': ' + money(recOld) + ' → ' + money(recNew) + ' a month' + (otOld != otNew ? ', one-time ' + money(otOld) + ' → ' + money(otNew) : ''),
+            'facts' => new List<Object>{ what + ': ' + money(recOld) + ' → ' + money(recNew) + ' a month' + (otOld != otNew ? ', one-time ' + money(otOld) + ' → ' + money(otNew) : '') + settingsChanged(quoteId, cartId, rootIds),
                 'ESM replaces the line' + (rootIds.size() == 1 ? '' : 's') + ' with the version edited in the working cart (settings, quantity, adjustments, promotions)',
                 'Undo puts the original back: ESM keeps an untouched copy of it' },
             'monthlyBefore' => recNow, 'monthlyAfter' => (recNow - recOld + recNew).setScale(2), 'oneTimeBefore' => otNow, 'oneTimeAfter' => (otNow - otOld + otNew).setScale(2),
-            'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'allRootIds' => allRoots, 'productIds' => new List<String>(productIds), 'locations' => places.size() };
+            'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'allRootIds' => allRoots, 'productIds' => new List<String>(productIds), 'locations' => siteCount };
+    }
+
+    /** The settings that differ between the line on the quote and the edited one, as the person sees them ("Resilience: Dual → Single"). */
+    @TestVisible static String settingsChanged(String quoteId, String cartId, List<String> rootIds) {
+        try {
+            Map<String, String> before = new Map<String, String>(), after = new Map<String, String>();
+            Set<String> ids = new Set<String>(rootIds);
+            for (Object o : (List<Object>) EsmHA_Quote.lines(quoteId, null, 100).get('rows')) { Map<String, Object> r = (Map<String, Object>) o; if (ids.contains(String.valueOf(r.get('lineId')))) put(before, String.valueOf(r.get('settings'))); }
+            for (Object o : (List<Object>) EsmHA_Quote.lines(cartId, null, 100).get('rows')) put(after, String.valueOf(((Map<String, Object>) o).get('settings')));
+            List<String> diff = new List<String>();
+            for (String k : after.keySet()) if (before.containsKey(k) && before.get(k) != after.get(k)) diff.add(k + ': ' + before.get(k) + ' → ' + after.get(k));
+            return diff.isEmpty() ? '' : '; ' + String.join(diff, ', ');
+        } catch (Exception e) { return ''; }
+    }
+    static void put(Map<String, String> m, String settings) {
+        if (String.isBlank(settings) || settings == 'null') return;
+        for (String p : settings.split(' · ')) if (p.contains(': ')) m.put(p.substringBefore(': '), p.substringAfter(': '));
     }
 
     Map<String, Object> editSave(String quoteId, Map<String, Object> pv) {

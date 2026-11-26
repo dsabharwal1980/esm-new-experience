@@ -14,7 +14,8 @@ export default function CapabilityForm({ capability, quoteId, initial, initialLa
   const cmp = COMPARE[capability.name];
   const [vary] = useState(cmp?.input ?? '');
   const [alts, setAlts] = useState<string[]>(['', '', '']);
-  const [values, setValues] = useState<Record<string, string>>(initial ?? {});
+  // a choice with a default starts on it (the person changes it only when it differs)
+  const [values, setValues] = useState<Record<string, string>>(() => ({ ...Object.fromEntries((capability.inputs ?? []).filter((d) => d.default != null && (d.options ?? []).length > 0).map((d) => [d.name, String(d.default)])), ...(initial ?? {}) }));
   // what the quote has, so offers and sites are chosen rather than typed from memory
   const [choices, setChoices] = useState<Choices | null>(null);
   useEffect(() => { if (quoteId) harness.choices(quoteId).then(setChoices).catch(() => setChoices(null)); }, [quoteId]);

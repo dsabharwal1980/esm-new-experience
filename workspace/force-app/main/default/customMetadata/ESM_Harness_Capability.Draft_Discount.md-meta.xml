@@ -12,7 +12,7 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[{"name": "value", "type": "number", "required": true, "min": 0.01, "description": "How much: 8 for 8%, or 20 for \u00a320 off"}, {"name": "method", "type": "text", "options": ["percent", "amount"], "default": "percent"}, {"name": "charge", "type": "text", "options": ["recurring", "oneTime"], "default": "recurring"}, {"name": "offer", "type": "text", "description": "The offer the discount is for when the person names one (for example: on BT Net Managed gives BT Net Managed); empty only for a discount on the whole quote"}, {"name": "name", "type": "text"}, {"name": "reason", "type": "text", "description": "Why, for the approver"}]</value>
+        <value xsi:type="xsd:string">[{"name": "value", "type": "number", "required": true, "min": 0.01, "description": "How much: 8 for 8%, or 20 for 20 off"}, {"name": "method", "type": "text", "options": ["percent", "amount"], "default": "percent"}, {"name": "charge", "type": "text", "options": ["recurring", "oneTime"], "default": "recurring"}, {"name": "offer", "type": "text", "description": "The offer the discount is for when the person names one (for example: on BT Net Managed gives BT Net Managed); empty only for a discount on the whole quote"}, {"name": "name", "type": "text"}, {"name": "reason", "type": "text", "description": "Why, for the approver"}]</value>
     </values>
     <values>
         <field>Steps__c</field>

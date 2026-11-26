@@ -15,7 +15,7 @@ export default function AskBox({ placeholder, suggestions = [], busy, onAsk, hid
   return (
     <div className="sticky bottom-4 z-10 grid gap-2">
       {!panelOpen && suggestions.length > 0 && (
-        <div className="flex flex-wrap justify-center gap-1.5">
+        <div className="flex flex-wrap justify-center gap-1.5 justify-self-center rounded-full bg-gray-50/90 px-2 py-1 backdrop-blur">
           {suggestions.slice(0, 3).map((s) => <button key={s} disabled={busy} onClick={() => send(s)} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 shadow-sm hover:border-brand hover:text-brand">{s}</button>)}
         </div>
       )}

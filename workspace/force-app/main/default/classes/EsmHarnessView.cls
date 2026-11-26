@@ -137,7 +137,11 @@ public with sharing class EsmHarnessView {
             message(c, 'Discard', 'secondary', 'Discard the prepared change "' + c.title + '".');
         } else if (status == 'Previewed') {
             // only say something when there is something to know: it needs the person's confirmation for a reason, or it cannot be undone
-            if (decision != 'Allow' && String.isNotBlank(str(v.get('reason')))) callout(c, 'You confirm', str(v.get('reason')) + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), 'warning');
+            Map<String, Object> sm = v.get('summary') instanceof Map<String, Object> ? (Map<String, Object>) v.get('summary') : new Map<String, Object>();
+            String rsn = str(v.get('reason'));
+            Boolean generic = rsn != null && rsn.startsWithIgnoreCase('Always applied by the person');   // every change is: not worth a box
+            if (String.isNotBlank(str(sm.get('warning')))) callout(c, 'Worth knowing', str(sm.get('warning')) + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), 'warning');
+            else if (decision != 'Allow' && String.isNotBlank(rsn) && !generic) callout(c, 'You confirm', rsn + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), 'warning');
             else if (v.get('canUndo') == false) callout(c, 'Cannot be undone', 'Once applied, this cannot be undone.', 'warning');
             message(c, 'Apply', 'primary', 'Apply the prepared change "' + c.title + '".');
             message(c, 'Discard', 'secondary', 'Discard the prepared change "' + c.title + '".');

@@ -6,7 +6,7 @@
  *  - Scanned PDF (no text layer): not read; the user is asked for the Excel or a text PDF.
  */
 export type SiteRow = { ref?: string; name: string; street?: string; street2?: string; town?: string; state?: string; postcode?: string; country?: string; type?: string; service?: string; bandwidth?: string; resilience?: string; term?: string; extras?: string; source?: string };
-export type ReadResult = { kind: 'rows'; rows: SiteRow[]; columns: string[] } | { kind: 'text'; text: string; pages: number };
+export type ReadResult = { kind: 'rows'; rows: SiteRow[]; columns: string[]; title?: string } | { kind: 'text'; text: string; pages: number };
 
 /* Column headers are recognised by meaning, in any order and on any of the first 25 rows, for site lists from any customer.
    The order matters only where one header could mean two things (for example "Site address" is an address, "Site ID" a reference). */
@@ -81,7 +81,9 @@ function rowsFromGrids(grids: Grid[], fileName: string): ReadResult | null {
     if (row.name || row.postcode || row.street) rows.push(row);
   }
   void fileName;
-  return { kind: 'rows', rows, columns: (Object.keys(map) as string[]) };
+  // the lines above the table (a title such as "Northgate Retail Group – new stores") often name the customer
+  const title = g.grid.slice(0, h).map((r) => (r ?? []).map((c) => String(c ?? '').trim()).filter(Boolean).join(' ')).filter(Boolean).join('\n').slice(0, 500);
+  return { kind: 'rows', rows, columns: (Object.keys(map) as string[]), title: title || undefined };
 }
 
 async function readSheet(file: File): Promise<ReadResult> {

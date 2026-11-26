@@ -410,7 +410,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" role="dialog" aria-modal="true">
           <div className="grid w-full max-w-md gap-3 rounded-md bg-white p-5 shadow-xl">
             <h2 className="text-base font-bold">Cancel this working cart?</h2>
-            <p className="text-gray-700">{edit ? 'Your changes to this line are not saved. The line on the quote stays as it was.' : 'Nothing in it is added to the quote. The products you picked stay selected in Find products.'}</p>
+            <p className="text-gray-700">{edit ? 'Your changes to this line are not saved. The line on the quote stays as it was.' : configs.some((c) => c.existingCartId) ? 'Your changes here are not kept. The prepared change comes back under Changes on the quote, as it was and freshly priced.' : 'Nothing in it is added to the quote. The products you picked stay selected in Find products.'}</p>
             {pendingCount(pendingDisc) > 0 && <p className="text-gray-700">The discount change{pendingCount(pendingDisc) === 1 ? '' : 's'} you made in this cart ({[...pendingDisc.add.map((d) => `adding ${d.name}`), ...pendingDisc.remove.map((d) => `removing ${d.name}`)].join(', ')}) {pendingCount(pendingDisc) === 1 ? 'is' : 'are'} dropped too. The quote's discounts stay as they were.</p>}
             <div className="flex justify-end gap-2">
               <button onClick={() => { const r = asking; setAsking(null); r(false); }} className={btn.neutral}>Keep working</button>

@@ -65,7 +65,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
 
         {path && (
           <div className="rounded-md border border-gray-200 p-3">
-            <div className="flex items-center justify-between gap-2 text-xs"><span className="shrink-0 text-gray-600">Path to order</span><span className="font-semibold text-brand">{path.left === 0 ? 'Ready' : `${path.left} step${path.left === 1 ? '' : 's'} to order`}</span></div>
+            <div className="flex items-center justify-between gap-2 text-xs"><span className="shrink-0 text-gray-600">Path to order</span><span className="font-semibold text-brand">{path.left === 0 ? 'Ordered' : `${path.left} step${path.left === 1 ? '' : 's'} to order`}</span></div>
             <div className="mt-2 grid grid-cols-5 gap-1">
               {path.steps.map((s) => <span key={s.label} className={`h-1.5 rounded-full ${s.state === 'done' ? 'bg-brand' : s.state === 'current' ? 'bg-amber-400' : 'bg-gray-200'}`} />)}
             </div>

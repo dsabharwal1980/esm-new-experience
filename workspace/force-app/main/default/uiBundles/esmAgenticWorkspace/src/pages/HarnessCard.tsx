@@ -9,6 +9,8 @@ import { Card, btn } from './ui';
  * and after, at most three items, a question as choices, one main button, and the reasons only when asked ("Why?").
  */
 type Props = {
+  /** in the assistant's thread: the answer only (the quote it is about is already open) */
+  compact?: boolean;
   answer: Answer;
   busy?: boolean;
   onAnswer?: (input: string, option: Option, remember: boolean) => void;
@@ -48,7 +50,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -61,7 +63,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   const status = result.status ?? '';
   const question = status === 'Question' ? result.questions?.[0] : undefined;
   const working = WORKING.has(status);
-  const link = card.buttons?.find((b) => b.isLink);
+  const link = compact ? undefined : card.buttons?.find((b) => b.isLink);
   const isChange = answer.kind === 'change' || !!result.runId;
   const rowAction = answer.kind === 'read' && result.capability ? ROW_ACTION[result.capability] : undefined;
   const callout = box[card.calloutVariant ?? 'info'] ?? box.info;
@@ -72,7 +74,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
       {canSave && (saved
         ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />Saved</span>
         : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Save this view: it keeps the recipe and reads the live quote each time"><Bookmark className="size-3.5" />Save view</button>)}
-      {answer.understood && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
+      {answer.understood && !compact && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
       {card.hasBadge && status === 'Previewed' && result.stale ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Out of date</span> : card.hasBadge && (
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.badgeVariant ?? 'info'] ?? pill.info}`}>
           {working && <Loader2 className="size-3 animate-spin" />}{card.badgeLabel}
@@ -82,7 +84,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   );
 
   return (
-    <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
+    <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={!compact && card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
       {saving && canSave && (
         <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => { e.preventDefault(); await onSave!(saveName, saveAll); setSaving(false); setSaved(true); }}>
           <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
@@ -101,7 +103,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
         </dl>
       )}
 
-      {card.hasStats && (
+      {card.hasStats && !(compact && card.hasItems && (card.stats ?? []).length === 1) && (
         <dl className="flex flex-wrap gap-x-8 gap-y-2">
           {card.stats!.map((s) => (
             <div key={s.label} className="grid gap-0.5"><dt className="text-xs text-gray-500">{s.label}</dt><dd className="font-bold tabular-nums">{s.value}</dd>{s.detail?.trim() && <dd className="text-[11px] text-gray-500">{s.detail}</dd>}</div>
@@ -185,7 +187,9 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
           {/* Change works in both states: the same request with other values, prepared again on the quote as it is now */}
           {status === 'Previewed' && onChange && (!result.stale || result.canPrepareAgain) && <button className={btn.neutral} disabled={busy} onClick={onChange} title="Change what was asked for (for example a setting) and prepare it again">Change</button>}
           {status === 'Previewed' && !result.stale && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
-          {(status === 'Verified' || status === 'Mismatch') && onUndo && (answer.result as any)?.canUndo !== false && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
+          {(status === 'Verified' || status === 'Mismatch') && onUndo && (answer.result as any)?.canUndo !== false && ((answer.result as any)?.undoAfter
+            ? <span className="text-xs text-gray-600">{(answer.result as any).undoAfter}</span>
+            : <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>)}
         </footer>
       )}
     </Card>

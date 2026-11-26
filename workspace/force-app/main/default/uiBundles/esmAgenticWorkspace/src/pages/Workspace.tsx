@@ -47,6 +47,31 @@ export default function Workspace() {
 
 const SUGGESTIONS = ['What needs attention?', 'Give me an overview of the quote', 'Which sites are on copper?', 'Which cart templates can I use?'];
 
+/** Brings a part of the quote into view inside the middle panel only (the page and its top bar stay where they are). */
+function toInCentre(id: string) {
+  const el = document.getElementById(id); if (!el) return;
+  const box = el.closest('section[data-full]') as HTMLElement | null;
+  if (!box || box.scrollHeight <= box.clientHeight) return;
+  box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16, behavior: 'smooth' });
+}
+
+/** What happened to a change, in one line for the thread, said as it is: waiting on the quote, applied, not done and why. */
+function changeLine(a: Answer): string {
+  const st = a.result?.status ?? '', t = a.card?.title ?? a.result?.label ?? 'The change';
+  const money = a.card?.hasDelta ? ` (${a.card.deltaLabel})` : '';
+  if (st === 'Previewed') return a.result?.stale ? `${t}: ${a.result.stale}` : `${t}${money} is prepared and waits under Changes on the quote. Nothing changes until you apply it.`;
+  if (st === 'Question') return a.result?.questions?.[0]?.prompt ?? 'One question first, under Changes on the quote.';
+  if (WORKING.has(st)) return `${t}: ESM is working on it; it is under Changes on the quote.`;
+  if (st === 'Verified' && (a.result?.summary as any)?.needsApproval) return `Sent for approval: ${t}. Prices change once it is approved.`;
+  if (st === 'Verified') return `Applied: ${t}${money}. Undo is under Changes on the quote.`;
+  if (st === 'Mismatch') return `Applied, but the quote does not read back as expected: ${t}. See it under Changes.`;
+  if (st === 'Undone') return `Undone: ${t}.`;
+  if (st === 'Discarded') return `Discarded: ${t}.`;
+  if (st === 'Blocked' || st === 'Failed') return `Not done: ${a.result?.message ?? 'it could not be prepared.'}`;
+  if (st === 'No change') return `Nothing to change: ${a.result?.message ?? t}.`;
+  return oneLine(a);
+}
+
 /** One line for the thread: the full answer stays on the canvas. */
 function oneLine(a: Answer): string {
   if (a.reply && !a.card) return a.reply;
@@ -93,6 +118,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
   const [fromDoc, setFromDoc] = useState(false);
+  const [planRun, setPlanRun] = useState<string | undefined>(undefined);
+  const [planLeft, setPlanLeft] = useState(0);
   const [sharing, setSharing] = useState<SavedView | null>(null);
   const [optionGroup, setOptionGroup] = useState<string | null>(initialOptions ?? null);
   const [compareForm, setCompareForm] = useState(false);
@@ -136,7 +163,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     const init = Object.fromEntries(Object.entries(a.result.inputs ?? {}).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)]));
     // the sites as they were resolved, by name (the record keeps them exactly; unchanged, they are used as they are)
     const s = (a.result.summary ?? {}) as Record<string, unknown>;
-    setFormLabels(s.sitesLabel ? { sites: `${String(s.sitesLabel)} (as prepared)` } : undefined);
+    // the sites by name: as prepared, or the quote's own groups and sites for the ids recorded
+    const names: Record<string, string> = Object.fromEntries([...(view?.groups ?? []).map((g) => [g.id, `${g.name} (group)`]), ...(view?.sites ?? []).map((x) => [x.id, x.site])]);
+    const ids = String(init.sites ?? '').split(/,\s*/).filter(Boolean);
+    const named = ids.length && ids.every((i) => names[i]) ? ids.map((i) => names[i]).join(', ') : '';
+    setFormLabels(s.sitesLabel ? { sites: `${String(s.sitesLabel)} (as prepared)` } : named ? { sites: named } : undefined);
     setChanging(a.result.runId); setFormInitial(init); setForm(c);
   };
   /* the prepared change's own working cart opens in Configure & price; the change is set aside meanwhile (see AddProducts) */
@@ -181,8 +212,12 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     if (!a?.result && !a?.reply) return;
     if (isChange(a)) {
       loadView(); refreshRuns();
-      setThread((t) => (t.some((x) => x.runId === a.result?.runId) ? t.map((x) => (x.runId === a.result?.runId ? { ...x, a: oneLine(a) } : x)) : [...t, { q: question ?? a.card?.title ?? 'Change', a: oneLine(a) + ' It is under Changes waiting on the quote.', at: Date.now(), runId: a.result?.runId }]));
-      setTimeout(() => document.getElementById('q-waiting')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+      const line = changeLine(a);
+      setThread((t) => (t.some((x) => x.runId === a.result?.runId) ? t.map((x) => (x.runId === a.result?.runId ? { ...x, a: line } : x)) : [...t, { q: question ?? a.card?.title ?? 'Change', a: line, at: Date.now(), runId: a.result?.runId }]));
+      // not prepared (and why) is said in the thread, which opens so it is seen; the rest is on the quote, under Changes
+      if (!['Previewed', 'Question', 'Preparing', 'Applying', 'Undoing', 'Verified', 'Mismatch'].includes(a.result?.status ?? '')) { if (['Blocked', 'Failed'].includes(a.result?.status ?? '')) setOpenRight((n) => n + 1); return; }
+      setTimeout(() => toInCentre('q-waiting'), 300);
+      setTimeout(() => loadView(), 4000);   // ESM may still be finishing in the background
       return;
     }
     const q = question ?? a.card?.title ?? 'Answer';
@@ -201,6 +236,15 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       if (question) setThread((t) => [...t, { q: question, a: 'Not done: ' + String(e.message ?? e), at: Date.now() }]);
     } finally { setBusy(false); }
   };
+  // the thread follows a change ESM finishes in the background (prepared, applied, undone): its line says where it stands now
+  useEffect(() => {
+    if (!view) return;
+    const now = new Map(view.waiting.map((a) => [a.result.runId, a]));
+    setThread((t) => t.map((x) => { const a = x.runId ? now.get(x.runId) : undefined; return a ? { ...x, a: changeLine(a) } : x; }));
+    // a change that left Changes while ESM was still working on it: read once more, so its line does not stay "working"
+    thread.filter((x) => x.runId && !now.has(x.runId) && x.a.includes('ESM is working on it')).forEach((x) =>
+      harness.run(x.runId!).then((a) => setThread((t) => t.map((y) => (y.runId === x.runId ? { ...y, a: changeLine(a) } : y)))).catch(() => undefined));
+  }, [view]);
   // follow ESM's background work (preparing, applying, undoing): the quote is read again until it is done
   useEffect(() => {
     if (!view?.waiting.some((a) => WORKING.has(a.result?.status ?? ''))) return;
@@ -223,7 +267,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const waitingAll = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question');
   const optionSets = [...new Set(waitingAll.filter((r) => r.optionGroup).map((r) => r.optionGroup!))];
   const money = (n?: number) => (n == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: briefing?.currency || 'EUR' }).format(Number(n)));
-  const readyCount = (view?.waiting ?? []).filter((a) => a.result?.status === 'Previewed').length;
+  const readyCount = (view?.waiting ?? []).filter((a) => a.result?.status === 'Previewed' && !a.result?.stale).length;
   const status = busy ? 'Working on it…' : (view?.waiting ?? []).some((a) => WORKING.has(a.result?.status ?? '')) ? 'ESM is working in the background…' : readyCount ? `${readyCount} change${readyCount === 1 ? ' is' : 's are'} waiting for you on the quote` : briefing ? `Keeping ${briefing.quote.name} in view` : 'Reading the quote…';
 
 
@@ -271,8 +315,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   );
 
   /* the full card of a change, with every choice it has */
-  const renderCard = (a: Answer) => (
-    <HarnessCard answer={a} busy={busy}
+  const renderCard = (a: Answer, compact = false) => (
+    <HarnessCard answer={a} busy={busy} compact={compact}
       onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
       onApply={() => a.result?.runId && run(() => harness.apply(quoteId, a.result?.runId!))}
       onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
@@ -281,7 +325,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
       onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id, row) => setEditing({ lineId: id, ...row })}
       onPrepareAgain={() => prepareAgain(a)}
-      onChange={a.result?.canPrepareAgain && catalog.some((x) => x.name === a.result?.capability) ? () => changeRequest(a) : undefined}
+      onChange={a.result?.canPrepareAgain && catalog.some((x) => x.name === a.result?.capability && (x.inputs ?? []).length > 0) ? () => changeRequest(a) : undefined}
       onOpenInCart={a.result?.capability === 'Add_Offer_To_Sites' && (a.result?.summary as any)?.cartId ? () => openInCart(a) : undefined} />
   );
   const formFor = (name: string, initial: Record<string, string>, labels?: Record<string, string>) => { const c = catalog.find((x) => x.name === name); if (!c) return; setFormInitial(initial); setFormLabels(labels); setForm(c); };
@@ -329,14 +373,14 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
         </ul>
       )}
       {optionGroup && <OptionsBoard quoteId={quoteId} group={optionGroup} onClose={() => setOptionGroup(null)} onDone={(a) => { setOptionGroup(null); if (a) show(a); refreshBriefing(); refreshRuns(); }} />}
-      {plan && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} />}
+      {plan && !adding && !editing && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} onShowing={setPlanRun} seen={view} onChangeStep={changeRequest} onOpenInCart={openInCart} onRemaining={setPlanLeft} waitingCaps={(view?.waiting ?? []).filter((a) => ['Previewed', 'Question', 'Preparing'].includes(a.result.status ?? '')).map((a) => a.result.capability ?? '')} />}
       {!plan && fromDoc && <Card icon={LayoutGrid} title="Add from a customer document" subtitle="Sites and services from an RFP, site list or email, as steps you apply one by one"
         actions={<button className="text-xs text-gray-500 hover:underline" onClick={() => setFromDoc(false)}>Cancel</button>}><PlanFromDocument quoteId={quoteId} onPlan={(p) => { setPlan(p); setFromDoc(false); }} /></Card>}
 
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && !editing && (
-        <QuoteView view={view} busy={busy} money={money}
+        <QuoteView view={view} busy={busy} money={money} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}
@@ -345,10 +389,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onForm={formFor}
           onManageDiscounts={() => setDiscOpen(true)}
           onSiteSearch={(t) => setSiteSearch(t)}
-          renderCard={renderCard}
+          renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}
           onDiscard={(a) => run(() => harness.discard(quoteId, a.result.runId!))}
           onUndo={(a) => run(() => harness.undo(quoteId, a.result.runId!))}
+          onDiscardAll={async (list) => { setBusy(true); setError(''); try { for (const a of list) await harness.discard(quoteId, a.result.runId!); setThread((t) => [...t, { q: `Discard ${list.length} changes`, a: `Discarded: ${list.map((a) => a.card.title).join('; ')}.`, at: Date.now() }]); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); loadView(); refreshRuns(); } }}
           onPrepareAgain={(a) => prepareAgain(a)} />
       )}
       {!adding && !editing && <AskBox hideWhenPanelOpen placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={(q) => { setOpenRight((n) => n + 1); ask(q); }} />}
@@ -356,9 +401,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   );
 
   const right = (
-    <AssistantPanel status={status} path={(briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
+    <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
-      renderAnswer={renderCard} />
+      renderAnswer={(a) => renderCard(a, true)} />
   );
 
   const canvas = design && (

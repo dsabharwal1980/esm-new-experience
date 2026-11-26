@@ -41,6 +41,8 @@ export default function EditLine({ quoteId, lineId, offer, appliesTo, onClose, o
     catch (e: any) { setError(String(e.message ?? e)); return null; } finally { setBusy(''); }
   };
   const status = review?.result?.status ?? '';
+  // once applied, back to the quote: the change is under Changes there, with Undo (the edited cart is gone)
+  useEffect(() => { if (status === 'Verified' || status === 'Mismatch') onClose(); }, [status]);
   const close = async () => {
     if (status === 'Previewed' && review?.result?.runId) await harness.discard(quoteId, review.result.runId).catch(() => undefined);
     else if (!review && leaveRef.current && !(await leaveRef.current())) return;

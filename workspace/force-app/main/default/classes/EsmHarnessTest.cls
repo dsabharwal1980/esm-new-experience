@@ -247,6 +247,42 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void undoGoesBackOneStepAtATime() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> a = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            EsmHarness.apply((Id) a.get('runId'), ctx());
+            ESM_Harness_Run__c first = EsmHarness.load((Id) a.get('runId'));
+            first.Message__c = 'Applied and read back'; update first;   // applied first
+            Map<String, Object> b = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 3 }, ctx());
+            EsmHarness.apply((Id) b.get('runId'), ctx());
+            String msg = '';
+            try { EsmHarness.undoApplied((Id) a.get('runId'), ctx()); } catch (Exception e) { msg = e.getMessage(); }
+            Test.stopTest();
+            System.assert(msg.startsWith('Undo goes back one step at a time'), msg);
+            System.assertEquals(null, EsmHarness.laterApplied(EsmHarness.load((Id) b.get('runId'))), 'the latest change can be undone');
+        }
+    }
+
+    @IsTest static void anOrderedQuoteTakesNoMoreChanges() {
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            Id mo = [SELECT Id FROM RecordType WHERE SobjectType = 'Order' AND DeveloperName = 'MasterOrder' LIMIT 1].Id;
+            Quote q = [SELECT Id, AccountId FROM Quote WHERE Id = :quote().Id];
+            insert new Order(AccountId = q.AccountId, EffectiveDate = Date.today(), Status = 'Draft', RecordTypeId = mo, vlocity_cmt__QuoteId__c = q.Id);
+            Test.startTest();
+            Map<String, Object> v = EsmHarness.view(EsmHarness.load((Id) r.get('runId')), null);
+            Map<String, Object> again = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 3 }, ctx());
+            Test.stopTest();
+            System.assertEquals(EsmHarness.ORDERED, v.get('stale'), 'the waiting change can only be discarded');
+            System.assertEquals(false, v.get('canPrepareAgain'));
+            System.assertEquals('Blocked', again.get('status'), '' + again);
+            System.assert(String.valueOf(EsmHarness.laterApplied(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Verified', Capability__c = 'Change_Quantity'))).contains('orders have been created'), 'nothing is undone once ordered');
+        }
+    }
+
     @IsTest static void theLiveQuoteShowsWhatWaitsAndOnlyWhatApplies() {
         System.runAs(me()) {
             fakes();
@@ -1260,6 +1296,16 @@ private class EsmHarnessTest {
             Map<String, Object> pre = (Map<String, Object>) a2.get('prefill');
             System.assertEquals(1, ((List<Object>) pre.get('productIds')).size(), 'the offer is found: ' + a2.get('reply'));
             System.assert(!((List<Object>) pre.get('groupIds')).isEmpty() || !((List<Object>) pre.get('memberIds')).isEmpty(), 'the sites are found: ' + a2.get('reply'));
+            Test.stopTest();
+        }
+    }
+
+    // prepare, discard and apply through the workspace's requests (in their own test, for the query limit)
+    @IsTest static void workspaceApiPreparesDiscardsAndApplies() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
             Map<String, Object> a3 = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'retail stores' } });
             Id runId = (Id) ((Map<String, Object>) a3.get('result')).get('runId');
             System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'run', new Map<String, String>{ 'id' => runId }, null).get('card'));

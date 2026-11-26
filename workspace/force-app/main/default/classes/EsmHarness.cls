@@ -157,7 +157,9 @@ public with sharing class EsmHarness {
         Object tried = null;
         List<Object> questions = null;
 
-        Map<String, Object> grounded = runGround(c, vars, ctx);
+        // the same rules the screen follows: once the orders exist, the quote is not changed (only the order steps go on)
+        if (c.kind != 'Start' && !ORDER_STEPS.contains(c.name) && isOrdered(ctx.quoteId)) { status = 'Blocked'; message = 'The orders have been created, so the quote can no longer be changed.'; }
+        Map<String, Object> grounded = status == 'Previewed' ? runGround(c, vars, ctx) : null;
         if (grounded != null) { status = 'Question'; questions = (List<Object>) grounded.get('questions'); message = 'Needs ' + questions.size() + ' answer' + (questions.size() == 1 ? '' : 's') + ' before preparing';
             // a "question" with nothing to choose (for example: that offer is not on those sites) cannot be answered: it is not prepared, and says why
             Boolean answerable = false;
@@ -211,9 +213,16 @@ public with sharing class EsmHarness {
      * Why a prepared change can no longer be applied as it is, in words; null when it can. The change's record still holds what was
      * asked for, so it can always be prepared again: expired, the quote changed since, or its working cart is gone.
      */
+    /** Once a quote has its orders, only the order steps go on: a change to the quote can no longer be applied or prepared again. */
+    public static final String ORDERED = 'The orders have been created, so the quote can no longer be changed. Discard this change.';
+    public static final Set<String> ORDER_STEPS = new Set<String>{ 'Create_Orders', 'Submit_Orders' };
+    public static Boolean isOrdered(Id quoteId) {
+        return [SELECT COUNT() FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' WITH USER_MODE] > 0;
+    }
     public static String staleReason(ESM_Harness_Run__c run) {
         if (run.Status__c != 'Previewed') return null;
         Integer hours = EsmHarnessSettings.get().previewHours;
+        if (run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) return ORDERED;
         if (run.CreatedDate != null && run.CreatedDate < System.now().addHours(-hours)) return 'This was prepared more than ' + hours + ' hours ago, so its prices may no longer be right.';
         Map<String, Object> vars = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(run.Preview__c)).get('vars');
         if (vars == null) vars = new Map<String, Object>();
@@ -251,6 +260,7 @@ public with sharing class EsmHarness {
         ESM_Harness_Run__c run = load(runId);
         if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who prepared this change can prepare it again.');
         if (BUILT_IN_CART.contains(run.Capability__c)) throw new HarnessException('This change was built in the working cart; open it again from Add products or Edit in working cart.');
+        if (run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) throw new HarnessException(ORDERED);
         if (!new Set<String>{ 'Previewed', 'Blocked', 'Failed', 'No change', 'Discarded', 'Expired' }.contains(run.Status__c)) throw new HarnessException('This change is ' + run.Status__c.toLowerCase() + '; only a change that is not on the quote can be prepared again.');
         Map<String, Object> inputs = String.isBlank(run.Inputs__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Inputs__c);
         Object recordedSites = inputs.get('sites');
@@ -538,12 +548,47 @@ public with sharing class EsmHarness {
      * The person undoes a change that was applied: every completed step (each item of a "for each" step) is reversed in reverse order
      * with its undo step through ESM, a few per background job. An agent may ask only with the agent permission.
      */
+    /**
+     * Undo goes back one step at a time: a change applied after this one would be overwritten by putting the older state back,
+     * so only the latest applied change on the quote can be undone. Says which change to undo first, or null.
+     */
+    public static String laterApplied(ESM_Harness_Run__c run) { return laterApplied(run, true); }
+    /** fresh = false (showing a change): the quote's applied changes are read once per request */
+    public static String laterApplied(ESM_Harness_Run__c run, Boolean fresh) {
+        if (run.Quote__c == null || (run.Status__c != 'Verified' && run.Status__c != 'Mismatch')) return null;
+        // once the orders exist, nothing on the quote is put back
+        if (!ORDER_STEPS.contains(run.Capability__c)) {
+            if (fresh || !orderedQuote.containsKey(run.Quote__c)) orderedQuote.put(run.Quote__c, isOrdered(run.Quote__c));
+            if (orderedQuote.get(run.Quote__c)) return 'The orders have been created, so this can no longer be undone.';
+        }
+        if (fresh || !appliedByQuote.containsKey(run.Quote__c)) {
+            Set<String> starts = new Set<String>();
+            for (Capability c : capabilities().values()) if (c.kind == 'Start') starts.add(c.name);
+            appliedByQuote.put(run.Quote__c, [SELECT Id, Name, Capability__c, LastModifiedDate FROM ESM_Harness_Run__c WHERE Quote__c = :run.Quote__c AND Status__c IN ('Verified', 'Mismatch')
+                                              AND Capability__c NOT IN :starts WITH USER_MODE ORDER BY LastModifiedDate DESC, Name DESC LIMIT 50]);
+        }
+        for (ESM_Harness_Run__c r : appliedByQuote.get(run.Quote__c)) {
+            if (r.Id == run.Id) return null;   // newest first: reached this one, nothing later
+            if (!canUndo(capabilities().get(r.Capability__c))) continue;   // a later change that cannot be undone (a reprice, say) is the new baseline; it does not block
+            // the run number settles changes applied in the same second
+            if (r.LastModifiedDate > run.LastModifiedDate || (r.LastModifiedDate == run.LastModifiedDate && r.Name > run.Name)) {
+                Capability c = capabilities().get(r.Capability__c);
+                return 'Undo goes back one step at a time: undo the later change first (' + (c == null ? r.Capability__c : c.label) + ').';
+            }
+        }
+        return null;
+    }
+    static Map<Id, List<ESM_Harness_Run__c>> appliedByQuote = new Map<Id, List<ESM_Harness_Run__c>>();
+    static Map<Id, Boolean> orderedQuote = new Map<Id, Boolean>();
+
     public static Map<String, Object> undoApplied(Id runId, Context ctx) {
         ESM_Harness_Run__c run = load(runId);
         Capability c = capability(run.Capability__c);
         if (run.Status__c != 'Verified' && run.Status__c != 'Mismatch') throw new HarnessException('Only an applied change can be undone; this one is ' + run.Status__c.toLowerCase() + '.');
         if (!canUndo(c)) throw new HarnessException(c.label + ' cannot be undone.');
         if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who made this change can undo it.');
+        String later = laterApplied(run);
+        if (later != null) throw new HarnessException(later);
         if (ctx.caller != 'IDE' && !FeatureManagement.checkPermission('ESM_Harness_Agent_Apply')) throw new HarnessException('Needs the person to undo it in the workspace.');
         run.Status__c = 'Undoing';
         run.Message__c = 'Undoing through ESM';
@@ -638,7 +683,7 @@ public with sharing class EsmHarness {
     public static ESM_Harness_Run__c load(Id runId) {
         List<ESM_Harness_Run__c> rs = [SELECT Id, Name, Quote__c, Capability__c, Caller__c, Surface__c, Status__c, Request_Text__c, Inputs__c, Preview__c, Checks__c, Policy__c,
                                        Result__c, Read_Back__c, Working_Cart__c, Message__c, Ms__c, Trace__c, Questions__c, Risk__c, Decision__c, Undo__c,
-                                       CreatedById, CreatedBy.Name, CreatedDate
+                                       CreatedById, CreatedBy.Name, CreatedDate, LastModifiedDate
                                        FROM ESM_Harness_Run__c WHERE Id = :runId WITH USER_MODE];
         if (rs.isEmpty()) throw new HarnessException('Run not found.');
         return rs[0];
@@ -646,6 +691,7 @@ public with sharing class EsmHarness {
 
     /** A run as every surface shows it. */
     public static Map<String, Object> view(ESM_Harness_Run__c run, Capability c) {
+        String stale = staleReason(run);
         Map<String, Object> pv = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
         return new Map<String, Object>{ 'runId' => run.Id, 'name' => run.Name, 'quoteId' => run.Quote__c, 'capability' => run.Capability__c, 'label' => c == null ? run.Capability__c : c.label,
             'status' => run.Status__c, 'message' => run.Message__c, 'risk' => run.Risk__c, 'decision' => run.Decision__c, 'reason' => run.Policy__c,
@@ -653,7 +699,8 @@ public with sharing class EsmHarness {
             'inputs' => parse(run.Inputs__c), 'questions' => parse(run.Questions__c), 'checks' => parse(run.Checks__c), 'result' => parse(run.Result__c),
             'readBack' => parse(run.Read_Back__c), 'trace' => parse(run.Trace__c), 'undo' => parse(run.Undo__c),
             'widget' => c == null ? null : c.widget, 'createdDate' => run.CreatedDate, 'ms' => run.Ms__c, 'canUndo' => canUndo(c),
-            'stale' => staleReason(run), 'canPrepareAgain' => !BUILT_IN_CART.contains(run.Capability__c) };
+            'undoAfter' => (run.Status__c == 'Verified' || run.Status__c == 'Mismatch') && run.getPopulatedFieldsAsMap().containsKey('LastModifiedDate') ? laterApplied(run, false) : null,
+            'stale' => stale, 'canPrepareAgain' => !BUILT_IN_CART.contains(run.Capability__c) && stale != ORDERED };
     }
     /** A change can be undone when every apply step has its paired undo step. Removing sites or lines, for example, cannot. */
     public static Boolean canUndo(Capability c) {

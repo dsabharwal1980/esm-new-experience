@@ -286,6 +286,8 @@ global with sharing class EsmHarnessApi {
     public static Map<String, Object> path(Map<String, Object> ov) {
         Integer sites = int(ov.get('sites')), notChecked = int(ov.get('notChecked')), lines = int(ov.get('rootLines')), carts = int(ov.get('waitingChanges')),
             rules = ov.get('ruleMessages') instanceof List<Object> ? ((List<Object>) ov.get('ruleMessages')).size() : int(ov.get('ruleMessages')), pending = int(ov.get('pendingDiscounts'));
+        // once the orders exist, every step before them was done when they were created; what is left is the orders themselves
+        if (ov.get('masterOrder') != null) { carts = 0; rules = 0; pending = 0; }
         List<Object[]> steps = new List<Object[]>{
             new Object[]{ 'Sites', sites > 0, sites == 0 ? 'No sites yet' : (notChecked > 0 ? notChecked + ' without an access check' : sites + ' sites') },
             new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },

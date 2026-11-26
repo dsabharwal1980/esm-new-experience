@@ -39,7 +39,7 @@ public with sharing class EsmHA_Discount implements EsmHarness.Adapter {
         Map<String, Object> out = new Map<String, Object>(d);
         out.putAll(new Map<String, Object>{ 'kind' => 'discount', 'takesOff' => p.get('total'), 'perLocation' => p.get('perLocation'), 'rootLines' => p.get('rootLines'), 'locations' => p.get('locations'),
             'needsApproval' => needs, 'approvalReason' => above ? (d.get('method') == 'percent' ? v.stripTrailingZeros().toPlainString() + '% is above your ' + authorityPercent + '% authority' : 'amount discounts are always approved') : 'every custom discount is approved by the discount approvers', 'aboveAuthority' => above,
-            'title' => String.valueOf(d.get('name')), 'facts' => new List<Object>{ 'Takes off ' + EsmHA_Offer.money(EsmHarness.toDecimal(p.get('total'))) + (d.get('charge') == 'oneTime' ? ' one-time' : ' a month') + ' across ' + p.get('rootLines') + ' lines',
+            'title' => String.valueOf(d.get('name')), 'facts' => new List<Object>{ 'Takes off ' + EsmHA_Offer.money(EsmHarness.toDecimal(p.get('total'))) + (d.get('charge') == 'oneTime' ? ' one-time' : ' a month') + ' across ' + p.get('rootLines') + ' line' + (String.valueOf(p.get('rootLines')) == '1' ? '' : 's'),
                 'Goes to the discount approvers with your reason' + (above ? ' (' + (d.get('method') == 'percent' ? 'above your ' + authorityPercent + '% authority' : 'an amount discount') + ')' : '') + '; prices change only once it is approved' } });
         return out;
     }

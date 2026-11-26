@@ -26,25 +26,37 @@ type Props = {
   onDiscard: (a: Answer) => void;
   onPrepareAgain: (a: Answer) => void;
   onUndo: (a: Answer) => void;
+  onDiscardAll: (list: Answer[]) => void;
+  /** a change shown elsewhere on the screen (the document plan's current step): not repeated here */
+  hideRun?: string;
+  /** a document plan is guiding the person: its next step is the main one, so the header has none */
+  guided?: boolean;
   /** two or three offers priced side by side for some sites */
   onCompare?: () => void;
 };
 
+/** the first few settings of a line; the rest one click away */
+const shortSettings = (s: string | undefined, all: boolean) => { if (!s) return ''; const p = s.split(' · '); return ' · ' + (all || p.length <= 4 ? p : p.slice(0, 4)).join(' · ') + (!all && p.length > 4 ? ' …' : ''); };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
   const [search, setSearch] = useState('');
+  const [allSet, setAllSet] = useState<Record<string, boolean>>({});
   useEffect(() => { const t = setTimeout(() => onSiteSearch(search.trim()), 350); return () => clearTimeout(t); }, [search]);
   const can = view?.can ?? {};
   const ok = (k: string) => can[k]?.ok === true;
   const why = (k: string) => can[k]?.why ?? '';
   const pickedIds = Object.keys(picked);
-  const waiting = view?.waiting ?? [];
+  // ticking sites only where something can be done with them
+  const siteActs = ['Add_Products', 'Create_Group', 'Remove_Sites'].some((k) => can[k]?.ok === true);
+  const waiting = (view?.waiting ?? []).filter((a) => a.result.runId !== hideRun);
   const isDone = (a: Answer) => a.result.status === 'Verified' || a.result.status === 'Mismatch';
   const done = waiting.filter(isDone).length, toDo = waiting.length - done;
+  // changes that can no longer be applied or prepared again: one click clears them all
+  const dead = waiting.filter((a) => a.result.stale && !a.result.canPrepareAgain && a.result.status === 'Previewed');
   // a question or a change being prepared is shown in full; the others as one row each, opened on Review
   const isOpen = (a: Answer) => open[a.result.runId ?? ''] ?? (a.result.status === 'Question' || WORKING.has(a.result.status ?? ''));
   const createOrders = can['Create_Orders'];
@@ -52,7 +64,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
   const groupsById = useMemo(() => Object.fromEntries((view?.groups ?? []).map((g) => [g.id, g.name])), [view?.groups]);
 
   if (!view) return <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Reading the quote…</p>;
-  const next = view.next && ok(view.next.capability) ? view.next : null;
+  const next = !guided && view.next && ok(view.next.capability) ? view.next : null;
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
@@ -84,7 +96,8 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
       {/* changes waiting: each once, with the same choices every time */}
       {waiting.length > 0 && (
         <section id="q-waiting" className="grid scroll-mt-4 gap-2" aria-label="Changes waiting">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{toDo > 0 ? `Changes waiting for you (${toDo})` : 'Changes'}{done > 0 ? ` · ${done} just applied` : ''}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{toDo > 0 ? `Changes waiting for you (${toDo})` : 'Changes'}{done > 0 ? ` · ${done} just applied` : ''}</h2>
+            {dead.length > 1 && <button className={btn.neutral} disabled={busy} onClick={() => onDiscardAll(dead)}>Discard all {dead.length}</button>}</div>
           {waiting.map((a) => {
             const id = a.result.runId ?? '';
             const st = a.result.status ?? '';
@@ -98,7 +111,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
               <div key={id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 ${isDone(a) ? 'border-green-200 bg-green-50/60' : 'border-blue-200 bg-blue-50/60'}`}>
                 <span className="min-w-0 flex-1 basis-60">
                   <span className="block font-medium break-words">{a.card.title}</span>
-                  <span className="text-xs text-gray-600">{isDone(a) ? [a.card.badgeLabel, a.card.hasDelta ? a.card.deltaLabel : ''].filter(Boolean).join(' · ') : a.result.stale ? 'Out of date: ' + a.result.stale : a.card.hasDelta ? a.card.deltaLabel : a.card.badgeLabel}</span>
+                  <span className="text-xs text-gray-600">{isDone(a) ? [a.card.badgeLabel, a.card.hasDelta ? a.card.deltaLabel : ''].filter(Boolean).join(' · ') : a.result.stale ? a.result.stale : a.card.hasDelta ? a.card.deltaLabel : a.card.badgeLabel}</span>
                 </span>
                 <span className="flex shrink-0 flex-wrap gap-2">
                   <button className={btn.neutral} disabled={busy} onClick={() => setOpen((o) => ({ ...o, [id]: true }))}>Review</button>
@@ -128,7 +141,8 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="font-medium break-words">{r.offer}</p>
-                    <p className="text-xs text-gray-500 break-words">{r.appliesTo}{r.settings ? ' · ' + r.settings : ''}</p>
+                    <p className="text-xs text-gray-500 break-words">{r.appliesTo}{shortSettings(r.settings, !!allSet[r.lineId])}
+                      {(r.settings ?? '').split(' · ').length > 4 && <button className="ml-1 text-brand hover:underline" onClick={() => setAllSet((m) => ({ ...m, [r.lineId]: !m[r.lineId] }))}>{allSet[r.lineId] ? 'fewer' : `all ${(r.settings ?? '').split(' · ').length} settings`}</button>}</p>
                   </div>
                   <p className="shrink-0 text-right text-sm tabular-nums">{r.price}</p>
                 </div>
@@ -141,7 +155,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
                 ) : !lockedNote && (
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                     {ok('Edit_Line') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onEditLine(r)}>Edit in working cart</button>}
-                    {ok('Change_Quantity') && <button className="text-brand hover:underline" disabled={busy} onClick={() => setQty({ lineId: r.lineId, value: String(r.quantity ?? 1) })}>Quantity{r.quantity ? ` (${r.quantity})` : ''}</button>}
+                    {ok('Change_Quantity') && !r.groupId && <button className="text-brand hover:underline" disabled={busy} onClick={() => setQty({ lineId: r.lineId, value: String(r.quantity ?? 1) })}>Quantity{r.quantity ? ` (${r.quantity})` : ''}</button>}
                     {ok('Adjust_Price') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onForm('Adjust_Price', { offer: r.offer, sites: sitesOf(r) }, { sites: r.appliesTo ?? '' })}>Adjust price</button>}
                     {ok('Remove_Lines') && <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onPrepare('Remove_Lines', { offer: r.offer, sites: sitesOf(r) }, `Remove ${r.offer} at ${r.appliesTo}`)}>Remove</button>}
                   </div>
@@ -172,12 +186,12 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr>
-                <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all shown" checked={view.sites.every((s) => picked[s.id])} onChange={(e) => setPicked(e.target.checked ? { ...picked, ...Object.fromEntries(view.sites.map((s) => [s.id, s.site])) } : {})} /></th>
+                {siteActs && <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all shown" checked={view.sites.every((s) => picked[s.id])} onChange={(e) => setPicked(e.target.checked ? { ...picked, ...Object.fromEntries(view.sites.map((s) => [s.id, s.site])) } : {})} /></th>}
                 <th className="px-2 py-2">Site</th><th className="px-2 py-2">Street</th><th className="px-2 py-2">Town</th><th className="px-2 py-2">Group</th><th className="px-2 py-2">Access</th></tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {view.sites.map((s) => (
                   <tr key={s.id} className={picked[s.id] ? 'bg-blue-50/50' : ''}>
-                    <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Select ${s.site}`} checked={!!picked[s.id]} onChange={(e) => setPicked((p) => { const n = { ...p }; if (e.target.checked) n[s.id] = s.site; else delete n[s.id]; return n; })} /></td>
+                    {siteActs && <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Select ${s.site}`} checked={!!picked[s.id]} onChange={(e) => setPicked((p) => { const n = { ...p }; if (e.target.checked) n[s.id] = s.site; else delete n[s.id]; return n; })} /></td>}
                     <td className="px-2 py-1.5 font-medium">{s.site}</td><td className="px-2 py-1.5 text-gray-600">{s.street}</td><td className="px-2 py-1.5 text-gray-600">{s.city}</td>
                     <td className="px-2 py-1.5 text-gray-600">{s.group ?? '—'}</td><td className="px-2 py-1.5 text-gray-600">{s.access}</td>
                   </tr>
@@ -225,7 +239,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           <h2 className="text-base font-bold">Orders</h2>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
             <span>Order <span className="font-semibold">{view.orders.number}</span> with {view.orders.subOrders ?? 0} sub-order{view.orders.subOrders === 1 ? '' : 's'} · {view.orders.status}</span>
-            {ok('Submit_Orders') && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
+            {ok('Submit_Orders') && next?.capability !== 'Submit_Orders' && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
           </div>
         </section>
       )}

@@ -109,7 +109,23 @@ public with sharing class EsmHA_Manage implements EsmHarness.Adapter {
         for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteMemberId__c IN :ids WITH USER_MODE LIMIT 5000]) {
             lines++; rec += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); one += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);
         }
-        return new Map<String, Object>{ 'memberIds' => new List<String>(ids), 'count' => ids.size(), 'lines' => lines, 'recurring' => rec, 'oneTime' => one,
+        // sites in a quote group get the group's offers from its shared line; ESM takes them off it (seen on ESM: 3 sites at €495 became
+        // 2 sites, €990), so the line's price per site times the sites leaving is part of the change
+        Map<Id, Integer> leaving = new Map<Id, Integer>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids AND vlocity_cmt__QuoteGroupId__c != null WITH USER_MODE])
+            leaving.put(m.vlocity_cmt__QuoteGroupId__c, (leaving.containsKey(m.vlocity_cmt__QuoteGroupId__c) ? leaving.get(m.vlocity_cmt__QuoteGroupId__c) : 0) + 1);
+        List<Object> groupEffects = new List<Object>();
+        if (!leaving.isEmpty())
+            for (QuoteLineItem l : [SELECT Product2.Name, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c
+                                    FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteGroupId__c IN :leaving.keySet() WITH USER_MODE LIMIT 500]) {
+                Decimal q = l.Quantity == null || l.Quantity == 0 ? 1 : l.Quantity; Integer k = leaving.get(l.vlocity_cmt__QuoteGroupId__c);
+                Decimal r = nz(l.vlocity_cmt__EffectiveRecurringTotal__c) / q * k, o = nz(l.vlocity_cmt__EffectiveOneTimeTotal__c) / q * k;
+                rec += r; one += o;
+                Integer before = l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c == null ? Integer.valueOf(q) : Integer.valueOf(l.vlocity_cmt__QuoteGroupId__r.vlocity_cmt__MemberCount__c);
+                groupEffects.add(l.vlocity_cmt__QuoteGroupId__r.Name + ': ' + l.Product2.Name + ' goes from ' + before + ' to ' + Math.max(before - k, 0) + ' site' + (before - k == 1 ? '' : 's')
+                    + ' (' + EsmHarnessSettings.money(-r.setScale(2)) + ' a month' + (o != 0 ? ', ' + EsmHarnessSettings.money(-o.setScale(2)) + ' one-time' : '') + ')');
+            }
+        return new Map<String, Object>{ 'memberIds' => new List<String>(ids), 'count' => ids.size(), 'lines' => lines, 'recurring' => rec, 'oneTime' => one, 'groupEffects' => groupEffects,
             'where' => str(sites.get('label')), 'label' => ids.size() + ' site' + (ids.size() == 1 ? '' : 's') };
     }
 
@@ -127,10 +143,14 @@ public with sharing class EsmHA_Manage implements EsmHarness.Adapter {
     Map<String, Object> removeSitesPreview(String quoteId, Map<String, Object> members) {
         Integer n = Integer.valueOf(members.get('count')), lines = Integer.valueOf(members.get('lines'));
         Map<String, Object> out = money(quoteId, -nz(dec(members.get('recurring'))), -nz(dec(members.get('oneTime'))));
+        List<Object> effects = members.get('groupEffects') instanceof List<Object> ? (List<Object>) members.get('groupEffects') : new List<Object>();
+        List<Object> facts = new List<Object>{ 'ESM removes ' + n + ' site' + (n == 1 ? '' : 's') + (String.isBlank(str(members.get('where'))) || str(members.get('where')).startsWith('Sites') ? '' : ' (' + members.get('where') + ')') };
+        if (lines > 0) facts.add('with the ' + lines + ' offer' + (lines == 1 ? '' : 's') + ' of ' + (n == 1 ? 'its' : 'their') + ' own and their components');
+        facts.addAll(effects);
+        if (lines == 0 && effects.isEmpty()) facts.add('No offers are on ' + (n == 1 ? 'it' : 'them'));
+        facts.add('This cannot be undone: the sites would have to be added and quoted again');
         out.putAll(new Map<String, Object>{ 'kind' => 'removeSites', 'locations' => n, 'title' => 'Remove ' + n + ' site' + (n == 1 ? '' : 's') + ' from the quote',
-            'facts' => new List<Object>{ 'ESM removes ' + n + ' site' + (n == 1 ? '' : 's') + (String.isBlank(str(members.get('where'))) ? '' : ' (' + members.get('where') + ')'),
-                lines == 0 ? 'No offers are on ' + (n == 1 ? 'it' : 'them') : 'with the ' + lines + ' offer' + (lines == 1 ? '' : 's') + ' on ' + (n == 1 ? 'it' : 'them') + ' and ' + (lines == 1 ? 'its' : 'their') + ' components',
-                'This cannot be undone: the sites would have to be added and quoted again' } });
+            'facts' => facts });
         return out;
     }
 
@@ -157,9 +177,34 @@ public with sharing class EsmHA_Manage implements EsmHarness.Adapter {
         Integer n = Integer.valueOf(members.get('count'));
         Integer same = [SELECT COUNT() FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name = :name WITH USER_MODE];
         if (same > 0) throw new EsmHarness.HarnessException('This quote already has a group called "' + name + '". Choose another name.');
-        return new Map<String, Object>{ 'kind' => 'group', 'locations' => n, 'title' => 'New quote group "' + name + '"',
-            'facts' => new List<Object>{ 'ESM creates the group and puts ' + n + ' site' + (n == 1 ? '' : 's') + ' in it' + (String.isBlank(str(members.get('where'))) ? '' : ' (' + members.get('where') + ')'),
-                'Sites keep their lines; prices do not change', 'Undo removes the group and puts the sites back in their previous groups' } };
+        // a site is in one quote group: sites taken from a group whose line carries an offer leave that offer behind, and ESM keeps
+        // pricing the old group's line for its earlier number of sites (seen on ESM: the count and the price stay as they were)
+        List<String> ids = EsmHA_Offer.strs(members.get('memberIds'));
+        Map<Id, Integer> leaving = new Map<Id, Integer>(); Map<Id, String> gName = new Map<Id, String>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids AND vlocity_cmt__QuoteGroupId__c != null WITH USER_MODE]) {
+            leaving.put(m.vlocity_cmt__QuoteGroupId__c, (leaving.containsKey(m.vlocity_cmt__QuoteGroupId__c) ? leaving.get(m.vlocity_cmt__QuoteGroupId__c) : 0) + 1);
+            gName.put(m.vlocity_cmt__QuoteGroupId__c, m.vlocity_cmt__QuoteGroupId__r.Name);
+        }
+        List<Object> facts = new List<Object>{ 'ESM creates the group and moves ' + n + ' site' + (n == 1 ? '' : 's') + ' into it' + (String.isBlank(str(members.get('where'))) || str(members.get('where')).startsWith('Sites') ? '' : ' (' + members.get('where') + ')') };
+        Boolean priced = false;
+        if (!leaving.isEmpty()) {
+            Map<Id, Set<String>> offers = new Map<Id, Set<String>>();
+            for (QuoteLineItem l : [SELECT vlocity_cmt__QuoteGroupId__c, Product2.Name FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteGroupId__c IN :leaving.keySet() WITH USER_MODE]) {
+                if (!offers.containsKey(l.vlocity_cmt__QuoteGroupId__c)) offers.put(l.vlocity_cmt__QuoteGroupId__c, new Set<String>());
+                offers.get(l.vlocity_cmt__QuoteGroupId__c).add(l.Product2.Name);
+            }
+            for (Id g : leaving.keySet()) {
+                Integer k = leaving.get(g);
+                if (offers.containsKey(g)) { priced = true;
+                    facts.add(k + ' of them leave ' + gName.get(g) + ' and its ' + String.join(new List<String>(offers.get(g)), ', ') + ': they no longer get it from that group\'s line, and ESM keeps pricing that line for the sites it had before. Add the offer to the new group, or keep these sites where they are.'); }
+                else facts.add(k + ' of them leave ' + gName.get(g));
+            }
+        }
+        facts.add(priced ? 'Prices on the quote do not change until the lines are changed' : 'Sites keep their own lines; prices do not change');
+        facts.add('Undo removes the group and puts the sites back in their previous groups');
+        Map<String, Object> out = new Map<String, Object>{ 'kind' => 'group', 'locations' => n, 'title' => 'New quote group "' + name + '"', 'facts' => facts };
+        if (priced) out.put('warning', 'These sites leave a group that carries an offer: the offer stays on the old group\'s line, priced as before.');
+        return out;
     }
 
     Map<String, Object> templatePreview(String quoteId, Map<String, Object> t) {
