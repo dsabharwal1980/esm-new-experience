@@ -293,8 +293,9 @@ private class EsmHarnessTest {
         System.runAs(me()) {
             fakes();
             Test.startTest();
-            System.assertNotEquals(null, EsmHarnessCarts.schedule());
+            EsmHarnessCarts.schedule();   // the org may already have it scheduled
             System.assertEquals(null, EsmHarnessCarts.schedule(), 'scheduled once');
+            System.assertEquals(1, [SELECT COUNT() FROM CronTrigger WHERE CronJobDetail.Name = :EsmHarnessCarts.JOB_NAME AND State != 'DELETED']);
             Database.executeBatch(new EsmHarnessCarts(), 1);
             Test.stopTest();
         }
