@@ -5,7 +5,6 @@ import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
-import CatalogueDrawer from './CatalogueDrawer';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -22,9 +21,6 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   // a widget, job, new artifact or options chosen here first asks which quote it is for
   const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean; form?: string; values?: Record<string, string>; label?: string } | null>(null);
-  const [catalogueOpen, setCatalogueOpen] = useState(false);
-  // the Catalogue opens from the top bar, on every screen
-  useEffect(() => { const o = () => setCatalogueOpen(true); window.addEventListener('esm-catalogue', o); return () => window.removeEventListener('esm-catalogue', o); }, []);
   const [pickSearch, setPickSearch] = useState('');
   const [pickQuotes, setPickQuotes] = useState<QuoteRow[] | null>(null);
   useEffect(() => {
@@ -228,11 +224,5 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     </div>
   );
   return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} />
-    {catalogueOpen && <CatalogueDrawer onClose={() => setCatalogueOpen(false)} onAction={(a) => {
-      setCatalogueOpen(false);
-      if (a.kind === 'openQuote') { onOpen({ quoteId: a.quoteId, ask: a.ask }); return; }
-      // used from My day: choose the quote, then the form opens there filled in
-      setPickSearch(''); setPickQuotes(null);
-      setPickFor(a.kind === 'form' ? { form: a.capability, values: a.values, label: a.label } : { form: a.capability, values: Object.fromEntries(Object.entries(a.inputs).map(([k, v]) => [k, String(v)])), label: a.label });
-    }} />}</>;
+</>;
 }

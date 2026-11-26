@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, PanelRightOpen, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, PanelRightOpen, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -75,10 +75,6 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
       </div>
       <div ref={box} className="relative flex items-center gap-2">
         <AssistantToggle />
-        <button onClick={() => window.dispatchEvent(new Event('esm-catalogue'))} title="Catalogue: products, promotions, cart templates and discounts"
-          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand">
-          <BookOpen className="size-3.5 text-brand" />Catalogue
-        </button>
         <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
           className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Design an artifact

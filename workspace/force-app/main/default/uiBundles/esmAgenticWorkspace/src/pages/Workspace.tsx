@@ -8,8 +8,8 @@ import SavedViews from './SavedViews';
 import ShareDialog from './ShareDialog';
 import OptionsBoard from './OptionsBoard';
 import DesignCanvas, { type Design } from './DesignCanvas';
-import CatalogueDrawer, { type CatalogueAction } from './CatalogueDrawer';
-import WorkingCart from './WorkingCart';
+import AddProducts from '@/cart/AddProducts';
+import type { ScopeParams } from '@/cart/esmCart';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
@@ -74,11 +74,9 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [error, setError] = useState('');
   const [form, setForm] = useState<Capability | null>(null);
   const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
-  const [catalogueOpen, setCatalogueOpen] = useState(false);
-  // the Catalogue opens from the top bar, on every screen
-  useEffect(() => { const o = () => setCatalogueOpen(true); window.addEventListener('esm-catalogue', o); return () => window.removeEventListener('esm-catalogue', o); }, []);
   // the working cart card: an offer being configured and priced before it goes onto the sites
-  const [wcOffer, setWcOffer] = useState<string | null>(null);
+  // Add products (locations, products, configure and price), open in the middle of the quote
+  const [adding, setAdding] = useState<{ scope?: ScopeParams } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
@@ -133,7 +131,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   /** A new answer goes to the top of the canvas, and the canvas scrolls to it so the person sees it without scrolling. */
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => { if (focusTick) document.getElementById('newest')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focusTick]);
-  useEffect(() => { if (wcOffer) setFocusTick((t) => t + 1); }, [wcOffer]);
+  useEffect(() => { if (adding) window.scrollTo({ top: 0 }); }, [adding]);
   const show = (a: Answer) => {
     if (!a?.result) return;
     setFocusTick((t) => t + 1);
@@ -187,20 +185,13 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };
   /** A job: its steps in order, each an ordinary read, or the document or options flow. */
   const startJob = (j: Job) => runSteps(j.steps);
-  /** A row used from the catalogue: its form opens filled in, or the change is prepared (and priced) for review; nothing is applied. */
-  const applyCatalogue = (a: CatalogueAction) => {
-    setCatalogueOpen(false);
-    if (a.kind === 'prepare') run(() => harness.prepare(quoteId, a.capability, a.inputs), a.label);
-    else if (a.kind === 'form' && a.capability === 'Add_Offer_To_Sites' && a.values.offer) setWcOffer(a.values.offer);
-    else if (a.kind === 'form') { const c = catalog.find((x) => x.name === a.capability); if (c) { setFormInitial(a.values); setForm(c); } }
-  };
   // chosen on My day before the quote was open: carry it out here once, when the catalog is loaded
   const carried = useRef(false);
   useEffect(() => {
     if (carried.current || catalog.length === 0) return;
     if (initialWidget && design) { carried.current = true; const c = catalog.find((x) => x.name === initialWidget); if (c) addWidget(c); }
     else if (initialJob) { carried.current = true; harness.jobs().then((js) => { const j = js.find((x) => x.name === initialJob); if (j) startJob(j); }).catch(() => undefined); }
-    else if (initialForm) { carried.current = true; if (initialForm === 'Add_Offer_To_Sites' && initialValues?.offer) setWcOffer(initialValues.offer); else { const c = catalog.find((x) => x.name === initialForm); if (c) { setFormInitial(initialValues); setForm(c); } } }
+    else if (initialForm) { carried.current = true; if (initialForm === 'Add_Offer_To_Sites') setAdding({}); else { const c = catalog.find((x) => x.name === initialForm); if (c) { setFormInitial(initialValues); setForm(c); } } }
     else if (initialCompare) { carried.current = true; const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } }
   }, [catalog, design]);
   // a step that needs input opens its form; the rest of the job carries on after it
@@ -234,7 +225,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
 
   const center = (
-    <div className="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 group-data-[full=true]/center:max-w-6xl">
+    <div className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 ${adding ? 'max-w-none' : 'max-w-4xl group-data-[full=true]/center:max-w-6xl'}`}>
       {/* breadcrumb, title, the facts as chips */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-xs text-gray-600">
@@ -298,8 +289,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
       <div id="newest" className="scroll-mt-4" />
-      {wcOffer && <WorkingCart key={wcOffer} quoteId={quoteId} offer={wcOffer} onClose={() => setWcOffer(null)}
-        onReview={(answer, label) => { setWcOffer(null); show(answer); setThread((t) => [...t, { q: label, a: oneLine(answer), at: Date.now() }]); refreshRuns(); }} />}
+      {adding && <AddProducts quoteId={quoteId} initialScope={adding.scope} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
+      {!adding && (<>
       {answers.map((a, i) => (
         <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}
           onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
@@ -314,14 +305,15 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       <Card icon={LayoutGrid} title="What I can do" subtitle={`${changes.length} changes · ${views.length} views, from the definitions`}>
         <div className="grid gap-2 sm:grid-cols-2">
           {(showAll ? [...changes, ...views] : changes.slice(0, 4)).map((c) => (
-            <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => (c.name === 'Add_Offer_To_Sites' ? setCatalogueOpen(true) : setForm(c))}>
-              <span className="block font-medium">{c.label}</span><span className="block text-xs leading-snug text-gray-500">{c.description}</span>
+            <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => (c.name === 'Add_Offer_To_Sites' ? setAdding({}) : setForm(c))}>
+              <span className="block font-medium">{c.name === 'Add_Offer_To_Sites' ? 'Add products' : c.label}</span><span className="block text-xs leading-snug text-gray-500">{c.name === 'Add_Offer_To_Sites' ? 'Choose the locations, then products, templates and promotions; configure and price them in one working cart' : c.description}</span>
             </button>
           ))}
         </div>
         <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setFromDoc(true)}>Add sites and services from a document</button>
         <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all (${catalog.length})`}</button>
       </Card>
+      </>)}
 
       {/* the main next step, as a bar at the bottom of the canvas */}
       {ready && (
@@ -333,7 +325,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           </span>
         </div>
       )}
-      {!ready && <AskBox placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={ask} />}
+      {!ready && !adding && <AskBox placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={ask} />}
     </div>
   );
 
@@ -348,8 +340,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
   return (
     <>
-      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design} />
-      {catalogueOpen && <CatalogueDrawer quoteId={quoteId} quoteName={briefing?.quote.name} onClose={() => setCatalogueOpen(false)} onAction={applyCatalogue} />}
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
         <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); }}
