@@ -507,6 +507,10 @@ global with sharing class EsmHarnessApi {
         String sitesLabel = null;
         if (String.isNotBlank(str(inputs.get('sites'))) || selection != null) {
             Map<String, Object> st = safe(new EsmHA_Ground(), 'sites', new Map<String, Object>{ 'quoteId' => quoteId, 'sites' => inputs.get('sites') }, c);
+            // "the Retail store sites": try again with the group or town alone
+            String plain = str(inputs.get('sites')) == null ? null : str(inputs.get('sites')).replaceAll('(?i)^(the|all|our)\\s+', '').replaceAll('(?i)\\s+(sites?|locations?|stores?|branches|offices?)$', '').trim();
+            if (st.get('questions') != null && String.isNotBlank(plain) && plain != str(inputs.get('sites')))
+                st = safe(new EsmHA_Ground(), 'sites', new Map<String, Object>{ 'quoteId' => quoteId, 'sites' => plain }, c);
             if (st.get('questions') == null && (st.get('memberIds') instanceof List<Object> || st.get('groupIds') instanceof List<Object>)) {
                 if (st.get('memberIds') instanceof List<Object>) memberIds.addAll((List<Object>) st.get('memberIds'));
                 if (st.get('groupIds') instanceof List<Object>) groupIds.addAll((List<Object>) st.get('groupIds'));
