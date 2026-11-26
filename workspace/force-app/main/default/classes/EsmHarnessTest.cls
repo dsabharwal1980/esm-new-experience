@@ -639,6 +639,35 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void anEditedLineIsSavedAsOneChange() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Cardiff' }, ctx());
+            List<QuoteLineItem> roots = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null LIMIT 1];
+            if (roots.isEmpty()) {   // the quote has no line yet in this test: give it one
+                PricebookEntry e = [SELECT Id, Product2Id FROM PricebookEntry WHERE Product2.Name = 'BT Net Managed' LIMIT 1];
+                insert new QuoteLineItem(QuoteId = qid, Product2Id = e.Product2Id, PricebookEntryId = e.Id, Quantity = 1, UnitPrice = 0, vlocity_cmt__EffectiveRecurringTotal__c = 612);
+                roots = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null LIMIT 1];
+            }
+            String cart = EsmHarnessEsm.svc.openForEdit(qid, new List<String>{ roots[0].Id });
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Save_Edited_Lines', new Map<String, Object>{ 'cart' => new Map<String, Object>{ 'cartId' => cart, 'rootIds' => new List<Object>{ roots[0].Id } } }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r.get('message'));
+            System.assert(String.valueOf(((Map<String, Object>) r.get('summary')).get('title')).startsWith('Save the changes to '));
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            String st = EsmHarness.load((Id) r.get('runId')).Status__c;
+            System.assert(st == 'Verified' || st == 'Mismatch', st);
+            Map<String, Object> d = EsmHarness.prepare('Save_Edited_Lines', new Map<String, Object>{ 'cart' => new Map<String, Object>{ 'cartId' => EsmHarnessEsm.svc.openForEdit(qid, new List<String>{ roots[0].Id }), 'rootIds' => new List<Object>{ roots[0].Id } } }, ctx());
+            EsmHarness.discard((Id) d.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals('Discarded', EsmHarness.load((Id) d.get('runId')).Status__c);
+            Boolean failed = false;
+            try { new EsmHA_Cart().run('editPreview', new Map<String, Object>{ 'cart' => new Map<String, Object>() }, ctx()); } catch (EsmHarness.HarnessException e) { failed = true; }
+            System.assert(failed, 'nothing open says so');
+        }
+    }
+
     @IsTest static void readCapabilitiesReturnQuoteData() {
         System.runAs(me()) {
             fakes();

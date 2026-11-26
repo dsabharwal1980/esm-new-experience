@@ -26,6 +26,11 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
                 List<Object> back = new List<Object>(); for (Object o : d.get('remove') instanceof List<Object> ? (List<Object>) d.get('remove') : new List<Object>()) if (gone.contains(String.valueOf(EsmHA_Offer.mapOf(o).get('name')))) back.add(o);
                 d.put('remove', back); return discounts(quoteId, d, true); }
             when 'keep' { return new Map<String, Object>{ 'kept' => true }; }
+            when 'editPreview' { return editPreview(quoteId, EsmHA_Offer.mapOf(input.get('cart'))); }
+            when 'editSave' { return editSave(quoteId, EsmHA_Offer.mapOf(input.get('preview'))); }
+            when 'editRevert' { return editRevert(quoteId, EsmHA_Offer.mapOf(input.get('preview')), EsmHA_Offer.mapOf(input.get('saved'))); }
+            when 'editVerify' { return editVerify(quoteId, EsmHA_Offer.mapOf(input.get('preview')), EsmHA_Offer.mapOf(input.get('saved'))); }
+            when 'editDiscard' { return editDiscard(quoteId, EsmHA_Offer.mapOf(input.get('cart')), EsmHA_Offer.mapOf(input.get('preview'))); }
             when 'verify' { return verify(quoteId, EsmHA_Offer.mapOf(input.get('preview')), input.get('applied')); }
             when 'discard' { return discard(quoteId, EsmHA_Offer.mapOf(input.get('cart'))); }
         }
@@ -155,6 +160,70 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
             String cid = String.valueOf(c.get('cartId'));
             List<Quote> wc = [SELECT Id FROM Quote WHERE Id = :cid AND RecordType.DeveloperName = 'WorkingCart' WITH USER_MODE LIMIT 1];
             if (!wc.isEmpty()) { try { E.discardCart(quoteId, wc[0].Id); n++; } catch (Exception e) { } }
+        }
+        return new Map<String, Object>{ 'discarded' => n };
+    }
+
+    /* ---------------------------------------------------------------- lines already on the quote, edited in the working cart */
+
+    /** What the edited cart changes: the lines now and as edited. ESM keeps an untouched copy of the original lines, which Undo puts back. */
+    Map<String, Object> editPreview(String quoteId, Map<String, Object> cart) {
+        String cartId = String.valueOf(cart.get('cartId'));
+        List<String> rootIds = EsmHA_Offer.strs(cart.get('rootIds'));
+        if (String.isBlank(cartId) || rootIds.isEmpty()) throw new EsmHarness.HarnessException('Open a line in the working cart first.');
+        Decimal recOld = 0, otOld = 0, recNew = 0, otNew = 0, recNow = 0, otNow = 0;
+        Set<String> names = new Set<String>(), productIds = new Set<String>(), places = new Set<String>();
+        for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.Name, vlocity_cmt__QuoteGroupId__r.Name
+                                FROM QuoteLineItem WHERE Id IN :rootIds AND QuoteId = :quoteId WITH USER_MODE]) {
+            recOld += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); otOld += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);
+            names.add(l.Product2.Name); productIds.add(l.Product2Id);
+            places.add(l.vlocity_cmt__QuoteGroupId__r.Name != null ? l.vlocity_cmt__QuoteGroupId__r.Name + ' (group)' : l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c != null ? l.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c : l.vlocity_cmt__QuoteMemberId__r.Name);
+        }
+        if (names.isEmpty()) throw new EsmHarness.HarnessException('Those lines are no longer on the quote.');
+        for (QuoteLineItem l : [SELECT Product2Id, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) {
+            recNew += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); otNew += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); productIds.add(l.Product2Id);
+        }
+        for (AggregateResult ar : [SELECT SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { recNow = nz((Decimal) ar.get('r')); otNow = nz((Decimal) ar.get('o')); }
+        String backup = E.openForEdit(quoteId, rootIds);
+        String what = String.join(new List<String>(names), ', '), at = String.join(new List<String>(places), ', ');
+        return new Map<String, Object>{ 'kind' => 'edit', 'title' => 'Save the changes to ' + what + (String.isBlank(at) ? '' : ' at ' + at),
+            'facts' => new List<Object>{ what + ': ' + money(recOld) + ' → ' + money(recNew) + ' a month' + (otOld != otNew ? ', one-time ' + money(otOld) + ' → ' + money(otNew) : ''),
+                'ESM replaces the line' + (rootIds.size() == 1 ? '' : 's') + ' with the version edited in the working cart (settings, quantity, adjustments, promotions)',
+                'Undo puts the original back: ESM keeps an untouched copy of it' },
+            'monthlyBefore' => recNow, 'monthlyAfter' => (recNow - recOld + recNew).setScale(2), 'oneTimeBefore' => otNow, 'oneTimeAfter' => (otNow - otOld + otNew).setScale(2),
+            'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'productIds' => new List<String>(productIds), 'locations' => places.size() };
+    }
+
+    Map<String, Object> editSave(String quoteId, Map<String, Object> pv) {
+        Datetime started = System.now().addSeconds(-5);
+        Map<String, Object> out = E.saveEdit(quoteId, String.valueOf(pv.get('editCartId')), EsmHA_Offer.strs(pv.get('rootIds')));
+        return new Map<String, Object>{ 'startedAt' => started.getTime(), 'newRootIds' => newRoots(quoteId, pv, started), 'warning' => out.get('warning') };
+    }
+    List<String> newRoots(String quoteId, Map<String, Object> pv, Datetime since) {
+        Set<Id> pids = new Set<Id>(); for (String p : EsmHA_Offer.strs(pv.get('productIds'))) pids.add((Id) p);
+        Id me = UserInfo.getUserId(); List<String> out = new List<String>();
+        for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id IN :pids AND vlocity_cmt__ParentItemId__c = null AND CreatedDate >= :since AND CreatedById = :me WITH USER_MODE]) out.add(l.Id);
+        return out;
+    }
+    /** Undo: the untouched copy of the original lines replaces the edited ones, through ESM's edit save again. */
+    Map<String, Object> editRevert(String quoteId, Map<String, Object> pv, Map<String, Object> saved) {
+        List<String> now = EsmHA_Offer.strs(saved.get('newRootIds'));
+        if (now.isEmpty() && saved.get('startedAt') != null) now = newRoots(quoteId, pv, Datetime.newInstance(Long.valueOf(String.valueOf(saved.get('startedAt')))));
+        if (now.isEmpty()) throw new EsmHarness.HarnessException('The edited lines are no longer on the quote.');
+        E.saveEdit(quoteId, String.valueOf(pv.get('backupCartId')), now);
+        return new Map<String, Object>{ 'reverted' => now.size() };
+    }
+    Map<String, Object> editVerify(String quoteId, Map<String, Object> pv, Map<String, Object> saved) {
+        List<String> old = EsmHA_Offer.strs(pv.get('rootIds')), now = EsmHA_Offer.strs(saved.get('newRootIds'));
+        Integer stillOld = [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :old WITH USER_MODE];
+        Boolean ok = stillOld == 0 && !now.isEmpty();
+        return new Map<String, Object>{ 'ok' => ok, 'details' => ok ? 'the edited version replaced ' + old.size() + ' line' + (old.size() == 1 ? '' : 's') : (stillOld > 0 ? 'the original line is still on the quote' : 'ESM did not say which lines it saved') };
+    }
+    Map<String, Object> editDiscard(String quoteId, Map<String, Object> cart, Map<String, Object> pv) {
+        Integer n = 0;
+        for (Object c : new List<Object>{ cart.get('cartId'), pv.get('backupCartId') }) {
+            if (c == null) continue; String cid = String.valueOf(c);
+            if (![SELECT Id FROM Quote WHERE Id = :cid AND RecordType.DeveloperName = 'WorkingCart' WITH USER_MODE].isEmpty()) { try { E.discardCart(quoteId, cid); n++; } catch (Exception e) { } }
         }
         return new Map<String, Object>{ 'discarded' => n };
     }

@@ -167,7 +167,7 @@ export type CartReview = {
   pendingDiscounts: PendingDiscounts; syncDiscounts: () => Promise<void>;
 };
 
-export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, onApplied, registerLeave, registerDiscounts, onReview }: {
+export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, onApplied, registerLeave, registerDiscounts, onReview, onReviewEdit }: {
   ctx: Context; scope: ScopeParams; products: Product[]; configs: Configuration[]; onBack: () => void; edit?: QuoteLineProduct | null; onDone?: () => void;
   /** lets the page ask before the user leaves: any way out of an unfinished working cart cancels it */
   registerLeave?: (fn: (() => Promise<boolean>) | null) => void;
@@ -180,6 +180,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   onApplied?: () => void;
   /** In the workspace: the carts are not applied here; they go to one review (apply, check, undo) with their groups and locations. */
   onReview?: (r: CartReview) => void;
+  /** In the workspace: an edited line is not saved here; it goes to the review (save, check, undo). */
+  onReviewEdit?: (r: { cartId: string; rootIds: string[] }) => void;
 }) {
   const [uncovered, setUncovered] = useState<string[] | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -353,6 +355,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   }
   async function saveEdit() {
     const cart = carts.edit; if (!cart?.cartId || !edit) return;
+    if (onReviewEdit) { setJobs({ edit: { status: 'In the review' } }); onReviewEdit({ cartId: cart.cartId, rootIds: edit.variants.map((v) => v.lineId!).filter(Boolean) }); return; }
     setJobs({ edit: { status: 'Saving to the Enterprise Quote' } });
     try {
       const r = await api.saveEdit(ctx.quote.id, cart.cartId, edit.variants.map((v) => v.lineId!).filter(Boolean),

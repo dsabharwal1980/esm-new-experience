@@ -10,6 +10,7 @@ import OptionsBoard from './OptionsBoard';
 import DesignCanvas, { type Design } from './DesignCanvas';
 import AddProducts from '@/cart/AddProducts';
 import DiscountsPanel from '@/cart/DiscountsPanel';
+import EditLine from '@/cart/EditLine';
 import type { ScopeParams } from '@/cart/esmCart';
 import type { AddPrefill } from '@/api/harness';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
@@ -80,6 +81,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   // Add products (locations, products, configure and price), open in the middle of the quote
   // the quote's Discounts panel (the same as in Add products), opened from the discounts card
   const [discOpen, setDiscOpen] = useState(false);
+  // a line already on the quote, opened in the working cart
+  const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
@@ -135,7 +138,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   /** A new answer goes to the top of the canvas, and the canvas scrolls to it so the person sees it without scrolling. */
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => { if (focusTick) document.getElementById('newest')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focusTick]);
-  useEffect(() => { if (adding) window.scrollTo({ top: 0 }); }, [adding]);
+  useEffect(() => { if (adding || editing) window.scrollTo({ top: 0 }); }, [adding, editing]);
   const show = (a: Answer) => {
     if (!a?.result) return;
     setFocusTick((t) => t + 1);
@@ -177,7 +180,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       : harness.prepare(quoteId, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, rem, a.result?.runId)), o.label);
   };
   // Apply the working cart is used by Add products only (it needs a cart built there), so it is not offered on its own
-  const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start' && c.name !== 'Apply_Working_Cart');
+  const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start' && c.name !== 'Apply_Working_Cart' && c.name !== 'Save_Edited_Lines');
   const views = catalog.filter((c) => c.kind === 'Read');
   // options prepared together wait as one row
   const waitingAll = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question');
@@ -234,7 +237,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
 
   const center = (
-    <div className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 ${adding ? 'max-w-none' : 'max-w-4xl group-data-[full=true]/center:max-w-6xl'}`}>
+    <div className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 ${adding || editing ? 'max-w-none' : 'max-w-4xl group-data-[full=true]/center:max-w-6xl'}`}>
       {/* breadcrumb, title, the facts as chips */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-xs text-gray-600">
@@ -299,7 +302,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
 
       <div id="newest" className="scroll-mt-4" />
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
-      {!adding && (<>
+      {editing && !adding && <EditLine key={editing} quoteId={quoteId} lineId={editing} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
+      {!adding && !editing && (<>
       {answers.map((a, i) => (
         <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}
           onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
@@ -308,7 +312,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
           onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
           onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
-          onManageDiscounts={() => setDiscOpen(true)} />
+          onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id) => setEditing(id)} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
@@ -335,7 +339,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           </span>
         </div>
       )}
-      {!ready && !adding && <AskBox placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={ask} />}
+      {!ready && !adding && !editing && <AskBox placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={ask} />}
     </div>
   );
 
@@ -350,7 +354,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   );
   return (
     <>
-      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding} />
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding || !!editing} />
       <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { refreshBriefing(); refreshRuns(); }} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
