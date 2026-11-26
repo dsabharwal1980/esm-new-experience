@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { BookOpen, Boxes, ChevronDown, ChevronRight, ExternalLink, PanelRightClose, PanelRightOpen, Layers, LogOut, Moon, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import type { Me } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -35,6 +35,19 @@ function Avatar({ me, size = 'size-9' }: { me: Me | null; size?: string }) {
   return <span className={`inline-flex ${size} shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-semibold text-white`}>{me?.initials ?? ''}</span>;
 }
 
+/** Top bar: show or hide the assistant panel (the quote takes the full width when it is hidden). */
+function AssistantToggle() {
+  const [open, setOpenState] = useState<boolean | null>(null);
+  useEffect(() => { const h = (e: Event) => setOpenState((e as CustomEvent<boolean>).detail); window.addEventListener('esm-assistant-state', h); return () => window.removeEventListener('esm-assistant-state', h); }, []);
+  if (open === null) return null;
+  return (
+    <button onClick={() => window.dispatchEvent(new Event('esm-assistant-toggle'))} title={open ? 'Hide the assistant: the quote gets the full width' : 'Show the assistant'}
+      className={`hidden items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium lg:inline-flex ${open ? 'border-gray-300 bg-white text-gray-700 hover:border-brand hover:text-brand' : 'border-brand bg-brand text-white hover:bg-brand-dark'}`}>
+      {open ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}{open ? 'Hide assistant' : 'Show assistant'}
+    </button>
+  );
+}
+
 export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssistant?: () => void; onPickQuote?: (quoteId: string) => void }) {
   // on a quote the chip opens the design canvas; elsewhere it first asks which quote the artifact is for
   const [picking, setPicking] = useState(false);
@@ -61,6 +74,7 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-brand">Preview</span>
       </div>
       <div ref={box} className="relative flex items-center gap-2">
+        <AssistantToggle />
         <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
           className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Design an artifact
@@ -142,6 +156,10 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
     return saved != null ? saved === '1' : typeof window === 'undefined' || window.innerWidth >= 1280;
   });
   const setOpen = (v: boolean) => { setRightOpen(v); try { localStorage.setItem('esm.assistantOpen', v ? '1' : '0'); } catch { /* private mode */ } };
+  // the top bar's Show / Hide assistant button
+  const rightOpenRef = useRef(rightOpen); rightOpenRef.current = rightOpen;
+  useEffect(() => { const t = () => setOpen(!rightOpenRef.current); window.addEventListener('esm-assistant-toggle', t); return () => window.removeEventListener('esm-assistant-toggle', t); }, []);
+  useEffect(() => { window.dispatchEvent(new CustomEvent('esm-assistant-state', { detail: !wide && rightOpen })); }, [rightOpen, wide]);
   // it opens again only when the person asks for it (openRight changes when they choose to ask the assistant)
   useEffect(() => { if (openRight) setRightOpen(true); }, [openRight]);
   const cols = wide || !rightOpen ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : 'lg:grid-cols-[270px_minmax(0,1fr)_340px]';
@@ -155,13 +173,9 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
       {!wide && rightOpen && (
         <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">
           <button aria-label="Hide the assistant" title="Hide the assistant: the quote gets the full width" onClick={() => setOpen(false)}
-            className="absolute right-2 top-2 z-10 hidden items-center gap-1 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] text-gray-600 hover:bg-gray-50 lg:inline-flex"><PanelRightClose className="size-3.5" />Hide</button>
+            className="absolute right-3 top-3 z-10 hidden items-center gap-1.5 rounded-md border border-brand bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-blue-50 lg:inline-flex"><PanelRightClose className="size-4" />Hide</button>
           {right}
         </aside>
-      )}
-      {!wide && !rightOpen && (
-        <button aria-label="Show the assistant" title="Show the assistant" onClick={() => setOpen(true)}
-          className="fixed bottom-5 right-5 z-30 hidden items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-brand-dark lg:inline-flex"><Sparkles className="size-4" />Assistant</button>
       )}
     </div>
   );

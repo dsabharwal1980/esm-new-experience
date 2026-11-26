@@ -127,9 +127,13 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     else if (initialAsk) run(() => harness.ask(quoteId, initialAsk), initialAsk);
   }, [quoteId]);
 
-  /** A new answer goes to the top of the canvas; the page itself does not jump. */
+  /** A new answer goes to the top of the canvas, and the canvas scrolls to it so the person sees it without scrolling. */
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => { if (focusTick) document.getElementById('newest')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focusTick]);
+  useEffect(() => { if (wcOffer) setFocusTick((t) => t + 1); }, [wcOffer]);
   const show = (a: Answer) => {
     if (!a?.result) return;
+    setFocusTick((t) => t + 1);
     // an answered question is replaced by the change it led to, so the canvas shows one card per piece of work
     setAnswers((prev) => [a, ...prev.filter((p) => !(a.result?.runId && p.result?.runId === a.result?.runId) && !(p.result?.status === 'Question' && p.result?.capability === a.result?.capability && a.kind === 'change'))].slice(0, 4));
     if (a.result?.runId) refreshRuns();
@@ -290,6 +294,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
+      <div id="newest" className="scroll-mt-4" />
       {wcOffer && <WorkingCart key={wcOffer} quoteId={quoteId} offer={wcOffer} onClose={() => setWcOffer(null)}
         onReview={(answer, label) => { setWcOffer(null); show(answer); setThread((t) => [...t, { q: label, a: oneLine(answer), at: Date.now() }]); refreshRuns(); }} />}
       {answers.map((a, i) => (
