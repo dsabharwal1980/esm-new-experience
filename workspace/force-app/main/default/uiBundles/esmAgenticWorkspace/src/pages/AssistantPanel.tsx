@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ArrowUp, ChevronDown, ChevronRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, ShieldCheck, Sparkles } from 'lucide-react';
 import type { RunRow } from '@/api/harness';
 
 /**
  * The assistant, on the right as in the Revenue IDE: what it is doing, the quote's path to order, what it may do (from the harness's real
- * rules), the thread of questions with one-line answers (the full answer is on the canvas), the activity record, suggestions and the box.
+ * rules), the thread of questions with one-line answers (the full answer is on the canvas), the activity record and suggestions. The one place to type is the box in the centre.
  */
 export type ThreadEntry = { q: string; a: string; at: number };
 export type PathStep = { label: string; state: 'done' | 'current' | 'todo'; detail: string };
@@ -39,11 +39,10 @@ function when(iso?: string) {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
 }
 
-export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun }: Props) {
+export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, onAsk, onOpenRun }: Props) {
   const [tab, setTab] = useState<'thread' | 'activity'>('thread');
   const [showPolicy, setShowPolicy] = useState(false);
-  const [text, setText] = useState('');
-  const send = (q: string) => { if (q.trim()) { onAsk(q.trim()); setText(''); } };
+  const send = (q: string) => { if (q.trim()) onAsk(q.trim()); };
 
   return (
     <>
@@ -95,7 +94,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {tab === 'thread' ? (
           thread.length === 0 ? (
-            <p className="text-sm text-gray-500">Ask about the quote or say what to change. Nothing changes until you apply it.</p>
+            <p className="text-sm text-gray-500">Ask in the box in the centre. Your questions and short answers are kept here; nothing changes until you apply it.</p>
           ) : (
             <ul className="grid gap-3">
               {thread.map((t) => (
@@ -122,10 +121,6 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
         <div className="flex flex-wrap gap-1.5">
           {suggestions.slice(0, 3).map((s) => <button key={s} disabled={busy} onClick={() => send(s)} className="rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:border-brand hover:text-brand">{s}</button>)}
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-center gap-2 rounded-xl border border-gray-300 px-3 py-2 focus-within:border-brand">
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder ?? 'Ask about this quote, or say what to change'} className="w-full bg-transparent text-sm outline-none" />
-          <button type="submit" disabled={busy || !text.trim()} className="inline-flex size-7 items-center justify-center rounded-full bg-brand text-white disabled:bg-gray-300"><ArrowUp className="size-4" /></button>
-        </form>
       </div>
     </>
   );

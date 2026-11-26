@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, ArrowUp, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users, Wand2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users, Wand2 } from 'lucide-react';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
+import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
@@ -34,8 +35,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [found, setFound] = useState<QuoteRow[] | null>(null);
   const [views, setViews] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [thread, setThread] = useState<ThreadEntry[]>([]);
-  const [text, setText] = useState('');
   const [newQuote, setNewQuote] = useState(false);
+  // the document view stands on its own; My day goes back (a plan in progress is kept)
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(null));
   const [prepping, setPrepping] = useState(false);
   const load = () => harness.inbox().then(setInbox).catch((e) => setError(String(e.message ?? e)));
@@ -85,7 +86,6 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   /** "What needs attention on Northgate?": find the quote named in the question and open it with the question. */
   const ask = async (q: string) => {
     if (!q.trim()) return;
-    setText('');
     const words = q.toLowerCase();
     const pool: QuoteRow[] = [...(inbox?.quotes ?? [])];
     let hit: QuoteRow | undefined = pool.find((x) => words.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/[\s\-–()]+/).filter((w) => w.length > 3).some((w) => words.includes(w)));
@@ -102,12 +102,13 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     }
   };
 
+  const docView = newQuote || !!plan;
   const left = (
     <nav className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Today</p>
-        <span className="flex items-center gap-2 rounded-lg bg-blue-50/60 px-2 py-1.5 font-medium"><CalendarCheck className="size-4 text-brand" />My day</span>
-        <button onClick={() => setNewQuote(true)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50"><FilePlus2 className="size-4 text-gray-500" />New quote from a document</button>
+        <button onClick={() => setNewQuote(false)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${!docView ? 'bg-blue-50/60 font-medium' : 'hover:bg-gray-50'}`}><CalendarCheck className={`size-4 ${!docView ? 'text-brand' : 'text-gray-500'}`} />My day</button>
+        <button onClick={() => setNewQuote(true)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${docView ? 'bg-blue-50/60 font-medium' : 'hover:bg-gray-50'}`}><FilePlus2 className={`size-4 ${docView ? 'text-brand' : 'text-gray-500'}`} />New quote from a document</button>
       </div>
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Quotes</p>
@@ -141,6 +142,15 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const urgent = rows[0];
   const center = (
     <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
+      {docView ? (<>
+      {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => { setPlan(null); setNewQuote(false); }} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
+      {!plan && (
+        <section className="grid gap-2">
+          <div className="flex items-center justify-between"><h2 className="font-semibold">New quote from a customer document</h2><button className="text-xs text-gray-500 hover:underline" onClick={() => setNewQuote(false)}>Cancel</button></div>
+          <PlanFromDocument quoteId={null} onPlan={(p) => { setPlan(p); }} />
+        </section>
+      )}
+      </>) : (<>
       <div className="grid justify-items-center gap-4 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-2xl border border-gray-200 bg-white shadow-sm"><span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand text-white"><Sparkles className="size-5" /></span></span>
         {!inbox && !error && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Looking across your quotes…</p>}
@@ -152,7 +162,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
         )}
         {inbox?.since && <p className="font-medium text-gray-700">{inbox.since}</p>}
         <p className="text-gray-600">Prepared from your recent quotes: changes waiting for you, work in progress, discount approvals and quote checks.</p>
-        {!plan && !newQuote && (
+        {(
           <span className="flex flex-wrap justify-center gap-2">
             <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand" onClick={() => setNewQuote(true)}><FilePlus2 className="size-4 text-brand" />New quote from a document</button>
             <button className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-sm hover:border-brand disabled:opacity-60" disabled={prepping} onClick={prepNow}>
@@ -160,13 +170,6 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
           </span>
         )}
       </div>
-      {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => setPlan(null)} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
-      {!plan && newQuote && (
-        <section className="grid gap-2">
-          <div className="flex items-center justify-between"><h2 className="font-semibold">New quote from a customer document</h2><button className="text-xs text-gray-500 hover:underline" onClick={() => setNewQuote(false)}>Cancel</button></div>
-          <PlanFromDocument quoteId={null} onPlan={(p) => { setPlan(p); setNewQuote(false); }} />
-        </section>
-      )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {rows.map((g, n) => (
@@ -184,10 +187,9 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
           </li>
         ))}
       </ol>
-      <form onSubmit={(e) => { e.preventDefault(); ask(text); }} className="sticky bottom-4 flex items-center gap-2 rounded-2xl border border-gray-300 bg-white px-4 py-3 shadow-lg focus-within:border-brand">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder='Ask about a quote, for example "What needs attention on Northgate?"' className="w-full bg-transparent outline-none" />
-        <button type="submit" disabled={!text.trim()} className="inline-flex size-8 items-center justify-center rounded-full bg-brand text-white disabled:bg-gray-300"><ArrowUp className="size-4" /></button>
-      </form>
+      </>)}
+      <AskBox placeholder={docView ? 'Ask about a quote' : 'Ask about a quote, for example "What needs attention on Northgate?"'} onAsk={ask}
+        suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []} />
     </div>
   );
 

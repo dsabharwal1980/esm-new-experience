@@ -11,6 +11,7 @@ import DesignCanvas, { type Design } from './DesignCanvas';
 import CatalogueDrawer, { type CatalogueAction } from './CatalogueDrawer';
 import WorkingCart from './WorkingCart';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
+import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels, TopBar } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
@@ -330,6 +331,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           </span>
         </div>
       )}
+      {!ready && <AskBox placeholder="Ask about this quote, or say what to change" suggestions={SUGGESTIONS} busy={busy} onAsk={ask} />}
     </div>
   );
 
