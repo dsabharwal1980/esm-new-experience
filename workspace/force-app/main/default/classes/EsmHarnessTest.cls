@@ -572,6 +572,37 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void aWholeWorkingCartIsOneChangeWithUndo() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            String cart = EsmHarnessEsm.svc.createWorkingCart(qid);
+            EsmHarnessEsm.svc.addProduct(cart, [SELECT Id FROM PricebookEntry WHERE Product2.Name = 'BT Net Managed' LIMIT 1].Id, true);
+            List<String> sites = new List<String>();
+            for (vlocity_cmt__QuoteMember__c m : [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :qid AND vlocity_cmt__QuoteGroupId__c = null LIMIT 2]) sites.add(m.Id);
+            Id grp = [SELECT Id FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :qid LIMIT 1].Id;
+            Integer before = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null];
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Apply_Working_Cart', new Map<String, Object>{ 'cart' => new Map<String, Object>{ 'configs' => new List<Object>{
+                new Map<String, Object>{ 'cartId' => cart, 'name' => 'Configuration A', 'groupIds' => new List<Object>{ grp }, 'memberIds' => sites, 'label' => 'A group and 2 locations' } } } }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r.get('message'));
+            Map<String, Object> s = (Map<String, Object>) r.get('summary');
+            System.assert(String.valueOf(s.get('title')).startsWith('Add 1 product to '), '' + s.get('title'));
+            System.assert(((Decimal) s.get('monthlyAfter')) > ((Decimal) s.get('monthlyBefore')), 'the preview adds to the monthly total');
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c, EsmHarness.load((Id) r.get('runId')).Message__c);
+            System.assertEquals(before + sites.size() + 1, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null], 'one line per location, one for the group');
+            EsmHarness.undoApplied((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals('Undone', EsmHarness.load((Id) r.get('runId')).Status__c);
+            System.assertEquals(before, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null], 'undo removes what it added');
+            Boolean failed = false;
+            try { new EsmHA_Cart().run('preview', new Map<String, Object>{ 'cart' => new Map<String, Object>() }, ctx()); } catch (EsmHarness.HarnessException e) { failed = true; }
+            System.assert(failed, 'a cart without locations says so');
+            new EsmHA_Cart().run('discard', new Map<String, Object>{ 'cart' => new Map<String, Object>() }, ctx());
+        }
+    }
+
     @IsTest static void readCapabilitiesReturnQuoteData() {
         System.runAs(me()) {
             fakes();
@@ -1022,8 +1053,12 @@ private class EsmHarnessTest {
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => '' }).get('reply'));
             EsmHarnessUnderstand.cannedGeneration = '{"capability":"Add_Offer_To_Sites","inputs":{"offer":"BT Net Managed","sites":"Retail stores"}}';
             Map<String, Object> a2 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Add BT Net Managed to the retail stores', 'selection' => new List<Object>() });
-            System.assertEquals('change', a2.get('kind'), '' + a2);
-            Id runId = (Id) ((Map<String, Object>) a2.get('result')).get('runId');
+            System.assertEquals('addProducts', a2.get('kind'), '' + a2);
+            Map<String, Object> pre = (Map<String, Object>) a2.get('prefill');
+            System.assertEquals(1, ((List<Object>) pre.get('productIds')).size(), 'the offer is found: ' + a2.get('reply'));
+            System.assert(!((List<Object>) pre.get('groupIds')).isEmpty() || !((List<Object>) pre.get('memberIds')).isEmpty(), 'the sites are found: ' + a2.get('reply'));
+            Map<String, Object> a3 = EsmHarnessApi.handle('POST', 'prepare', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'retail stores' } });
+            Id runId = (Id) ((Map<String, Object>) a3.get('result')).get('runId');
             System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'run', new Map<String, String>{ 'id' => runId }, null).get('card'));
             System.assertEquals(1, ((List<Object>) EsmHarnessApi.handle('GET', 'runs', new Map<String, String>{ 'quoteId' => qid }, null).get('runs')).size());
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'discard', null, new Map<String, Object>{ 'quoteId' => qid, 'runId' => runId }).get('card'));

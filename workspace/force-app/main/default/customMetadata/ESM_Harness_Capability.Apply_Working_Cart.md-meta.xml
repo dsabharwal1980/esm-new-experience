@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Apply the working cart</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Applies the working cart(s) built in Add products to their groups and locations, with every setting, promotion and adjustment ESM priced. Undo removes the lines it added.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;cart&quot;, &quot;type&quot;: &quot;object&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;The working cart(s) from Add products, each with its groups and locations&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;preview&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${inputs.cart}&quot;}, &quot;output&quot;: &quot;preview&quot;, &quot;label&quot;: &quot;What the working cart adds&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;applyOne&quot;, &quot;each&quot;: &quot;${preview.items}&quot;, &quot;perJob&quot;: 1, &quot;input&quot;: {&quot;item&quot;: &quot;${item}&quot;}, &quot;output&quot;: &quot;applied&quot;, &quot;label&quot;: &quot;ESM copies the cart to its groups and locations&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;removeOne&quot;, &quot;input&quot;: {&quot;item&quot;: &quot;${item}&quot;, &quot;result&quot;: &quot;${itemResult}&quot;}}}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;tidyDiscounts&quot;, &quot;input&quot;: {}, &quot;label&quot;: &quot;Copies of quote discounts removed&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;keep&quot;, &quot;input&quot;: {}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;verify&quot;, &quot;input&quot;: {&quot;preview&quot;: &quot;${preview}&quot;, &quot;applied&quot;: &quot;${applied}&quot;}, &quot;output&quot;: &quot;readBack&quot;}, {&quot;stage&quot;: &quot;discard&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Cart&quot;, &quot;op&quot;: &quot;discard&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${inputs.cart}&quot;}}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">34</value>
+    </values>
+</CustomMetadata>

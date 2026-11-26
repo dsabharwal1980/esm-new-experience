@@ -472,11 +472,56 @@ global with sharing class EsmHarnessApi {
         Integer selected = selection instanceof List<Object> ? ((List<Object>) selection).size() : 0;
         Map<String, Object> u = EsmHarnessUnderstand.understand(text, selected);
         if (u.get('capability') == null) return new Map<String, Object>{ 'reply' => u.get('reply') };
+        // adding products or a template to sites: Add products opens with what was understood already selected; the rest is picked there
+        if (String.isNotBlank(quoteId) && ADD_ROUTE.contains(String.valueOf(u.get('capability')))) {
+            Map<String, Object> r = addProducts(quoteId, mapOf(u.get('inputs')), selection, text);
+            r.put('understood', u);
+            return r;
+        }
         Map<String, Object> r = u.get('kind') == 'Read'
             ? read(quoteId, (String) u.get('capability'), (Map<String, Object>) u.get('inputs'), selection, text)
             : prepare(quoteId, (String) u.get('capability'), new Map<String, Object>{ 'inputs' => u.get('inputs'), 'request' => text }, selection);
         r.put('understood', u);
         return r;
+    }
+
+    static final Set<String> ADD_ROUTE = new Set<String>{ 'Add_Offer_To_Sites', 'Apply_Template' };
+    /** What a request to add products names, found on the quote and in the catalogue: the offer or template, the promotion and the sites. */
+    @TestVisible static Map<String, Object> addProducts(String quoteId, Map<String, Object> inputs, Object selection, String text) {
+        EsmHarness.Context c = context(quoteId, selection, text);
+        List<Object> productIds = new List<Object>(), templates = new List<Object>(), promotionIds = new List<Object>(), memberIds = new List<Object>(), groupIds = new List<Object>();
+        List<String> found = new List<String>(), missing = new List<String>();
+        String offerName = null;
+        if (String.isNotBlank(str(inputs.get('offer')))) {
+            Map<String, Object> o = safe(new EsmHA_Ground(), 'offer', new Map<String, Object>{ 'quoteId' => quoteId, 'offer' => inputs.get('offer'), 'hint' => inputs.get('settings') }, c);
+            if (o.get('id') != null && o.get('questions') == null) { productIds.add(o.get('id')); offerName = str(o.get('name')); found.add(offerName); } else missing.add('the offer "' + inputs.get('offer') + '"');
+        }
+        if (String.isNotBlank(str(inputs.get('template')))) {
+            Map<String, Object> t = safe(new EsmHA_Manage(), 'template', new Map<String, Object>{ 'quoteId' => quoteId, 'template' => inputs.get('template') }, c);
+            if (t.get('id') != null && t.get('questions') == null) { templates.add(new Map<String, Object>{ 'id' => t.get('id'), 'name' => t.get('name') }); found.add('the template ' + t.get('name')); } else missing.add('the template "' + inputs.get('template') + '"');
+        }
+        if (String.isNotBlank(str(inputs.get('promotion')))) {
+            Map<String, Object> p = safe(new EsmHA_Ground(), 'promotion', new Map<String, Object>{ 'promotion' => inputs.get('promotion'), 'offer' => offerName }, c);
+            if (p.get('id') != null) { promotionIds.add(p.get('id')); found.add('the promotion ' + p.get('name')); } else missing.add('the promotion "' + inputs.get('promotion') + '"');
+        }
+        String sitesLabel = null;
+        if (String.isNotBlank(str(inputs.get('sites'))) || selection != null) {
+            Map<String, Object> st = safe(new EsmHA_Ground(), 'sites', new Map<String, Object>{ 'quoteId' => quoteId, 'sites' => inputs.get('sites') }, c);
+            if (st.get('questions') == null && (st.get('memberIds') instanceof List<Object> || st.get('groupIds') instanceof List<Object>)) {
+                if (st.get('memberIds') instanceof List<Object>) memberIds.addAll((List<Object>) st.get('memberIds'));
+                if (st.get('groupIds') instanceof List<Object>) groupIds.addAll((List<Object>) st.get('groupIds'));
+                sitesLabel = str(st.get('label'));
+            } else missing.add('the sites "' + inputs.get('sites') + '"');
+        }
+        String settings = str(inputs.get('settings'));
+        String reply = 'Add products is open' + (found.isEmpty() ? '' : ' with ' + String.join(found, ', ')) + (sitesLabel == null ? '' : ' for ' + sitesLabel) + '.'
+            + (missing.isEmpty() ? '' : ' Pick ' + String.join(missing, ' and ') + ' there: I could not tell which.')
+            + (String.isBlank(settings) ? '' : ' Set ' + settings + ' in Configure & price.');
+        return new Map<String, Object>{ 'kind' => 'addProducts', 'reply' => reply, 'prefill' => new Map<String, Object>{ 'productIds' => productIds, 'templates' => templates, 'promotionIds' => promotionIds,
+            'memberIds' => memberIds, 'groupIds' => groupIds, 'settings' => settings, 'sitesLabel' => sitesLabel } };
+    }
+    static Map<String, Object> safe(EsmHarness.Adapter a, String op, Map<String, Object> input, EsmHarness.Context c) {
+        try { return a.run(op, input, c); } catch (Exception e) { return new Map<String, Object>{ 'questions' => new List<Object>{ e.getMessage() } }; }
     }
 
     static Map<String, Object> read(String quoteId, String capability, Map<String, Object> inputs, Object selection, String request) {

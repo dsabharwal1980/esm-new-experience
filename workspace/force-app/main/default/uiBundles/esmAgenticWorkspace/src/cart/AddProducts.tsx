@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Loader2, MapPin, Percent, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, type Context, type Product, type ScopeParams } from './esmCart';
 import FindProducts, { type Configuration, newConfiguration, hasContent } from './FindProducts';
-import WorkingCart from './WorkingCart';
+import WorkingCart, { type CartReview } from './WorkingCart';
+import HarnessCard from '@/pages/HarnessCard';
+import { harness, type AddPrefill, type Answer } from '@/api/harness';
+import { pendingCount } from './DiscountsPanel';
 import LocationsTab from './LocationsTab';
 import DiscountsPanel from './DiscountsPanel';
+import { btn } from './ui';
 import { registerDiscounts } from './Waterfall';
 
 /**
@@ -14,8 +18,8 @@ import { registerDiscounts } from './Waterfall';
  */
 type Step = 'locations' | 'find' | 'configure';
 
-export default function AddProducts({ quoteId, initialScope, onClose, onChanged }: {
-  quoteId: string; initialScope?: ScopeParams | null; onClose: () => void; onChanged: () => void;
+export default function AddProducts({ quoteId, initialScope, prefill, onClose, onChanged }: {
+  quoteId: string; initialScope?: ScopeParams | null; prefill?: AddPrefill; onClose: () => void; onChanged: () => void;
 }) {
   const [quoteCtx, setQuoteCtx] = useState<Context | null>(null);   // the whole quote, for choosing locations
   const [ctx, setCtx] = useState<Context | null>(null);             // the chosen locations
@@ -23,9 +27,44 @@ export default function AddProducts({ quoteId, initialScope, onClose, onChanged 
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<ScopeParams>(initialScope ?? {});
   const [step, setStep] = useState<Step>(initialScope && (initialScope.groupIds?.length || initialScope.memberIds?.length) ? 'find' : 'locations');
-  const [configs, setConfigs] = useState<Configuration[]>([newConfiguration(0)]);
+  // asked for in words: the products, templates and promotion understood are already in the preview cart
+  const [configs, setConfigs] = useState<Configuration[]>(() => [prefill ? { ...newConfiguration(0), productIds: prefill.productIds, templates: prefill.templates, promotionIds: prefill.promotionIds } : newConfiguration(0)]);
   const [refresh, setRefresh] = useState(0);
   const [discOpen, setDiscOpen] = useState(false);
+  // the one review: every cart and its locations as one prepared change (apply, check, undo)
+  const [review, setReview] = useState<Answer | null>(null);
+  const [reviewBusy, setReviewBusy] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
+  const pendingRef = useRef<CartReview | null>(null);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const WAIT = ['Preparing', 'Queued', 'Applying', 'Undoing'];
+  const settle = async (a: Answer) => {
+    for (let i = 0; i < 100 && a.result?.runId && WAIT.includes(a.result.status ?? ''); i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); setReview(a); }
+    return a;
+  };
+  const runStep = async (label: string, fn: () => Promise<Answer>) => {
+    setReviewBusy(label); setError(null);
+    try { const a = await settle(await fn()); setReview(a); return a; }
+    catch (e: any) { setError(String(e.message ?? e)); return null; } finally { setReviewBusy(''); }
+  };
+  const prepareReview = async (r: CartReview) => {
+    pendingRef.current = r; setReviewNote('');
+    setTimeout(() => reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    await runStep('ESM is pricing the change for every location…', () => harness.prepare(quoteId, 'Apply_Working_Cart', { cart: { configs: r.configs } }));
+  };
+  const applyReview = async () => {
+    if (!review?.result?.runId) return;
+    const a = await runStep('Applying through ESM…', () => harness.apply(quoteId, review.result!.runId!));
+    if (a?.result?.status === 'Verified' || a?.result?.status === 'Mismatch') {
+      leaveRef.current = null;   // the carts are on the quote now: nothing to remove when leaving
+      onChanged();
+      const pr = pendingRef.current;
+      if (pr && pendingCount(pr.pendingDiscounts)) { setReviewNote('Saving your discount changes to the quote…'); await pr.syncDiscounts(); setReviewNote('Your discount changes are saved to the quote and the quote is repriced.'); onChanged(); }
+    }
+  };
+  const discardReview = async () => { if (review?.result?.runId) await runStep('Discarding…', () => harness.discard(quoteId, review.result!.runId!)); leaveRef.current = null; setReview(null); setStep('find'); };
+  const undoReview = async () => { if (review?.result?.runId) { await runStep('Undoing through ESM…', () => harness.undo(quoteId, review.result!.runId!)); onChanged(); } };
+  const reviewStatus = review?.result?.status ?? '';
   const ready = configs.filter(hasContent);
   const scopeKey = JSON.stringify(scope);
 
@@ -50,8 +89,8 @@ export default function AddProducts({ quoteId, initialScope, onClose, onChanged 
     api.context(quoteId, scope).then(setCtx).catch((e) => setError(String(e.message ?? e)));
   }, [quoteId, scopeKey, step === 'locations']);
 
-  const chooseLocations = (s: ScopeParams) => { setScope(s); setConfigs([newConfiguration(0)]); setStep('find'); };
-  const close = () => go(onClose);
+  const chooseLocations = (s: ScopeParams) => { setScope(s); setConfigs((prev) => (prev.some(hasContent) ? prev.map((c) => ({ ...c, target: newConfiguration(0).target, count: null })) : [newConfiguration(0)])); setStep('find'); };
+  const close = () => { if (reviewStatus === 'Previewed' && review?.result?.runId) harness.discard(quoteId, review.result.runId).catch(() => undefined); go(onClose); };
 
   const where = (() => {
     if (!ctx || step === 'locations') return 'Choose the locations';
@@ -94,6 +133,9 @@ export default function AddProducts({ quoteId, initialScope, onClose, onChanged 
         })}
       </nav>
 
+      {prefill && (prefill.settings || prefill.productIds.length + prefill.templates.length > 0) && step !== 'locations' && (
+        <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">From your request: {[prefill.productIds.length + prefill.templates.length > 0 ? 'the products and templates you named are in the preview cart' : '', prefill.sitesLabel ? `for ${prefill.sitesLabel}` : ''].filter(Boolean).join(' ')}{prefill.settings ? `. Set ${prefill.settings} in Configure & price.` : '.'}</p>
+      )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {!quoteCtx ? (
         <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Reading the quote's locations and the catalogue…</p>
@@ -108,7 +150,21 @@ export default function AddProducts({ quoteId, initialScope, onClose, onChanged 
           onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))}
           onBack={() => setStep('find')}
           onApplied={() => onChanged()}
+          onReview={prepareReview}
           onNext={(ids) => { setRefresh((n) => n + 1); onChanged(); if (ids && ids.length) chooseLocations({ memberIds: ids }); else onClose(); }} />
+      )}
+      {(review || reviewBusy) && step === 'configure' && (
+        <div ref={reviewRef} className="grid scroll-mt-4 gap-2">
+          {reviewBusy && <p className="flex items-center gap-2 text-gray-600"><Loader2 className="size-4 animate-spin" />{reviewBusy}</p>}
+          {review && <HarnessCard answer={review} busy={!!reviewBusy} onApply={applyReview} onDiscard={discardReview} onUndo={undoReview} />}
+          {reviewNote && <p className="text-sm text-green-800">{reviewNote}</p>}
+          {(reviewStatus === 'Verified' || reviewStatus === 'Mismatch' || reviewStatus === 'Undone') && (
+            <div className="flex flex-wrap gap-2">
+              <button className={btn.neutral} onClick={() => { setReview(null); setStep('locations'); setConfigs([newConfiguration(0)]); }}>Add more products</button>
+              <button className={btn.brand} onClick={onClose}>Back to the quote</button>
+            </div>
+          )}
+        </div>
       )}
       <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { setRefresh((n) => n + 1); onChanged(); }} />
     </section>

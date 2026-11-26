@@ -10,6 +10,7 @@ import OptionsBoard from './OptionsBoard';
 import DesignCanvas, { type Design } from './DesignCanvas';
 import AddProducts from '@/cart/AddProducts';
 import type { ScopeParams } from '@/cart/esmCart';
+import type { AddPrefill } from '@/api/harness';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
@@ -76,7 +77,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
   // the working cart card: an offer being configured and priced before it goes onto the sites
   // Add products (locations, products, configure and price), open in the middle of the quote
-  const [adding, setAdding] = useState<{ scope?: ScopeParams } | null>(null);
+  const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
@@ -145,7 +146,9 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       const a = await fn();
       // the same question again replaces its earlier answer instead of repeating it
       if (question) setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== question.trim().toLowerCase()), { q: question, a: oneLine(a), at: Date.now() }]);
-      if (a?.result && !(a.reply && !a.card)) show(a);
+      // asking to add products or a template: Add products opens with what was understood already selected
+      if (a?.kind === 'addProducts' && a.prefill) setAdding({ scope: { groupIds: a.prefill.groupIds, memberIds: a.prefill.memberIds }, prefill: a.prefill });
+      else if (a?.result && !(a.reply && !a.card)) show(a);
     } catch (e: any) {
       setError(String(e.message ?? e));
       if (question) setThread((t) => [...t, { q: question, a: 'Not done: ' + String(e.message ?? e), at: Date.now() }]);
@@ -289,7 +292,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
       <div id="newest" className="scroll-mt-4" />
-      {adding && <AddProducts quoteId={quoteId} initialScope={adding.scope} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
+      {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && (<>
       {answers.map((a, i) => (
         <HarnessCard key={(a.result?.runId ?? a.result?.capability ?? '') + i} answer={a} busy={busy}

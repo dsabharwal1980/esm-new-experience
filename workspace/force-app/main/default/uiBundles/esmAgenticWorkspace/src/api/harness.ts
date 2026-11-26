@@ -45,7 +45,8 @@ export type Run = {
   runId?: string; capability?: string; label?: string; status?: string; message?: string; risk?: string; decision?: string; reason?: string;
   inputs?: Record<string, unknown>; questions?: Question[]; summary?: Record<string, unknown>; quoteId?: string; data?: unknown; widget?: string;
 };
-export type Answer = { kind?: 'read' | 'change'; result: Run; card: Card; understood?: { capability: string; label: string; kind: string; inputs: Record<string, unknown> }; reply?: string };
+export type AddPrefill = { productIds: string[]; templates: { id: string; name: string }[]; promotionIds: string[]; memberIds: string[]; groupIds: string[]; settings?: string | null; sitesLabel?: string | null };
+export type Answer = { kind?: 'read' | 'change' | 'addProducts'; prefill?: AddPrefill; result: Run; card: Card; understood?: { capability: string; label: string; kind: string; inputs: Record<string, unknown> }; reply?: string };
 export type Capability = { name: string; label: string; description: string; kind: 'Read' | 'Change' | 'Create'; inputs: InputDef[]; sort?: number };
 export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown };
 export type RunRow = { runId: string; title: string; status: string; statusWords: string; by: string; via: string; when: string; optionGroup?: string; optionLabel?: string };

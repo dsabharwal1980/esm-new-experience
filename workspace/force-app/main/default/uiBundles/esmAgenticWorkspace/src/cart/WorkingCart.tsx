@@ -162,7 +162,12 @@ function AddProductsDrawer({ products, configName, onAdd, onClose }: { products:
   );
 }
 
-export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, onApplied, registerLeave, registerDiscounts }: {
+export type CartReview = {
+  configs: { cartId: string; name: string; groupIds: string[]; memberIds: string[]; locations: number; label: string; leftOut: number; why: string }[];
+  pendingDiscounts: PendingDiscounts; syncDiscounts: () => Promise<void>;
+};
+
+export default function WorkingCart({ ctx, scope, products, configs, onBack, edit, onDone, onTarget, onNext, onApplied, registerLeave, registerDiscounts, onReview }: {
   ctx: Context; scope: ScopeParams; products: Product[]; configs: Configuration[]; onBack: () => void; edit?: QuoteLineProduct | null; onDone?: () => void;
   /** lets the page ask before the user leaves: any way out of an unfinished working cart cancels it */
   registerLeave?: (fn: (() => Promise<boolean>) | null) => void;
@@ -173,6 +178,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   onNext?: (memberIds?: string[]) => void;
   /** called once this working cart has been applied: the pass is finished, so the next Add products starts with an empty preview cart */
   onApplied?: () => void;
+  /** In the workspace: the carts are not applied here; they go to one review (apply, check, undo) with their groups and locations. */
+  onReview?: (r: CartReview) => void;
 }) {
   const [uncovered, setUncovered] = useState<string[] | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -255,7 +262,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   }, []);
 
   /* apply: each configuration's working cart to its own target on the Enterprise Quote */
-  async function applyConfig(c: Configuration): Promise<boolean> {
+  async function applyConfig(c: Configuration, dry = false): Promise<boolean> {
     const cart = carts[c.id]; if (!cart?.cartId) return false;
     try {
       const excluded = new Set(c.target.excludeIds ?? []);
@@ -291,6 +298,11 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
       }
       const outNote = leftOut ? ` · ${leftOut.toLocaleString()} location${leftOut === 1 ? '' : 's'} left out, not eligible by ESM's rules (${why.join(' · ')})` : '';
       const n = wholeGroups ? (c.count ?? 0) : memberIds.length;
+      if (dry) {   // the workspace: collected for the one review, applied there
+        reviewed.current.push({ cartId: cart.cartId, name: c.name, groupIds, memberIds, locations: n, label: `${describeTarget(c.target, ctx)}`.replace(/^All selected locations$/, `${n.toLocaleString()} location${n === 1 ? '' : 's'}`), leftOut, why: why.join(' · ') });
+        setJobs((j) => ({ ...j, [c.id]: { status: 'In the review', detail: `${n.toLocaleString()} location${n === 1 ? '' : 's'}${outNote}` } }));
+        return true;
+      }
       if (memberIds.length > 200) {
         setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: `${n.toLocaleString()} locations` } }));
         const r = await api.applyToQuoteGrouped(ctx.quote.id, cart.cartId, groupIds, memberIds, true, (t) => setJobs((j) => ({ ...j, [c.id]: { status: 'Applying in the background', detail: t } })));
@@ -313,6 +325,13 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
       setDiscSync({ text: `Discount changes saved to the quote${r.added ? `: ${r.added} added` : ''}${r.removed ? `${r.added ? ',' : ':'} ${r.removed} removed` : ''}. Lines already on the quote are repriced.` });
       setPendingDisc(noPending);
     } catch (e: any) { setDiscSync({ text: `The products were applied, but the discount changes could not be saved: ${String(e.message ?? e)}. Use Discounts in the quote header to make them.`, error: true }); }
+  }
+  const reviewed = useRef<CartReview['configs']>([]);
+  async function reviewAll() {
+    reviewed.current = [];
+    let ok = false;
+    for (const c of configs) ok = (await applyConfig(c, true)) || ok;
+    if (ok) onReview?.({ configs: reviewed.current, pendingDiscounts: pendingDisc, syncDiscounts });
   }
   async function applyAll() {
     let ok = false;
@@ -344,7 +363,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
         : { status: 'Not saved', detail: `ESM did not copy the change to the quote, so nothing was replaced${r.warning && !mixed ? ` (${r.warning})` : ''}.`, error: true } });
     } catch (e: any) { setJobs({ edit: { status: 'Failed', detail: String(e.message ?? e), error: true } }); }
   }
-  const allApplied = !edit && configs.length > 0 && configs.every((c) => jobs[c.id] && !jobs[c.id].error && jobs[c.id].status !== 'Applying' && jobs[c.id].status !== 'Finding target locations');
+  const allApplied = !edit && !onReview && configs.length > 0 && configs.every((c) => jobs[c.id] && !jobs[c.id].error && jobs[c.id].status !== 'Applying' && jobs[c.id].status !== 'Finding target locations');
   const ready = keys.every((k) => carts[k]?.status === 'Ready');
   // totals for both charge types: monthly and one-time, each times the locations the cart applies to
   const totals = keys.reduce((t, k) => {
@@ -460,7 +479,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
           {edit ? (
             <button disabled={!ready || !!jobs.edit} onClick={saveEdit} title={`Updates this line on the quote for all ${edit.lines.toLocaleString()} locations. Nothing changes on the quote until you save.`} className={btn.brand + ' py-2'}><Save className="size-4" /> {edit.lines === 1 ? 'Save' : `Save to ${edit.lines.toLocaleString()} locations`}</button>
           ) : (
-            <button disabled={!ready || Object.keys(jobs).length > 0} onClick={applyAll} title="Adds every root product in this working cart to its locations on the quote. Large selections are added in the background." className={btn.brand + ' py-2'}><Rocket className="size-4" /> Apply to {(configs[0]?.count ?? 0).toLocaleString()} locations</button>
+            onReview ? <button disabled={!ready || Object.values(jobs).some((j) => !j.error)} onClick={reviewAll} title="Prepares one change for every cart and its locations: you see the totals before and after, then apply it; it can be undone." className={btn.brand + ' py-2'}><Rocket className="size-4" /> Review and apply to {(configs[0]?.count ?? 0).toLocaleString()} location{configs[0]?.count === 1 ? '' : 's'}</button> : <button disabled={!ready || Object.keys(jobs).length > 0} onClick={applyAll} title="Adds every root product in this working cart to its locations on the quote. Large selections are added in the background." className={btn.brand + ' py-2'}><Rocket className="size-4" /> Apply to {(configs[0]?.count ?? 0).toLocaleString()} locations</button>
           )}
         </span>
       </div>
