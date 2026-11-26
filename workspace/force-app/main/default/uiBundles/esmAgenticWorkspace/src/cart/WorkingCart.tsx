@@ -538,7 +538,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
               {jobs[k]?.detail && <p className={'text-xs ' + (jobs[k].error ? 'text-red-700' : 'text-gray-600')}>{jobs[k].detail}</p>}
               {cart.cartId && roots.length > 0 && <TreeHeader />}
               {cart.cartId && roots.map((qp) => (
-                <RootBlock key={qp.variants[0].lineId ?? qp.productId} cartId={cart.cartId!} qp={qp} products={products} promotions={adjustments} otherRoots={others(qp.variants[0].lineId)}
+                <RootBlock rootQtyFixed={!!edit} key={qp.variants[0].lineId ?? qp.productId} cartId={cart.cartId!} qp={qp} products={products} promotions={adjustments} otherRoots={others(qp.variants[0].lineId)}
                   template={cart.fromTemplate?.[qp.variants[0].lineId ?? '']} expand={expandAll} deps={{ AdjustPanel, PromotionBands }} locations={edit ? edit.lines : (c?.count ?? undefined)}
                   onChanged={() => reload(k, cart.cartId!)} onIssues={(id, n) => setIssues((x) => (x[id] === n ? x : { ...x, [id]: n }))} onDiscounts={(id, by) => setDiscByRoot((x) => ({ ...x, [id]: by }))} />
               ))}

@@ -28,7 +28,9 @@ const listOf = (steps: TrailStep[]) => steps.find((s) => s.kind === 'list')?.amo
 /** A group line opened for edit carries its share of the group (1 ÷ locations); per location that is one unit. */
 const qtyOf = (q?: number | null) => (q && q >= 1 ? Math.round(q * 100) / 100 : 1);
 
-export function RootBlock({ cartId, qp, products, promotions, otherRoots, template, expand, deps, onChanged, onIssues, locations, onDiscounts }: {
+export function RootBlock({ cartId, qp, products, promotions, otherRoots, template, expand, deps, onChanged, onIssues, locations, onDiscounts, rootQtyFixed }: {
+  /** A line already on the quote: ESM keeps the product's quantity (its components can still change). */
+  rootQtyFixed?: boolean;
   /** what each quote discount takes off this root product, all levels included (per location, monthly) */
   onDiscounts?: (rootLineId: string, byLabel: Record<string, number>) => void;
   locations?: number; cartId: string; qp: RootLine; products: Product[]; promotions: QuoteAdjustment[]; otherRoots: { lineId: string; productId: string; name: string }[];
@@ -221,7 +223,7 @@ export function RootBlock({ cartId, qp, products, promotions, otherRoots, templa
             {(() => {
               // Quantity, as in ESM's working cart: the product, and each component within the catalogue's limits (greyed where it is fixed)
               const min = isRoot ? 1 : Math.max(1, s?.min ?? 1), max = isRoot ? 9999 : Math.max(1, s?.max ?? 1);
-              const fixed = max <= min;
+              const fixed = max <= min || (isRoot && !!rootQtyFixed);
               return <QtyBox value={qtyOf(item.quantity)} min={min} max={max} fixed={fixed} busy={!!busy} name={item.name}
                 onSet={(q) => run(`Quantity ${q} for ${item.name}`, () => api.setQuantity(cartId, rootLineId, item.lineId, q))} />;
             })()}
@@ -345,7 +347,7 @@ function QtyBox({ value, min, max, fixed, busy, name, onSet }: { value: number; 
   const n = Number(v); const ok = Number.isInteger(n) && n >= min && n <= max;
   const commit = () => { if (ok && n !== value) onSet(n); else setV(String(value)); };
   return (
-    <input aria-label={`Quantity of ${name}`} title={fixed ? `Quantity fixed by the catalogue (${value})` : `Quantity ${min}–${max === 9999 ? 'any' : max}; press Enter to apply`}
+    <input aria-label={`Quantity of ${name}`} title={fixed ? (min === 1 && max === 9999 ? 'ESM keeps the quantity of a line already on the quote; add the product again for more' : `Quantity fixed by the catalogue (${value})`) : `Quantity ${min}–${max === 9999 ? 'any' : max}; press Enter to apply`}
       inputMode="numeric" disabled={fixed || busy} value={v} onChange={(e) => setV(e.target.value.replace(/[^0-9]/g, ''))}
       onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(String(value)); }}
       className={'w-12 rounded border px-1.5 py-0.5 text-center text-xs tabular-nums ' + (fixed ? 'border-gray-200 bg-gray-100 text-gray-500' : ok ? 'border-gray-300 bg-white' : 'border-red-400 bg-red-50')} />

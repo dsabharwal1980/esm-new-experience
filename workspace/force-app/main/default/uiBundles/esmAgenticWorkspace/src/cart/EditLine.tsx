@@ -48,7 +48,7 @@ export default function EditLine({ quoteId, lineId, onClose, onChanged }: { quot
       </div>
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {!ctx || !edit ? (!error && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Opening the line in a working cart…</p>) : (
-        <WorkingCart ctx={ctx} scope={{}} products={products} configs={[]} edit={edit} onBack={close} registerLeave={(fn) => { leaveRef.current = fn; }}
+        <WorkingCart ctx={ctx} scope={{}} products={products} configs={[]} edit={edit} onBack={() => onClose()} registerLeave={(fn) => { leaveRef.current = fn; }}
           onReviewEdit={(r) => step('ESM is preparing the change…', () => harness.prepare(quoteId, 'Save_Edited_Lines', { cart: r }))} />
       )}
       {busy && <p className="flex items-center gap-2 text-gray-600"><Loader2 className="size-4 animate-spin" />{busy}</p>}
