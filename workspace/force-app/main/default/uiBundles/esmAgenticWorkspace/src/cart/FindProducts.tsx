@@ -18,7 +18,7 @@ export type Configuration = {
 };
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const newConfiguration = (i: number): Configuration => ({
-  id: `cfg-${Date.now()}-${i}`, name: `Configuration ${LETTERS[i % 26]}`, productIds: [], promotionIds: [], templates: [],
+  id: `cfg-${Date.now()}-${i}`, name: `Set ${LETTERS[i % 26]}`, productIds: [], promotionIds: [], templates: [],
   target: { groupIds: [], connectionType: '', city: '' }, count: null, copper: null,
 });
 
@@ -57,7 +57,8 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
   onChange: Dispatch<SetStateAction<Configuration[]>>; onConfigure: () => void;
 }) {
   const [confirmEl, confirm] = useConfirm();
-  const [activeId] = useState(configs[0]?.id ?? '');
+  // several sets in one pass: each its own products and locations; all of them go to one review
+  const [activeId, setActiveId] = useState(configs[0]?.id ?? '');
   const products = useMemo(() => allProducts.filter((p) => p.catalog), [allProducts]);
   const defaultCat = useMemo(() => {
     const bb = products.find((p) => /broadband/i.test(p.subCatalog ?? p.catalog ?? ''));
@@ -434,8 +435,18 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
     return (
       <aside className="grid content-start gap-4 xl:sticky xl:top-2 xl:self-start">
         <Card icon={Layers} color="bg-[#0176d3]" title={`Preview cart (${c.productIds.length + (c.templates?.length ?? 0)})`} subtitle={hasContent(c) ? `${c.productIds.length + (c.templates?.length ?? 0)} item${c.productIds.length + (c.templates?.length ?? 0) === 1 ? '' : 's'} · ${c.count == null ? '…' : fmt(c.count)} locations` : 'Nothing added yet'}>
+          {configs.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {configs.map((x) => (
+                <button key={x.id} onClick={() => setActiveId(x.id)} title={`${x.productIds.length + (x.templates?.length ?? 0)} item(s) · ${x.count == null ? '…' : fmt(x.count)} location(s)`}
+                  className={'rounded-full border px-2.5 py-0.5 text-xs ' + (x.id === c.id ? 'border-brand bg-blue-50 font-semibold text-brand' : 'border-gray-300 bg-white text-gray-700 hover:border-brand')}>
+                  {x.name} · {x.productIds.length + (x.templates?.length ?? 0)}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid gap-1 rounded-md border border-gray-200 bg-gray-50 p-2 text-xs">
-            <p className="text-gray-500">Applies to</p>
+            <p className="text-gray-500">{configs.length > 1 ? `${c.name} applies to` : 'Applies to'}</p>
             <p className="font-medium text-gray-900">{narrowed ? describeTarget(c.target, ctx) : 'All selected locations'} · <span className="tabular-nums">{c.count == null ? <Loader2 className="inline size-3 animate-spin" /> : fmt(c.count)}</span> locations{c.target.excludeIds?.length ? ` · ${fmt(c.target.excludeIds.length)} taken out` : ''}</p>
             <button onClick={() => setPicking(true)} className="inline-flex items-center gap-1 justify-self-start text-brand hover:underline"><Users className="size-3" />Locations ({c.count == null ? '…' : fmt(c.count)})</button>
             {picking && <LocationsPicker ctx={ctx} scope={scope} target={c.target} onClose={() => setPicking(false)} onDone={(t, n) => { setPicking(false); update(c.id, { target: t, count: n }); }} />}
@@ -451,6 +462,9 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
               {c.count != null && <p className="text-xs tabular-nums text-gray-600">Indicative {money(monthlyOf(c))}/mo at list price, before discounts</p>}
             </div>
           ) : <p className="text-xs text-gray-500">Nothing yet. Add products or a template.</p>}
+          {hasContent(c) && <button onClick={() => { const n = newConfiguration(configs.length); onChange((prev) => [...prev, n]); setActiveId(n.id); setPicking(true); }}
+            className="justify-self-start text-xs text-brand hover:underline" title="Different products for other locations: a new set with its own locations; every set goes into the same review">+ Another set for other locations</button>}
+          {configs.length > 1 && !hasContent(c) && <button onClick={() => { onChange((prev) => prev.filter((x) => x.id !== c.id)); setActiveId(configs[0].id); }} className="justify-self-start text-xs text-gray-500 hover:underline">Remove this empty set</button>}
           <button disabled={!ready.length} onClick={onConfigure} className={btn.brand + ' py-2'}>
             {ready.length ? <>Add to working cart</> : 'Add products or a template'} <ArrowRight className="size-4" />
           </button>
