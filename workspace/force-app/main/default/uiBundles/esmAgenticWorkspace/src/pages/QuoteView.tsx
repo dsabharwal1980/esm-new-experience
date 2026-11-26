@@ -1,0 +1,244 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react';
+import type { Answer, QuoteLineRow, QuoteView as View } from '@/api/harness';
+import { WORKING } from '@/api/harness';
+import { btn } from './ui';
+
+/**
+ * The quote itself, always live: the header with the one main button for the quote's stage, the changes waiting for the person (each
+ * once), and the quote's offers, sites, discounts and orders with their actions on the rows. What the quote does not allow is not
+ * offered; each section says why once. Every change prepared here goes to Changes waiting, where it is applied.
+ */
+type Props = {
+  view: View | null;
+  busy: boolean;
+  money: (n?: number) => string;
+  onAdd: (memberIds?: string[]) => void;
+  onAddFromDocument: () => void;
+  onEditLine: (row: QuoteLineRow) => void;
+  onPrepare: (capability: string, inputs: Record<string, unknown>, label: string) => void;
+  onForm: (capability: string, initial: Record<string, string>, labels?: Record<string, string>) => void;
+  onManageDiscounts: () => void;
+  onSiteSearch: (text: string) => void;
+  /** the full card of a waiting change, with all its buttons (Apply, Change, Open in working cart, Prepare again, Discard, answers) */
+  renderCard: (a: Answer) => React.ReactNode;
+  onApply: (a: Answer) => void;
+  onDiscard: (a: Answer) => void;
+  onPrepareAgain: (a: Answer) => void;
+  onUndo: (a: Answer) => void;
+  /** two or three offers priced side by side for some sites */
+  onCompare?: () => void;
+};
+
+const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
+
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare }: Props) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
+  const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
+  const [search, setSearch] = useState('');
+  useEffect(() => { const t = setTimeout(() => onSiteSearch(search.trim()), 350); return () => clearTimeout(t); }, [search]);
+  const can = view?.can ?? {};
+  const ok = (k: string) => can[k]?.ok === true;
+  const why = (k: string) => can[k]?.why ?? '';
+  const pickedIds = Object.keys(picked);
+  const waiting = view?.waiting ?? [];
+  const isDone = (a: Answer) => a.result.status === 'Verified' || a.result.status === 'Mismatch';
+  const done = waiting.filter(isDone).length, toDo = waiting.length - done;
+  // a question or a change being prepared is shown in full; the others as one row each, opened on Review
+  const isOpen = (a: Answer) => open[a.result.runId ?? ''] ?? (a.result.status === 'Question' || WORKING.has(a.result.status ?? ''));
+  const createOrders = can['Create_Orders'];
+  const lockedNote = view?.stage === 'ordered' ? why('Change_Quantity') : '';
+  const groupsById = useMemo(() => Object.fromEntries((view?.groups ?? []).map((g) => [g.id, g.name])), [view?.groups]);
+
+  if (!view) return <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Reading the quote…</p>;
+  const next = view.next && ok(view.next.capability) ? view.next : null;
+
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+      {/* header: the quote, its totals, where it stands and the one main step */}
+      <header className="grid gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-bold">{view.quote.name}</h1>
+            <p className="text-sm text-gray-600">{[view.quote.account, view.quote.status].filter(Boolean).join(' · ')}</p>
+          </div>
+          {next && (
+            <button disabled={busy} className={btn.brand + ' shrink-0'} onClick={() => (next.capability === 'Add_Products' ? onAdd() : onPrepare(next.capability, {}, next.label))}>{next.label}</button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <span><span className="text-gray-500">Monthly</span> <span className="font-semibold tabular-nums">{money(view.totals.monthly)}</span></span>
+          <span><span className="text-gray-500">One-time</span> <span className="font-semibold tabular-nums">{money(view.totals.oneTime)}</span></span>
+          <a href="#q-sites" className="hover:underline"><span className="text-gray-500">Sites</span> <span className="font-semibold">{view.totals.sites ?? 0}</span></a>
+          <a href="#q-offers" className="hover:underline"><span className="text-gray-500">Offers</span> <span className="font-semibold">{view.lines.length}</span></a>
+          <a href="#q-discounts" className="hover:underline"><span className="text-gray-500">Discounts</span> <span className="font-semibold">{view.totals.discounts ?? 0}</span></a>
+          {view.orders && <a href="#q-orders" className="hover:underline"><span className="text-gray-500">Order</span> <span className="font-semibold">{view.orders.number}</span></a>}
+        </div>
+        {view.stage === 'build' && view.lines.length > 0 && createOrders && !createOrders.ok && createOrders.why && (
+          <p className="text-xs text-gray-600"><span className="font-semibold">Ready to order?</span> {createOrders.why}</p>
+        )}
+        {view.stage === 'ready' && <p className="text-xs text-green-800">Everything is in place: create the orders when the customer has agreed.</p>}
+      </header>
+
+      {/* changes waiting: each once, with the same choices every time */}
+      {waiting.length > 0 && (
+        <section id="q-waiting" className="grid scroll-mt-4 gap-2" aria-label="Changes waiting">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{toDo > 0 ? `Changes waiting for you (${toDo})` : 'Changes'}{done > 0 ? ` · ${done} just applied` : ''}</h2>
+          {waiting.map((a) => {
+            const id = a.result.runId ?? '';
+            const st = a.result.status ?? '';
+            if (isOpen(a)) return (
+              <div key={id} className="grid gap-1">
+                {renderCard(a)}
+                {st !== 'Question' && !WORKING.has(st) && <button className="justify-self-end text-xs text-gray-500 hover:underline" onClick={() => setOpen((o) => ({ ...o, [id]: false }))}>Show less</button>}
+              </div>
+            );
+            return (
+              <div key={id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 ${isDone(a) ? 'border-green-200 bg-green-50/60' : 'border-blue-200 bg-blue-50/60'}`}>
+                <span className="min-w-0 flex-1 basis-60">
+                  <span className="block font-medium break-words">{a.card.title}</span>
+                  <span className="text-xs text-gray-600">{isDone(a) ? [a.card.badgeLabel, a.card.hasDelta ? a.card.deltaLabel : ''].filter(Boolean).join(' · ') : a.result.stale ? 'Out of date: ' + a.result.stale : a.card.hasDelta ? a.card.deltaLabel : a.card.badgeLabel}</span>
+                </span>
+                <span className="flex shrink-0 flex-wrap gap-2">
+                  <button className={btn.neutral} disabled={busy} onClick={() => setOpen((o) => ({ ...o, [id]: true }))}>Review</button>
+                  {st === 'Verified' || st === 'Mismatch' ? <button className={btn.neutral} disabled={busy} onClick={() => onUndo(a)}>Undo</button> : <>
+                  <button className={btn.neutral} disabled={busy} onClick={() => onDiscard(a)}>Discard</button>
+                  {a.result.stale
+                    ? a.result.canPrepareAgain && <button className={btn.brand} disabled={busy} onClick={() => onPrepareAgain(a)}>Prepare again</button>
+                    : <button className={btn.brand} disabled={busy} onClick={() => onApply(a)}>Apply</button>}</>}
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* offers: every line with its own actions */}
+      <section id="q-offers" className="grid scroll-mt-4 gap-2" aria-label="Offers">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Offers <span className="font-normal text-gray-500">({view.lines.length})</span></h2>
+          {ok('Add_Products') && <span className="flex gap-3 text-xs"><button className="text-brand hover:underline" onClick={() => onAdd()}>+ Add products</button><button className="text-brand hover:underline" onClick={onAddFromDocument}>From a document or list</button>{onCompare && <button className="text-brand hover:underline" onClick={onCompare}>Compare offers</button>}</span>}
+        </div>
+        {lockedNote && <p className="text-xs text-gray-600">{lockedNote}</p>}
+        {view.lines.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">No offers yet. {ok('Add_Products') ? 'Use + Add products to choose the locations and offers.' : ''}</p> : (
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+            {view.lines.map((r) => (
+              <li key={r.lineId} className="grid gap-1 px-3 py-2">
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className="font-medium break-words">{r.offer}</p>
+                    <p className="text-xs text-gray-500 break-words">{r.appliesTo}{r.settings ? ' · ' + r.settings : ''}</p>
+                  </div>
+                  <p className="shrink-0 text-right text-sm tabular-nums">{r.price}</p>
+                </div>
+                {qty?.lineId === r.lineId ? (
+                  <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); const n = Number(qty.value); if (n > 0) { onPrepare('Change_Quantity', { item: r.offer, quantity: n, sites: sitesOf(r) }, `Quantity ${n} for ${r.offer} at ${r.appliesTo}`); setQty(null); } }}>
+                    <label className="text-xs text-gray-600">New quantity <input autoFocus inputMode="numeric" value={qty.value} onChange={(e) => setQty({ lineId: r.lineId, value: e.target.value.replace(/[^0-9]/g, '') })} className="ml-1 w-20 rounded border border-gray-300 px-2 py-1 text-sm" /></label>
+                    <button type="submit" className={btn.brand} disabled={!Number(qty.value)}>Prepare</button>
+                    <button type="button" className={btn.neutral} onClick={() => setQty(null)}>Cancel</button>
+                  </form>
+                ) : !lockedNote && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                    {ok('Edit_Line') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onEditLine(r)}>Edit in working cart</button>}
+                    {ok('Change_Quantity') && <button className="text-brand hover:underline" disabled={busy} onClick={() => setQty({ lineId: r.lineId, value: String(r.quantity ?? 1) })}>Quantity{r.quantity ? ` (${r.quantity})` : ''}</button>}
+                    {ok('Adjust_Price') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onForm('Adjust_Price', { offer: r.offer, sites: sitesOf(r) }, { sites: r.appliesTo ?? '' })}>Adjust price</button>}
+                    {ok('Remove_Lines') && <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onPrepare('Remove_Lines', { offer: r.offer, sites: sitesOf(r) }, `Remove ${r.offer} at ${r.appliesTo}`)}>Remove</button>}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* sites: tick them, then act on them */}
+      <section id="q-sites" className="grid scroll-mt-4 gap-2" aria-label="Sites">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Sites <span className="font-normal text-gray-500">({view.sitesTotal ?? view.sites.length})</span></h2>
+          <label className="relative"><Search className="pointer-events-none absolute left-2 top-2 size-4 text-gray-400" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a site: name, street, town, postcode" className="w-72 max-w-full rounded border border-gray-300 py-1.5 pl-8 pr-2 text-sm" /></label>
+        </div>
+        {pickedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm">
+            <span className="font-medium">{pickedIds.length} selected</span>
+            {ok('Add_Products') && <button className={btn.brand} disabled={busy} onClick={() => onAdd(pickedIds)}>Add products</button>}
+            {ok('Create_Group') && <button className={btn.neutral} disabled={busy} onClick={() => onForm('Create_Group', { sites: pickedIds.join(', ') }, { sites: Object.values(picked).join(', ') })}>Create a quote group</button>}
+            {ok('Remove_Sites') && <button className={btn.neutral + ' text-red-700'} disabled={busy} onClick={() => { onPrepare('Remove_Sites', { sites: pickedIds.join(', ') }, `Remove ${pickedIds.length} site${pickedIds.length === 1 ? '' : 's'}`); setPicked({}); }}>Remove</button>}
+            <button className="ml-auto inline-flex items-center gap-1 text-xs text-gray-600 hover:underline" onClick={() => setPicked({})}><X className="size-3" />Clear</button>
+          </div>
+        )}
+        {view.sites.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">{search ? 'No site matches.' : 'No sites yet.'} {ok('Add_Sites') && !search && <button className="text-brand hover:underline" onClick={onAddFromDocument}>Add sites from a document or list</button>}</p> : (
+          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr>
+                <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all shown" checked={view.sites.every((s) => picked[s.id])} onChange={(e) => setPicked(e.target.checked ? { ...picked, ...Object.fromEntries(view.sites.map((s) => [s.id, s.site])) } : {})} /></th>
+                <th className="px-2 py-2">Site</th><th className="px-2 py-2">Street</th><th className="px-2 py-2">Town</th><th className="px-2 py-2">Group</th><th className="px-2 py-2">Access</th></tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {view.sites.map((s) => (
+                  <tr key={s.id} className={picked[s.id] ? 'bg-blue-50/50' : ''}>
+                    <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Select ${s.site}`} checked={!!picked[s.id]} onChange={(e) => setPicked((p) => { const n = { ...p }; if (e.target.checked) n[s.id] = s.site; else delete n[s.id]; return n; })} /></td>
+                    <td className="px-2 py-1.5 font-medium">{s.site}</td><td className="px-2 py-1.5 text-gray-600">{s.street}</td><td className="px-2 py-1.5 text-gray-600">{s.city}</td>
+                    <td className="px-2 py-1.5 text-gray-600">{s.group ?? '—'}</td><td className="px-2 py-1.5 text-gray-600">{s.access}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(view.sitesTotal ?? 0) > view.sites.length && <p className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">Showing {view.sites.length} of {view.sitesTotal}. Find a site to narrow the list.</p>}
+          </div>
+        )}
+        {Object.keys(groupsById).length > 0 && <p className="text-xs text-gray-500">Quote groups: {(view.groups ?? []).map((g) => `${g.name} (${g.sites ?? 0})`).join(' · ')}</p>}
+      </section>
+
+      {/* discounts: each with the one action its state allows */}
+      <section id="q-discounts" className="grid scroll-mt-4 gap-2" aria-label="Discounts">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Discounts <span className="font-normal text-gray-500">({view.discounts.length})</span></h2>
+          <span className="flex gap-3 text-xs">
+            {ok('Draft_Discount') && <button className="text-brand hover:underline" onClick={() => onForm('Draft_Discount', {})}>+ New discount</button>}
+            <button className="text-brand hover:underline" onClick={onManageDiscounts}>Manage</button>
+          </span>
+        </div>
+        {view.discounts.length === 0 ? <p className="text-sm text-gray-600">No discounts on this quote.</p> : (
+          <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+            {view.discounts.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
+                <span className="min-w-0 flex-1 basis-56"><span className="block font-medium break-words">{d.name}</span><span className="text-xs text-gray-500">{[d.amount, d.appliesTo, d.status].filter(Boolean).join(' · ')}</span></span>
+                <span className="flex shrink-0 flex-wrap gap-x-3 text-xs">
+                  {d.status === 'Waiting for approval' && ok('Decide_Discount') && <>
+                    <button className="text-brand hover:underline" disabled={busy} onClick={() => onPrepare('Decide_Discount', { discount: d.name, decision: 'Approve' }, `Approve ${d.name}`)}>Approve</button>
+                    <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onForm('Decide_Discount', { discount: d.name, decision: 'Reject' })}>Reject</button></>}
+                  {d.status === 'Waiting for approval' && !ok('Decide_Discount') && <span className="text-gray-500">Waiting for {d.approver ?? 'approval'}</span>}
+                  {d.status === 'Rejected' && ok('Resubmit_Discount') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onForm('Resubmit_Discount', { discount: d.name })}>Resubmit</button>}
+                  {d.status === 'Approved, not applied yet' && ok('Apply_Approved_Discount') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onPrepare('Apply_Approved_Discount', { discount: d.name }, `Apply ${d.name}`)}>Apply to the price</button>}
+                  {ok('Remove_Discount') && <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onPrepare('Remove_Discount', { discount: d.name }, `Remove ${d.name}`)}>Remove</button>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* orders, once created */}
+      {view.orders && (
+        <section id="q-orders" className="grid scroll-mt-4 gap-2" aria-label="Orders">
+          <h2 className="text-base font-bold">Orders</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+            <span>Order <span className="font-semibold">{view.orders.number}</span> with {view.orders.subOrders ?? 0} sub-order{view.orders.subOrders === 1 ? '' : 's'} · {view.orders.status}</span>
+            {ok('Submit_Orders') && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function Collapsible({ title, children, initial = false }: { title: string; children: React.ReactNode; initial?: boolean }) {
+  const [o, setO] = useState(initial);
+  return (
+    <div>
+      <button className="inline-flex items-center gap-1 text-xs text-brand hover:underline" onClick={() => setO(!o)}>{o ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}{title}</button>
+      {o && children}
+    </div>
+  );
+}

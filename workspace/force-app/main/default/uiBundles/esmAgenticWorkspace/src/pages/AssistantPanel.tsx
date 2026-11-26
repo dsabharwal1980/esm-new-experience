@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronRight, ShieldCheck, Sparkles } from 'lucide-react';
-import type { RunRow } from '@/api/harness';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUp, ChevronDown, ChevronRight, ShieldCheck, Sparkles } from 'lucide-react';
+import type { Answer, RunRow } from '@/api/harness';
 
 /**
  * The assistant, on the right as in the Revenue IDE: what it is doing, the quote's path to order, what it may do (from the harness's real
- * rules), the thread of questions with one-line answers (the full answer is on the canvas), the activity record and suggestions. The one place to type is the box in the centre.
+ * rules), the thread of questions with their answers, the activity record, and the one place to type. A change asked for here is prepared
+ * and waits on the quote, under Changes waiting; an answer to a question is shown here in full.
  */
-export type ThreadEntry = { q: string; a: string; at: number; runId?: string };
+export type ThreadEntry = { q: string; a: string; at: number; runId?: string; answer?: Answer };
 export type PathStep = { label: string; state: 'done' | 'current' | 'todo'; detail: string };
 export type Policy = { mode: string; agentMay: boolean; limits: string[]; always: string[]; authorityPercent?: number };
 
@@ -21,8 +22,8 @@ type Props = {
   placeholder?: string;
   onAsk: (q: string) => void;
   onOpenRun?: (runId: string) => void;
-  /** What can be done on the quote, as forms with pickers (the click-instead-of-type way to the same changes) */
-  actions?: { title: string; items: { key: string; label: string; description?: string; onClick: () => void }[] }[];
+  /** an answer shown in full in the thread (the same card the quote uses) */
+  renderAnswer?: (a: Answer) => React.ReactNode;
 };
 
 /** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
@@ -41,11 +42,15 @@ function when(iso?: string) {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
 }
 
-export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, onAsk, onOpenRun, actions }: Props) {
-  const [tab, setTab] = useState<'thread' | 'actions' | 'activity'>('thread');
-  const tabs = (actions && actions.length ? ['thread', 'actions', 'activity'] : ['thread', 'activity']) as ('thread' | 'actions' | 'activity')[];
+export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun, renderAnswer }: Props) {
+  const [tab, setTab] = useState<'thread' | 'activity'>('thread');
+  const tabs = ['thread', 'activity'] as const;
   const [showPolicy, setShowPolicy] = useState(false);
-  const send = (q: string) => { if (q.trim()) onAsk(q.trim()); };
+  const [text, setText] = useState('');
+  const send = (q: string) => { if (q.trim() && !busy) { setTab('thread'); onAsk(q.trim()); setText(''); } };
+  // the newest exchange in view
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (tab === 'thread') end.current?.scrollIntoView({ block: 'end' }); }, [thread.length, tab]);
 
   return (
     <>
@@ -78,7 +83,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
             </button>
           ) : <span />}
           <div className="flex rounded-full bg-gray-100 p-0.5 text-xs">
-            {tabs.map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>{t === 'thread' ? 'Thread' : t === 'actions' ? 'Actions' : 'Activity'}</button>)}
+            {tabs.map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>{t === 'thread' ? 'Thread' : 'Activity'}</button>)}
           </div>
         </div>
 
@@ -95,32 +100,18 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {tab === 'actions' && actions ? (
-          <div className="grid gap-4">
-            <p className="text-xs text-gray-500">Click one to fill in a short form with choices. ESM prepares it and shows the price before and after; nothing changes until you apply it.</p>
-            {actions.map((g) => (
-              <div key={g.title} className="grid gap-1">
-                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{g.title}</p>
-                {g.items.map((it) => (
-                  <button key={it.key} disabled={busy} onClick={it.onClick} title={it.description} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50">
-                    <span className="block text-sm font-medium text-gray-900">{it.label}</span>
-                    {it.description && <span className="line-clamp-1 block text-xs text-gray-500">{it.description}</span>}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
-        ) : tab === 'thread' ? (
+        {tab === 'thread' ? (
           thread.length === 0 ? (
-            <p className="text-sm text-gray-500">Ask in the box in the centre. Your questions and short answers are kept here; nothing changes until you apply it.</p>
+            <p className="text-sm text-gray-500">Ask about the quote, or say what to change. Answers appear here; a change is prepared and waits on the quote until you apply it.</p>
           ) : (
             <ul className="grid gap-3">
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
                   <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
-                  <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" />{t.a}</span>
+                  {t.answer && renderAnswer ? renderAnswer(t.answer) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
                 </li>
               ))}
+              <div ref={end} />
             </ul>
           )
         ) : (
@@ -136,9 +127,13 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
       </div>
 
       <div className="grid gap-2 border-t border-gray-100 p-3">
-        <div className="flex flex-wrap gap-1.5">
+        {thread.length === 0 && <div className="flex flex-wrap gap-1.5">
           {suggestions.slice(0, 3).map((s) => <button key={s} disabled={busy} onClick={() => send(s)} className="rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:border-brand hover:text-brand">{s}</button>)}
-        </div>
+        </div>}
+        <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 py-2 focus-within:border-brand">
+          <input aria-label="Ask the assistant" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder ?? 'Ask about this quote, or say what to change'} className="w-full bg-transparent text-sm outline-none" />
+          <button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-white disabled:bg-gray-300"><ArrowUp className="size-4" /></button>
+        </form>
       </div>
     </>
   );

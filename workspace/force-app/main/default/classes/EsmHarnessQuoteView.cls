@@ -1,0 +1,118 @@
+/**
+ * The live quote, read in one go for the workspace's middle area: the header (totals, path to order, the one main button for the
+ * quote's stage), the changes waiting for the person, the offer lines, the sites, the discounts and the orders. Every part is read
+ * from the quote as it is now, and the same availability rules decide what may be offered on each part, so nothing is shown that
+ * cannot be done, and what cannot be done says why.
+ */
+public with sharing class EsmHarnessQuoteView {
+
+    public static Map<String, Object> build(String quoteId, Map<String, Object> params) {
+        Map<String, Object> ov = EsmHA_Quote.overview(quoteId);
+        Map<String, Object> path = EsmHarnessApi.path(ov);
+        Map<String, Object> lines = EsmHA_Quote.lines(quoteId, null, 100);
+        Map<String, Object> sites = EsmHA_Quote.sites(quoteId, new Map<String, Object>{ 'search' => params == null ? null : params.get('siteSearch'), 'size' => 50 });
+        Map<String, Object> disc = new Map<String, Object>{ 'rows' => new List<Object>() };
+        try { disc = EsmHA_Quote.discounts(quoteId); } catch (Exception e) { }
+        Integer promotions = 0;
+        try { Object ps = EsmCartApi.getAppliedPromotions(quoteId).get('promotions'); if (ps instanceof List<Object>) promotions = ((List<Object>) ps).size(); } catch (Exception e) { }
+        Map<String, Object> facts = facts(ov, (List<Object>) disc.get('rows'), promotions);
+        return new Map<String, Object>{
+            'quote' => new Map<String, Object>{ 'id' => ov.get('quoteId'), 'name' => ov.get('quoteName'), 'account' => ov.get('account'), 'status' => ov.get('status') },
+            'totals' => new Map<String, Object>{ 'monthly' => ov.get('recurringTotal'), 'oneTime' => ov.get('oneTimeTotal'), 'sites' => ov.get('sites'), 'groups' => ((List<Object>) ov.get('groups')).size(), 'discounts' => ov.get('discounts') },
+            'path' => path, 'stage' => facts.get('stage'), 'next' => next(facts),
+            'waiting' => waiting(quoteId),
+            'lines' => lines.get('rows'), 'linesTotal' => lines.get('total'),
+            'sites' => sites.get('rows'), 'sitesTotal' => sites.get('total'), 'groups' => ov.get('groups'),
+            'discounts' => disc.get('rows'),
+            'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders') },
+            'can' => availability(facts), 'facts' => facts };
+    }
+
+    /** What the rules look at, read once. */
+    @TestVisible static Map<String, Object> facts(Map<String, Object> ov, List<Object> discounts, Integer promotions) {
+        Integer pending = 0, rejected = 0, approvedNotApplied = 0, mineToDecide = 0;
+        String me = UserInfo.getName();
+        for (Object o : discounts == null ? new List<Object>() : discounts) {
+            Map<String, Object> d = (Map<String, Object>) o; String st = String.valueOf(d.get('status'));
+            if (st == 'Waiting for approval') { pending++; if (String.valueOf(d.get('approver')) == me || FeatureManagement.checkPermission('ESM_Harness_Approve_Discounts')) mineToDecide++; }
+            else if (st == 'Rejected') rejected++;
+            else if (st == 'Approved, not applied yet') approvedNotApplied++;
+        }
+        Boolean ordered = ov.get('masterOrder') != null;
+        Integer lines = (Integer) ov.get('rootLines'), sites = (Integer) ov.get('sites'), waitingChanges = (Integer) ov.get('waitingChanges');
+        Boolean readyToOrder = !ordered && lines > 0 && waitingChanges == 0 && pending == 0 && (Integer) ov.get('notChecked') == 0 && ruleCount(ov) == 0;
+        return new Map<String, Object>{ 'ordered' => ordered, 'orderStatus' => ov.get('orderStatus'), 'lines' => lines, 'sites' => sites, 'waitingChanges' => waitingChanges,
+            'pendingDiscounts' => pending, 'mineToDecide' => mineToDecide, 'rejectedDiscounts' => rejected, 'approvedNotApplied' => approvedNotApplied, 'promotions' => promotions,
+            'notChecked' => ov.get('notChecked'), 'ruleMessages' => ruleCount(ov), 'readyToOrder' => readyToOrder,
+            'stage' => ordered ? 'ordered' : readyToOrder ? 'ready' : 'build' };
+    }
+    static Integer ruleCount(Map<String, Object> ov) { Object r = ov.get('ruleMessages'); return r instanceof List<Object> ? ((List<Object>) r).size() : r == null ? 0 : Integer.valueOf(String.valueOf(r)); }
+
+    /**
+     * May this be done on the quote now, and if not, why. The same rules drive every place an action is offered (row actions, the
+     * header button, the assistant), and preparing a change checks them again.
+     */
+    public static Map<String, Object> availability(Map<String, Object> f) {
+        Boolean ordered = f.get('ordered') == true;
+        Integer lines = (Integer) f.get('lines'), sites = (Integer) f.get('sites');
+        String locked = 'Orders have been created, so the quote can no longer be changed.';
+        Map<String, Object> can = new Map<String, Object>();
+        put(can, 'Add_Products', !ordered, locked);
+        put(can, 'Add_Sites', !ordered, locked);
+        put(can, 'Create_Group', !ordered && sites > 0, ordered ? locked : 'The quote has no sites yet.');
+        for (String k : new List<String>{ 'Change_Quantity', 'Adjust_Price', 'Remove_Lines', 'Change_Setting', 'Add_Component', 'Edit_Line' })
+            put(can, k, !ordered && lines > 0, ordered ? locked : 'The quote has no offers yet.');
+        put(can, 'Remove_Sites', !ordered && sites > 0, ordered ? locked : 'The quote has no sites.');
+        put(can, 'Remove_Promotion', !ordered && (Integer) f.get('promotions') > 0, ordered ? locked : 'No promotion is applied on this quote.');
+        put(can, 'Draft_Discount', !ordered && lines > 0, ordered ? locked : 'The quote has no offers to discount yet.');
+        put(can, 'Remove_Discount', !ordered, locked);
+        put(can, 'Decide_Discount', (Integer) f.get('mineToDecide') > 0, (Integer) f.get('pendingDiscounts') > 0 ? 'The discount waiting is not yours to approve.' : 'No discount is waiting for approval.');
+        put(can, 'Resubmit_Discount', !ordered && (Integer) f.get('rejectedDiscounts') > 0, ordered ? locked : 'No discount has been rejected.');
+        put(can, 'Apply_Approved_Discount', !ordered && (Integer) f.get('approvedNotApplied') > 0, ordered ? locked : 'No approved discount is waiting to be applied.');
+        put(can, 'Reprice_Quote', !ordered && lines > 0, ordered ? locked : 'The quote has no offers yet.');
+        put(can, 'Create_Orders', f.get('readyToOrder') == true, ordered ? 'The orders have been created.' : blockers(f));
+        put(can, 'Submit_Orders', ordered && String.valueOf(f.get('orderStatus')) == 'Draft', !ordered ? 'Create the final orders first.' : 'The orders have been submitted.');
+        return can;
+    }
+    static void put(Map<String, Object> can, String k, Boolean ok, String why) { can.put(k, new Map<String, Object>{ 'ok' => ok, 'why' => ok ? null : why }); }
+    static String blockers(Map<String, Object> f) {
+        List<String> b = new List<String>();
+        if ((Integer) f.get('lines') == 0) b.add('the quote has no offers yet');
+        if ((Integer) f.get('waitingChanges') > 0) b.add(f.get('waitingChanges') + ' change' + ((Integer) f.get('waitingChanges') == 1 ? ' is' : 's are') + ' waiting for you to apply or discard');
+        if ((Integer) f.get('pendingDiscounts') > 0) b.add(f.get('pendingDiscounts') + ' discount' + ((Integer) f.get('pendingDiscounts') == 1 ? ' is' : 's are') + ' waiting for approval');
+        if ((Integer) f.get('notChecked') > 0) b.add(f.get('notChecked') + ' site' + ((Integer) f.get('notChecked') == 1 ? ' has' : 's have') + ' no access check');
+        if ((Integer) f.get('ruleMessages') > 0) b.add(f.get('ruleMessages') + ' product rule message' + ((Integer) f.get('ruleMessages') == 1 ? '' : 's') + ' to resolve');
+        return b.isEmpty() ? 'The quote is not ready to order.' : 'Not yet: ' + String.join(b, '; ') + '.';
+    }
+
+    /** The one main button for the quote's stage. */
+    static Map<String, Object> next(Map<String, Object> f) {
+        String stage = String.valueOf(f.get('stage'));
+        if (stage == 'ordered') return String.valueOf(f.get('orderStatus')) == 'Draft' ? new Map<String, Object>{ 'label' => 'Submit orders', 'capability' => 'Submit_Orders' } : null;
+        if (stage == 'ready') return new Map<String, Object>{ 'label' => 'Create orders', 'capability' => 'Create_Orders' };
+        return new Map<String, Object>{ 'label' => '+ Add products', 'capability' => 'Add_Products' };
+    }
+
+    /**
+     * The changes waiting for the person on this quote, each once: what it is, what it does to the quote, and whether it is out of date.
+     * Changes ESM is applying or undoing stay here until done, and the person's own change applied in the last 30 minutes stays with
+     * Undo, so what was just done is where it was prepared.
+     */
+    @TestVisible static List<Object> waiting(String quoteId) {
+        List<Object> out = new List<Object>();
+        Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
+        Datetime recent = Datetime.now().addMinutes(-30);
+        Id me = UserInfo.getUserId();
+        for (ESM_Harness_Run__c r : [SELECT Id, Name, Quote__c, Capability__c, Caller__c, Surface__c, Status__c, Request_Text__c, Inputs__c, Preview__c, Checks__c, Policy__c,
+                                     Result__c, Read_Back__c, Working_Cart__c, Message__c, Ms__c, Trace__c, Questions__c, Risk__c, Decision__c, Undo__c, CreatedById, CreatedBy.Name, CreatedDate
+                                     FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Option_Group__c = null
+                                       AND (Status__c IN ('Previewed', 'Question', 'Preparing', 'Applying', 'Undoing')
+                                            OR (Status__c IN ('Verified', 'Mismatch') AND CreatedById = :me AND LastModifiedDate >= :recent))
+                                     WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 10]) {
+            Map<String, Object> v = EsmHarness.view(r, caps.get(r.Capability__c));
+            if ((r.Status__c == 'Verified' || r.Status__c == 'Mismatch') && v.get('canUndo') == false) continue;   // done, and nothing more to do with it
+            out.add(new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) });
+        }
+        return out;
+    }
+}

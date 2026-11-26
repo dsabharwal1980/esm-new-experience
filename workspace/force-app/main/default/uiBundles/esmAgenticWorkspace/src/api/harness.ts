@@ -108,6 +108,8 @@ export const harness = {
   jobs: () => call<{ jobs: Job[] }>('GET', '/jobs').then((r) => r.jobs),
   catalog: () => call<{ capabilities: Capability[] }>('GET', '/catalog').then((r) => r.capabilities.sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))),
   briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
+  /** The live quote in one read: header, path, the stage's main button, changes waiting, lines, sites, discounts, orders, and what may be done */
+  quoteView: (quoteId: string, siteSearch = '') => call<QuoteView>('GET', `/quoteview?quoteId=${quoteId}&siteSearch=${encodeURIComponent(siteSearch)}`),
   runs: (quoteId: string) => call<{ runs: RunRow[] }>('GET', `/runs?quoteId=${quoteId}`).then((r) => r.runs),
   run: (runId: string) => call<Answer>('GET', `/run?id=${runId}`),
   ask: (quoteId: string, text: string) => call<Answer>('POST', '/ask', { quoteId, text, selection: selected }),
@@ -132,3 +134,22 @@ export type Plan = { fileName?: string; customer?: string | null; sites: number;
 export type Person = { id: string; name: string; detail?: string; kind: 'person' | 'group' };
 export type OptionSet = { group: string; ready: boolean; pick?: string | null; pickWhy?: string | null; budget?: number | null; options: { runId: string; label: string; status: string; monthlyAfter?: number | null; result: Run; card: Card }[] };
 export type Job = { name: string; label: string; description?: string; icon?: string; needsQuote: boolean; steps: { read?: string; step?: string }[] };
+
+/* ---------- the live quote ---------- */
+export type Can = Record<string, { ok: boolean; why?: string | null }>;
+export type QuoteLineRow = { lineId: string; offer: string; appliesTo?: string; price?: string; sites?: number; monthly?: number; oneTime?: number; monthlyEach?: number; settings?: string; memberIds?: string[]; groupId?: string | null; quantity?: number; action?: string };
+export type QuoteSiteRow = { id: string; site: string; street?: string; city?: string; postcode?: string; access?: string; group?: string | null };
+export type QuoteDiscountRow = { id: string; name: string; amount?: string; appliesTo?: string; status?: string; approver?: string };
+export type QuoteView = {
+  quote: { id: string; name: string; account?: string; status?: string };
+  totals: { monthly?: number; oneTime?: number; sites?: number; groups?: number; discounts?: number };
+  path?: { steps: { label: string; state: string; detail: string }[]; left: number };
+  stage: 'build' | 'ready' | 'ordered';
+  next?: { label: string; capability: string } | null;
+  waiting: Answer[];
+  lines: QuoteLineRow[]; linesTotal?: number;
+  sites: QuoteSiteRow[]; sitesTotal?: number; groups?: { id: string; name: string; sites?: number }[];
+  discounts: QuoteDiscountRow[];
+  orders?: { number: string; status?: string; subOrders?: number } | null;
+  can: Can;
+};

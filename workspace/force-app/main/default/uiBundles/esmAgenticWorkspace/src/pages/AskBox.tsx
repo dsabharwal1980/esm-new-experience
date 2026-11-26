@@ -5,11 +5,13 @@ import { ArrowUp } from 'lucide-react';
  * The one place to ask, at the bottom of the centre on every screen. The answer appears above it, in the centre; the assistant panel
  * keeps the thread and the record. When the panel is hidden, its suggestions sit just above the box so nothing is lost.
  */
-export default function AskBox({ placeholder, suggestions = [], busy, onAsk }: { placeholder: string; suggestions?: string[]; busy?: boolean; onAsk: (q: string) => void }) {
+export default function AskBox({ placeholder, suggestions = [], busy, onAsk, hideWhenPanelOpen }: { placeholder: string; suggestions?: string[]; busy?: boolean; onAsk: (q: string) => void; hideWhenPanelOpen?: boolean }) {
   const [text, setText] = useState('');
   const [panelOpen, setPanelOpen] = useState(true);
   useEffect(() => { const h = (e: Event) => setPanelOpen((e as CustomEvent<boolean>).detail); window.addEventListener('esm-assistant-state', h); return () => window.removeEventListener('esm-assistant-state', h); }, []);
   const send = (q: string) => { if (q.trim() && !busy) { onAsk(q.trim()); setText(''); } };
+  // with the assistant open, its own box is the one place to type
+  if (hideWhenPanelOpen && panelOpen) return null;
   return (
     <div className="sticky bottom-4 z-10 grid gap-2">
       {!panelOpen && suggestions.length > 0 && (

@@ -135,6 +135,8 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
                 + (n > 1 ? ' (' + n + ' sites, ' + EsmHarnessSettings.money(perR == null ? 0 : perR) + ' a month each)' : '');
             rows.add(new Map<String, Object>{ 'lineId' => v.get('lineId'), 'offer' => r.get('name'), 'appliesTo' => v.get('member') != null ? v.get('member') : v.get('site'),
                 'price' => price, 'sites' => n, 'monthly' => mo, 'oneTime' => ot, 'monthlyEach' => perR, 'oneTimeEach' => perO,
+                // exactly where the line is, so an action on the row needs no choosing: its site or its quote group
+                'memberIds' => v.get('memberIds'), 'groupId' => v.get('groupId'), 'quantity' => v.get('quantity'),
                 'settings' => String.join(settings, ' · '), 'action' => v.get('action'), 'added' => v.get('createdDate') });
         }
         return new Map<String, Object>{ 'total' => s.get('total'), 'rows' => rows, 'recurringTotal' => s.get('recurringTotal'), 'oneTimeTotal' => s.get('oneTimeTotal') };

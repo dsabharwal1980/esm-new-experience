@@ -48,6 +48,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'settingsof') return settingsOf(params.get('offer'));
                 if (a == 'offersearch') return new Map<String, Object>{ 'offers' => String.isBlank(params.get('q')) || params.get('q').trim().length() < 2 ? new List<Object>() : (List<Object>) EsmHarnessEsm.svc.catalogSearch(params.get('quoteId'), params.get('q').trim(), 15) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
+                if (a == 'quoteview') return EsmHarnessQuoteView.build(params.get('quoteId'), new Map<String, Object>{ 'siteSearch' => params.get('siteSearch') });
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
                 if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
             } else {

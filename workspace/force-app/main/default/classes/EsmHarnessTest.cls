@@ -247,6 +247,28 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void theLiveQuoteShowsWhatWaitsAndOnlyWhatApplies() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            Map<String, Object> v = EsmHarnessQuoteView.build(quote().Id, new Map<String, Object>());
+            System.assertEquals(1, ((List<Object>) v.get('waiting')).size(), 'the prepared change waits, once');
+            Map<String, Object> can = (Map<String, Object>) v.get('can');
+            System.assertEquals(true, ((Map<String, Object>) can.get('Change_Quantity')).get('ok'));
+            Map<String, Object> co = (Map<String, Object>) can.get('Create_Orders');
+            System.assertEquals(false, co.get('ok'), 'a change still waits: not ready to order');
+            System.assert(String.valueOf(co.get('why')).contains('waiting'), '' + co);
+            System.assertEquals(false, ((Map<String, Object>) can.get('Submit_Orders')).get('ok'), 'no orders yet');
+            System.assert(!((List<Object>) v.get('lines')).isEmpty());
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            List<Object> w = (List<Object>) EsmHarnessQuoteView.build(quote().Id, new Map<String, Object>()).get('waiting');
+            Test.stopTest();
+            System.assertEquals(1, w.size(), 'just applied: it stays with Undo');
+            System.assertEquals('Verified', ((Map<String, Object>) ((Map<String, Object>) w[0]).get('result')).get('status'));
+        }
+    }
+
     @IsTest static void aChangeIsNotAppliedOverAQuoteThatChangedSince() {
         System.runAs(me()) {
             fakes();
