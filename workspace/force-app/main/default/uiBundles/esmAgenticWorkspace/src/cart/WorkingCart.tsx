@@ -244,6 +244,11 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
       }
       for (const c of configs) {
         try {
+          if (c.existingCartId) {   // the prepared change's cart, with everything ESM built and priced in it
+            setCart(c.id, { cartId: c.existingCartId, status: 'Opening the prepared working cart' });
+            await reload(c.id, c.existingCartId);
+            continue;
+          }
           setCart(c.id, { status: 'Creating working cart' });
           const r = await api.createWorkingCart(ctx.quote.id);
           if (cancelled) return;

@@ -98,6 +98,12 @@ global with sharing class EsmHarnessApi {
                     Map<String, Object> v = a == 'apply' ? EsmHarness.apply(runId, c) : a == 'discard' ? EsmHarness.discard(runId, c) : EsmHarness.undoApplied(runId, c);
                     return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) };
                 }
+                if (a == 'handover') { Map<String, Object> v = EsmHarness.handOver((Id) str(body.get('runId'))); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
+                if (a == 'prepareagain') {   // the same change from its record, on the quote as it is now; changed values (a setting) replace the recorded ones
+                    EsmHarness.Context c = new EsmHarness.Context(quoteId, 'IDE', SURFACE);
+                    Map<String, Object> v = EsmHarness.prepareAgain((Id) str(body.get('runId')), mapOf(body.get('changes')), c);
+                    return new Map<String, Object>{ 'kind' => 'change', 'replaced' => str(body.get('runId')), 'result' => v, 'card' => EsmHarnessView.forRun(v) };
+                }
             }
             return new Map<String, Object>{ 'error' => 'Unknown request ' + method + ' ' + a };
         } catch (Exception e) {
@@ -323,8 +329,13 @@ global with sharing class EsmHarnessApi {
     public static List<Map<String, Object>> runs(String quoteId, Integer n) {
         List<Map<String, Object>> out = new List<Map<String, Object>>();
         Map<String, EsmHarness.Capability> caps = EsmHarness.capabilities();
-        for (ESM_Harness_Run__c r : [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name, Option_Group__c, Option_Label__c FROM ESM_Harness_Run__c
-                                     WHERE Quote__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT :n]) {
+        // the latest changes, and every change still waiting for the person however old (they must never drop out of view)
+        List<ESM_Harness_Run__c> rs = [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name, Option_Group__c, Option_Label__c FROM ESM_Harness_Run__c
+                                       WHERE Quote__c = :quoteId WITH USER_MODE ORDER BY CreatedDate DESC LIMIT :n];
+        Set<Id> seen = new Map<Id, ESM_Harness_Run__c>(rs).keySet();
+        for (ESM_Harness_Run__c w : [SELECT Id, Capability__c, Status__c, Decision__c, Caller__c, Preview__c, CreatedDate, CreatedBy.Name, Option_Group__c, Option_Label__c FROM ESM_Harness_Run__c
+                                     WHERE Quote__c = :quoteId AND Status__c IN ('Previewed', 'Question') AND Id NOT IN :seen WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 50]) rs.add(w);
+        for (ESM_Harness_Run__c r : rs) {
             String title = null;
             try { Map<String, Object> s = (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(r.Preview__c)).get('summary'); if (s != null) title = (String) s.get('title'); } catch (Exception e) { }
             EsmHarness.Capability c = caps.get(r.Capability__c);

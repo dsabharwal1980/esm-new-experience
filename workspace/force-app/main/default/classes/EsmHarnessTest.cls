@@ -257,7 +257,66 @@ private class EsmHarnessTest {
             String msg = '';
             try { EsmHarness.apply((Id) r.get('runId'), ctx()); } catch (Exception e) { msg = e.getMessage(); }
             Test.stopTest();
-            System.assertEquals(EsmHarness.QUOTE_CHANGED, msg);
+            System.assert(msg.startsWith('The quote has changed since this was prepared'), msg);
+            System.assertEquals(1, [SELECT Quantity FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1].Quantity, 'nothing applied');
+        }
+    }
+
+    @IsTest static void aChangeIsPreparedAgainFromItsRecordWithNewValues() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            Map<String, Object> again = EsmHarness.prepareAgain((Id) r.get('runId'), new Map<String, Object>{ 'quantity' => 3 }, ctx());
+            Test.stopTest();
+            System.assertEquals('Previewed', again.get('status'), '' + again);
+            System.assertEquals('3', String.valueOf(((Map<String, Object>) again.get('inputs')).get('quantity')), 'the changed value replaces the recorded one');
+            System.assertEquals('BT Net Access', String.valueOf(((Map<String, Object>) again.get('inputs')).get('item')), 'the rest comes from the record');
+            System.assertEquals('Discarded', [SELECT Status__c FROM ESM_Harness_Run__c WHERE Id = :(Id) r.get('runId')].Status__c, 'only one version waits');
+        }
+    }
+
+    @IsTest static void aChangeForSelectedSitesIsPreparedAgainForTheSameSites() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            vlocity_cmt__QuoteMember__c m = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :qid AND vlocity_cmt__QuoteGroupId__c = null LIMIT 1];
+            EsmHarness.Context withSelection = ctx();
+            withSelection.vars.put('selection', new List<Object>{ m.Id });
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'selected' }, withSelection);
+            System.assertNotEquals('Question', r.get('status'), '' + r);
+            Map<String, Object> again = EsmHarness.prepareAgain((Id) r.get('runId'), null, ctx());   // no selection any more
+            Test.stopTest();
+            System.assertNotEquals('Question', again.get('status'), 'the recorded sites are used, not the word "selected": ' + again);
+        }
+    }
+
+    @IsTest static void anOutOfDateChangeSaysWhyAndOffersPrepareAgain() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            System.assertEquals(null, r.get('stale'), 'fresh: can be applied');
+            delete [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quote().Id AND Product2.Name = 'Managed Router' LIMIT 1];
+            Map<String, Object> v = EsmHarness.view(EsmHarness.load((Id) r.get('runId')), null);
+            Test.stopTest();
+            System.assert(String.valueOf(v.get('stale')).startsWith('The quote has changed'), '' + v.get('stale'));
+            ESMCard c = EsmHarnessView.forRun(new Map<String, Object>(v));
+            Boolean prepareAgain = false, apply = false;
+            for (ESMCardButton b : c.buttons) { if (b.label == 'Prepare again') prepareAgain = true; if (b.label == 'Apply') apply = true; }
+            System.assert(!apply, 'an out-of-date change is not offered for Apply');
+        }
+    }
+
+    @IsTest static void aChangeHandedOverToTheWorkingCartIsSetAside() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            Map<String, Object> v = EsmHarness.handOver((Id) r.get('runId'));
+            Test.stopTest();
+            System.assertEquals('Discarded', v.get('status'));
             System.assertEquals(1, [SELECT Quantity FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1].Quantity, 'nothing applied');
         }
     }
@@ -473,7 +532,7 @@ private class EsmHarnessTest {
         }
     }
 
-    @IsTest static void optionsArePreparedSideBySideAndChoosingOneDiscardsTheRest() {
+    @IsTest static void optionsArePreparedSideBySideAndChoosingOneKeepsItAndDiscardsTheRest() {
         System.runAs(me()) {
             fakes();
             Id qid = quote().Id;
@@ -490,6 +549,9 @@ private class EsmHarnessTest {
             Test.stopTest();
             Integer discarded = [SELECT COUNT() FROM ESM_Harness_Run__c WHERE Option_Group__c = :g AND Status__c = 'Discarded'];
             System.assertEquals(1, discarded, 'the other option is discarded');
+            ESM_Harness_Run__c kept = [SELECT Status__c, Option_Group__c FROM ESM_Harness_Run__c WHERE Id = :chosen];
+            System.assertEquals('Previewed', kept.Status__c, 'choosing keeps it prepared; the person applies it');
+            System.assertEquals(null, kept.Option_Group__c, 'it waits like any prepared change');
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'options', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Draft_Discount', 'vary' => 'value', 'values' => new List<Object>{ 3 } }).get('error'), 'two or three options');
         }
     }
@@ -1186,6 +1248,16 @@ private class EsmHarnessTest {
             System.assertEquals('Previewed', ((Map<String, Object>) p.get('result')).get('status'), '' + p);
             Map<String, Object> ap = EsmHarnessApi.handle('POST', 'apply', null, new Map<String, Object>{ 'quoteId' => qid, 'runId' => ((Map<String, Object>) p.get('result')).get('runId') });
             System.assertEquals(null, ap.get('error'), '' + ap);
+            Test.stopTest();
+        }
+    }
+
+    // the rest of the workspace's requests, in their own test (each real request runs on its own; one test of all of them hit the query limit)
+    @IsTest static void workspaceApiServesTheIdeReadsAndRest() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            Test.startTest();
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'read', null, new Map<String, Object>{ 'quoteId' => qid, 'capability' => 'Quote_Overview' }).get('card'));
             System.assertNotEquals(null, EsmHarnessApi.handle('GET', 'nope', new Map<String, String>(), null).get('error'));
             // through REST

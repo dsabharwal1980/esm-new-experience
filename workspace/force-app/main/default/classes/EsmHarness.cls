@@ -186,16 +186,103 @@ public with sharing class EsmHarness {
      */
     @TestVisible static String quoteStamp(Id quoteId) {
         if (quoteId == null) return null;
-        // what matters, not when a line was last touched (opening lines in a working cart touches them without changing them)
-        AggregateResult a = [SELECT COUNT(Id) n, MAX(CreatedDate) c, SUM(Quantity) q, SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o
-                             FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE];
-        // and every line's settings (product and components): a setting changed elsewhere counts even when the price stays the same
-        Long settings = 0;
-        if ((Integer) a.get('n') <= 20000)
-            for (List<QuoteLineItem> chunk : [SELECT Id, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE])
-                for (QuoteLineItem l : chunk) settings += (String.valueOf(l.Id) + '=' + (l.vlocity_cmt__AttributeSelectedValues__c == null ? '' : l.vlocity_cmt__AttributeSelectedValues__c)).hashCode();
-        return String.join(new List<String>{ String.valueOf(a.get('n')), String.valueOf(a.get('c')), String.valueOf(a.get('q')), String.valueOf(a.get('r')), String.valueOf(a.get('o')), String.valueOf(settings) }, '|');
+        // what matters, not when a line was last touched (opening lines in a working cart touches them without changing them):
+        // how many lines, the newest, quantities, totals and every line's settings, read in one pass
+        Integer n = 0; Datetime newest = null; Decimal q = 0, r = 0, o = 0; Long settings = 0;
+        for (List<QuoteLineItem> chunk : [SELECT Id, CreatedDate, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__AttributeSelectedValues__c
+                                          FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE LIMIT 20000]) {
+            for (QuoteLineItem l : chunk) {
+                n++;
+                if (newest == null || l.CreatedDate > newest) newest = l.CreatedDate;
+                q += l.Quantity == null ? 0 : l.Quantity;
+                r += l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c;
+                o += l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+                settings += (String.valueOf(l.Id) + '=' + (l.vlocity_cmt__AttributeSelectedValues__c == null ? '' : l.vlocity_cmt__AttributeSelectedValues__c)).hashCode();
+            }
+        }
+        return String.join(new List<String>{ String.valueOf(n), String.valueOf(newest), String.valueOf(q), String.valueOf(r.setScale(2)), String.valueOf(o.setScale(2)), String.valueOf(settings) }, '|');
     }
+    /**
+     * Why a prepared change can no longer be applied as it is, in words; null when it can. The change's record still holds what was
+     * asked for, so it can always be prepared again: expired, the quote changed since, or its working cart is gone.
+     */
+    public static String staleReason(ESM_Harness_Run__c run) {
+        if (run.Status__c != 'Previewed') return null;
+        Integer hours = EsmHarnessSettings.get().previewHours;
+        if (run.CreatedDate != null && run.CreatedDate < System.now().addHours(-hours)) return 'This was prepared more than ' + hours + ' hours ago, so its prices may no longer be right.';
+        Map<String, Object> vars = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(run.Preview__c)).get('vars');
+        if (vars == null) vars = new Map<String, Object>();
+        Set<String> carts = cartsOf(run, vars);
+        if (!carts.isEmpty() && [SELECT COUNT() FROM Quote WHERE Id IN :carts WITH USER_MODE] < carts.size()) return 'The working cart ESM built for this change is no longer there.';
+        Object stamp = vars.get('_quoteStamp');
+        if (stamp != null && run.Quote__c != null && String.valueOf(stamp) != quoteStamp(run.Quote__c)) return 'The quote has changed since this was prepared (lines added, removed or changed elsewhere).';
+        return null;
+    }
+    /** The working carts a prepared change holds: its own, and the carts of a whole working cart (Add products). */
+    static Set<String> cartsOf(ESM_Harness_Run__c run, Map<String, Object> vars) {
+        Set<String> ids = new Set<String>();
+        if (String.isNotBlank(run.Working_Cart__c)) ids.add(run.Working_Cart__c);
+        for (Object v : vars.values()) {
+            if (!(v instanceof Map<String, Object>)) continue;
+            Map<String, Object> m = (Map<String, Object>) v;
+            if (m.get('cartId') != null) ids.add(String.valueOf(m.get('cartId')));
+            if (m.get('configs') instanceof List<Object>) for (Object o : (List<Object>) m.get('configs'))
+                if (o instanceof Map<String, Object> && ((Map<String, Object>) o).get('cartId') != null) ids.add(String.valueOf(((Map<String, Object>) o).get('cartId')));
+        }
+        Set<String> valid = new Set<String>();
+        for (String i : ids) if ((i.length() == 15 || i.length() == 18) && i.startsWith('0Q0')) valid.add(i);
+        return valid;
+    }
+
+    /** Changes built by the person in the working cart screen: they are prepared again there (Add products, Edit in working cart). */
+    public static final Set<String> BUILT_IN_CART = new Set<String>{ 'Apply_Working_Cart', 'Save_Edited_Lines' };
+
+    /**
+     * Prepares a change again from its record: the same request (offer, sites, settings, answers), on the quote as it is now, with
+     * ESM building and pricing a new working cart. Changed values (for example another setting) replace the recorded ones. The old
+     * change is discarded first, so only one version ever waits. A change built in the working cart screen is prepared again there.
+     */
+    public static Map<String, Object> prepareAgain(Id runId, Map<String, Object> changes, Context ctx) {
+        ESM_Harness_Run__c run = load(runId);
+        if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who prepared this change can prepare it again.');
+        if (BUILT_IN_CART.contains(run.Capability__c)) throw new HarnessException('This change was built in the working cart; open it again from Add products or Edit in working cart.');
+        if (!new Set<String>{ 'Previewed', 'Blocked', 'Failed', 'No change', 'Discarded', 'Expired' }.contains(run.Status__c)) throw new HarnessException('This change is ' + run.Status__c.toLowerCase() + '; only a change that is not on the quote can be prepared again.');
+        Map<String, Object> inputs = String.isBlank(run.Inputs__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Inputs__c);
+        Object recordedSites = inputs.get('sites');
+        if (changes != null) for (String k : changes.keySet()) if (changes.get(k) != null && String.isNotBlank(String.valueOf(changes.get(k)))) inputs.put(k, changes.get(k));
+        inputs.remove('workingCart');   // a new cart is built; the old one is not reused
+        // the same sites as before, exactly: the record keeps the sites and groups the words were resolved to (words such as
+        // "selected" or "Leeds stores" may mean something else now); only sites the person changed are understood again
+        Map<String, Object> pv = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
+        Map<String, Object> vars = pv.get('vars') instanceof Map<String, Object> ? (Map<String, Object>) pv.get('vars') : new Map<String, Object>();
+        if (vars.get('sites') instanceof Map<String, Object> && String.valueOf(inputs.get('sites')) == String.valueOf(recordedSites)) {
+            Map<String, Object> was = (Map<String, Object>) vars.get('sites');
+            List<Object> ids = new List<Object>();
+            for (String k : new List<String>{ 'memberIds', 'groupIds' }) if (was.get(k) instanceof List<Object>) ids.addAll((List<Object>) was.get(k));
+            if (!ids.isEmpty()) { ctx.vars.put('selection', ids); inputs.put('sites', 'selected'); }
+        }
+        if (new Set<String>{ 'Previewed', 'Blocked', 'Failed', 'No change' }.contains(run.Status__c)) discard(runId, ctx);
+        if (ctx.request == null) ctx.request = run.Request_Text__c;
+        return prepare(run.Capability__c, inputs, ctx);
+    }
+
+    /**
+     * Hands a prepared change over to the working cart screen, to change it there: the change is set aside (its cart is kept, now the
+     * person's working cart) and what they build there replaces it. Cancelling there removes the cart and prepares the change again
+     * from its record, so a set-aside change never shows prices that its cart no longer has.
+     */
+    public static Map<String, Object> handOver(Id runId) {
+        ESM_Harness_Run__c run = load(runId);
+        if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who prepared this change can change it.');
+        if (run.Status__c != 'Previewed') throw new HarnessException('This change is ' + run.Status__c.toLowerCase() + '; only a prepared change can be changed in the working cart.');
+        String stale = staleReason(run);
+        if (stale != null) throw new HarnessException(stale + ' Prepare it again first.');
+        run.Status__c = 'Discarded';
+        run.Message__c = 'Moved to the working cart to change it';
+        update as user run;
+        return view(load(runId), capability(run.Capability__c));
+    }
+
     public static final String QUOTE_CHANGED = 'The quote has changed since this was prepared (lines were added, removed or changed elsewhere). Discard it and prepare it again, so ESM builds it on the quote as it is now.';
 
     /** The run record for a prepared change, with the risk and decision for its status. */
@@ -266,11 +353,9 @@ public with sharing class EsmHarness {
         Capability c = capability(run.Capability__c);
         if (run.Status__c != 'Previewed') throw new HarnessException('This change is ' + run.Status__c.toLowerCase() + '; only a prepared change can be applied.');
         if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who prepared this change can apply it.');
-        Integer hours = EsmHarnessSettings.get().previewHours;
-        if (run.CreatedDate < System.now().addHours(-hours)) throw new HarnessException('This preview is older than ' + hours + ' hours; prepare it again.');
         if (run.Decision__c == 'Block') throw new HarnessException('Blocked: ' + run.Policy__c);
-        Object stamp = String.isBlank(run.Preview__c) ? null : ((Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(run.Preview__c)).get('vars')).get('_quoteStamp');
-        if (stamp != null && run.Quote__c != null && String.valueOf(stamp) != quoteStamp(run.Quote__c)) throw new HarnessException(QUOTE_CHANGED);
+        String stale = staleReason(run);
+        if (stale != null) throw new HarnessException(stale + ' Prepare it again.');
         if (ctx.caller != 'IDE') {
             Boolean perm = FeatureManagement.checkPermission('ESM_Harness_Agent_Apply');
             if (run.Decision__c != 'Allow' || !perm)
@@ -562,7 +647,8 @@ public with sharing class EsmHarness {
             'caller' => run.Caller__c, 'surface' => run.Surface__c, 'request' => run.Request_Text__c, 'summary' => pv.get('summary'),
             'inputs' => parse(run.Inputs__c), 'questions' => parse(run.Questions__c), 'checks' => parse(run.Checks__c), 'result' => parse(run.Result__c),
             'readBack' => parse(run.Read_Back__c), 'trace' => parse(run.Trace__c), 'undo' => parse(run.Undo__c),
-            'widget' => c == null ? null : c.widget, 'createdDate' => run.CreatedDate, 'ms' => run.Ms__c, 'canUndo' => canUndo(c) };
+            'widget' => c == null ? null : c.widget, 'createdDate' => run.CreatedDate, 'ms' => run.Ms__c, 'canUndo' => canUndo(c),
+            'stale' => staleReason(run), 'canPrepareAgain' => !BUILT_IN_CART.contains(run.Capability__c) };
     }
     /** A change can be undone when every apply step has its paired undo step. Removing sites or lines, for example, cannot. */
     public static Boolean canUndo(Capability c) {

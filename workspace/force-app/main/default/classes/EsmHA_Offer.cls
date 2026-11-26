@@ -94,14 +94,19 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         try { steps = (List<Object>) ((Map<String, Object>) ((List<Object>) E.lineTree(cartId, root.Id).get('items'))[0]).get('recurringTrail'); } catch (Exception e) { steps = new List<Object>(); }
         List<String> settingsText = new List<String>();
         for (String c : chosen.keySet()) settingsText.add(labels.get(c) + ' ' + chosen.get(c));
-        List<Object> facts = new List<Object>{ String.valueOf(mapOf(input.get('sites')).get('label')),
-            offer.get('name') + (settingsText.isEmpty() ? '' : ' · ' + String.join(settingsText, ', ')) + (promo.get('name') == null ? '' : ' · ' + promo.get('name')),
-            money(rec) + ' a month each · ' + money(rec * n) + ' a month in total', money(ot) + ' one-time each · ' + money(ot * n) + ' one-time in total' };
+        // the prices are in the card's figures; the facts say what and where
+        List<Object> facts = new List<Object>{ offer.get('name') + (settingsText.isEmpty() ? '' : ' · ' + String.join(settingsText, ', ')) + (promo.get('name') == null ? '' : ' · ' + promo.get('name'))
+            + ' on ' + String.valueOf(mapOf(input.get('sites')).get('label')) };
         Integer left = elig.get('ineligible') == null ? 0 : Integer.valueOf(String.valueOf(elig.get('ineligible')));
         if (left > 0) facts.add('Left out: ' + left + ' cannot take it (' + elig.get('reasons') + ')');
         List<String> had = strs(elig.get('already'));
         if (!had.isEmpty()) facts.add('Left out: ' + (had.size() <= 3 ? String.join(had, ', ') : had[0] + ', ' + had[1] + ' and ' + (had.size() - 2) + ' more') + (had.size() == 1 ? ' already has ' : ' already have ') + offer.get('name'));
-        return new Map<String, Object>{ 'kind' => 'cart', 'cartId' => cartId, 'rootLineId' => root.Id, 'productId' => productId, 'offer' => offer.get('name'),
+        // the product's settings as ESM priced them (its own rules included), kept with the change so they can be shown and changed on the card
+        Map<String, Object> values = new Map<String, Object>();
+        for (QuoteLineItem l : [SELECT vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE Id = :root.Id WITH USER_MODE])
+            if (String.isNotBlank(l.vlocity_cmt__AttributeSelectedValues__c)) try { values = (Map<String, Object>) JSON.deserializeUntyped(l.vlocity_cmt__AttributeSelectedValues__c); } catch (Exception e) { }
+        return new Map<String, Object>{ 'kind' => 'cart', 'cartId' => cartId, 'rootLineId' => root.Id, 'productId' => productId, 'offer' => offer.get('name'), 'values' => values,
+            'pricebookEntryId' => offer.get('pricebookEntryId'), 'sitesLabel' => mapOf(input.get('sites')).get('label'),
             'memberIds' => elig.get('memberIds'), 'groupIds' => elig.get('groupIds'), 'locations' => n, 'ineligible' => left,
             'recurringEach' => rec, 'oneTimeEach' => ot, 'recurringTotal' => rec * n, 'oneTimeTotal' => ot * n, 'priceSteps' => steps,
             'title' => offer.get('name') + ' for ' + n + ' site' + (n == 1 ? '' : 's') + whichSites(String.valueOf(mapOf(input.get('sites')).get('label'))), 'facts' => facts };

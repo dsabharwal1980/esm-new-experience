@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { btn } from './ui';
-import type { OptionSet } from '@/api/harness';
+import type { Answer, OptionSet } from '@/api/harness';
 import { harness, WORKING } from '@/api/harness';
 
 /**
  * Options side by side, as in the Revenue IDE: each one an ordinary prepared change, priced by ESM. The assistant's pick is the fullest
  * option under the budget (when one is given), else the cheapest. Choosing one applies it and discards the others.
  */
-export default function OptionsBoard({ quoteId, group, onDone, onClose }: { quoteId: string; group: string; onDone: () => void; onClose: () => void }) {
+export default function OptionsBoard({ quoteId, group, onDone, onClose }: { quoteId: string; group: string; onDone: (chosen?: Answer) => void; onClose: () => void }) {
   const [set, setSet] = useState<OptionSet | null>(null);
   const [budget, setBudget] = useState('');
   const [busy, setBusy] = useState(''); const [error, setError] = useState('');
@@ -21,13 +21,13 @@ export default function OptionsBoard({ quoteId, group, onDone, onClose }: { quot
   }, [set]);
   const choose = async (runId: string) => {
     setBusy(runId); setError('');
-    try { await harness.chooseOption(quoteId, group, runId); onDone(); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(''); }
+    try { const a = await harness.chooseOption(quoteId, group, runId); onDone(a as Answer); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(''); }
   };
   const pick = set?.options.find((o) => o.runId === set.pick);
   return (
     <section className="grid gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><p className="font-semibold">{set?.options.length ?? ''} ways to do it</p><p className="text-xs text-gray-500">Each one built and priced by ESM. Choosing one applies it and discards the others.</p></div>
+        <div><p className="font-semibold">{set?.options.length ?? ''} ways to do it</p><p className="text-xs text-gray-500">Each one built and priced by ESM. Choosing one keeps it ready for you to review and apply; the others are discarded.</p></div>
         <div className="flex items-center gap-2 text-xs">
           <label className="flex items-center gap-1.5 text-gray-600">Budget a month
             <input value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9.]/g, ''))} onBlur={load} className="w-24 rounded border border-gray-300 px-2 py-1" placeholder="optional" /></label>
@@ -51,7 +51,7 @@ export default function OptionsBoard({ quoteId, group, onDone, onClose }: { quot
                   {o.status === 'Question' && <p className="text-xs text-amber-800">Needs an answer first: open it from Waiting for you.</p>}
                 </>
               )}
-              <button className={isPick ? btn.brand : btn.neutral} disabled={!!busy || o.status !== 'Previewed'} onClick={() => choose(o.runId)}>{busy === o.runId ? 'Applying…' : 'Choose this'}</button>
+              <button className={isPick ? btn.brand : btn.neutral} disabled={!!busy || o.status !== 'Previewed'} onClick={() => choose(o.runId)}>{busy === o.runId ? 'Choosing…' : 'Choose this'}</button>
             </div>
           );
         })}

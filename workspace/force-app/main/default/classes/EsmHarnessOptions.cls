@@ -49,13 +49,22 @@ public with sharing class EsmHarnessOptions {
     }
 
     /** Applies the chosen option and discards the others. */
+    /**
+     * Choosing an option keeps it: it becomes an ordinary prepared change (Apply, Change, Open in working cart, Discard, as any other)
+     * and the other options are discarded. Nothing is applied by choosing; the person applies it, as every change.
+     */
     public static Map<String, Object> choose(String groupKey, Id runId, EsmHarness.Context ctx) {
-        Map<String, Object> applied = null;
+        ESM_Harness_Run__c chosen = null;
         for (ESM_Harness_Run__c r : [SELECT Id, Status__c FROM ESM_Harness_Run__c WHERE Option_Group__c = :groupKey WITH USER_MODE]) {
-            if (r.Id == runId) applied = EsmHarness.apply(r.Id, ctx);
+            if (r.Id == runId) chosen = r;
             else if (r.Status__c == 'Previewed' || r.Status__c == 'Question') { try { EsmHarness.discard(r.Id, ctx); } catch (Exception e) { } }
         }
-        if (applied == null) throw new EsmHarness.HarnessException('That option is not in this set.');
-        return new Map<String, Object>{ 'result' => applied, 'card' => EsmHarnessView.forRun(applied) };
+        if (chosen == null) throw new EsmHarness.HarnessException('That option is not in this set.');
+        if (chosen.Status__c != 'Previewed') throw new EsmHarness.HarnessException('That option is ' + chosen.Status__c.toLowerCase() + ' and cannot be chosen.');
+        chosen.Option_Group__c = null;   // no longer one of several: it waits for the person like any prepared change
+        update as user chosen;
+        ESM_Harness_Run__c run = EsmHarness.load(chosen.Id);
+        Map<String, Object> v = EsmHarness.view(run, EsmHarness.capabilities().get(run.Capability__c));
+        return new Map<String, Object>{ 'kind' => 'change', 'result' => v, 'card' => EsmHarnessView.forRun(v) };
     }
 }

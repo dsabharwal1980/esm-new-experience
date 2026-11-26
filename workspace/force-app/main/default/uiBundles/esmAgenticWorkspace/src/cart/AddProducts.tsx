@@ -17,17 +17,22 @@ import { registerDiscounts } from './Waterfall';
  */
 type Step = 'locations' | 'find' | 'configure';
 
-export default function AddProducts({ quoteId, initialScope, prefill, onClose, onChanged }: {
+export default function AddProducts({ quoteId, initialScope, prefill, onClose, onChanged, onRestored }: {
   quoteId: string; initialScope?: ScopeParams | null; prefill?: AddPrefill; onClose: () => void; onChanged: () => void;
+  /** a prepared change opened here and then cancelled: it is prepared again from its record and shown on the quote */
+  onRestored?: (a: Answer) => void;
 }) {
+  // opened from a prepared change: its own working cart, straight in Configure & price
+  const existing = prefill?.existing;
+  const appliedRef = useRef(false);
   const [quoteCtx, setQuoteCtx] = useState<Context | null>(null);   // the whole quote, for choosing locations
   const [ctx, setCtx] = useState<Context | null>(null);             // the chosen locations
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<ScopeParams>(initialScope ?? {});
-  const [step, setStep] = useState<Step>(initialScope && (initialScope.groupIds?.length || initialScope.memberIds?.length) ? 'find' : 'locations');
+  const [step, setStep] = useState<Step>(existing ? 'configure' : initialScope && (initialScope.groupIds?.length || initialScope.memberIds?.length) ? 'find' : 'locations');
   // asked for in words: the products, templates and promotion understood are already in the preview cart
-  const [configs, setConfigs] = useState<Configuration[]>(() => [prefill ? { ...newConfiguration(0), productIds: prefill.productIds, templates: prefill.templates, promotionIds: prefill.promotionIds } : newConfiguration(0)]);
+  const [configs, setConfigs] = useState<Configuration[]>(() => [prefill ? { ...newConfiguration(0), productIds: prefill.productIds, templates: prefill.templates, promotionIds: prefill.promotionIds, existingCartId: existing?.cartId } : newConfiguration(0)]);
   const [refresh, setRefresh] = useState(0);
   const [discOpen, setDiscOpen] = useState(false);
   // the one review: every cart and its locations as one prepared change (apply, check, undo)
@@ -55,11 +60,21 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
     if (!review?.result?.runId) return;
     const a = await runStep('Applying through ESM…', () => harness.apply(quoteId, review.result!.runId!));
     if (a?.result?.status === 'Verified' || a?.result?.status === 'Mismatch') {
+      appliedRef.current = true;
       leaveRef.current = null;   // the carts are on the quote now: nothing to remove when leaving
       onChanged();
     }
   };
-  const discardReview = async () => { if (review?.result?.runId) await runStep('Discarding…', () => harness.discard(quoteId, review.result!.runId!)); leaveRef.current = null; setReview(null); setStep('find'); };
+  /* a prepared change opened here and not applied: prepared again from its record (as it was, freshly priced) and back on the quote */
+  const restoreAndClose = async () => {
+    if (existing && !appliedRef.current) {
+      setReviewBusy('Putting the prepared change back…');
+      try { const a = await harness.prepareAgain(quoteId, existing.runId); onRestored?.(a); } catch (e: any) { setError(String(e.message ?? e)); setReviewBusy(''); return; }
+      setReviewBusy('');
+    }
+    onClose();
+  };
+  const discardReview = async () => { if (review?.result?.runId) await runStep('Discarding…', () => harness.discard(quoteId, review.result!.runId!)); leaveRef.current = null; setReview(null); if (existing) restoreAndClose(); else setStep('find'); };
   const undoReview = async () => { if (review?.result?.runId) { await runStep('Undoing through ESM…', () => harness.undo(quoteId, review.result!.runId!)); onChanged(); } };
   const reviewStatus = review?.result?.status ?? '';
   const ready = configs.filter(hasContent);
@@ -83,11 +98,15 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
   useEffect(() => {
     if (step === 'locations') return;
     setCtx(null);
-    api.context(quoteId, scope).then(setCtx).catch((e) => setError(String(e.message ?? e)));
+    api.context(quoteId, scope).then((c) => {
+      setCtx(c);
+      // a prepared change's cart skips Find products, where the number of locations is normally counted
+      if (existing) setConfigs((prev) => prev.map((x) => (x.count == null ? { ...x, count: c.scope.total } : x)));
+    }).catch((e) => setError(String(e.message ?? e)));
   }, [quoteId, scopeKey, step === 'locations']);
 
   const chooseLocations = (s: ScopeParams) => { setScope(s); setConfigs((prev) => (prev.some(hasContent) ? prev.map((c) => ({ ...c, target: newConfiguration(0).target, count: null })) : [newConfiguration(0)])); setStep('find'); };
-  const close = () => { if (reviewStatus === 'Previewed' && review?.result?.runId) harness.discard(quoteId, review.result.runId).catch(() => undefined); go(onClose); };
+  const close = () => { if (reviewStatus === 'Previewed' && review?.result?.runId) harness.discard(quoteId, review.result.runId).catch(() => undefined); go(() => (existing ? restoreAndClose() : onClose())); };
 
   const where = (() => {
     if (!ctx || step === 'locations') return 'Choose the locations';
@@ -105,8 +124,10 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
     <section className="grid gap-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">Add products</h2>
-          <p className="text-gray-600">Choose the locations, then the products, templates and promotions, then configure and price them in one working cart.</p>
+          <h2 className="text-lg font-bold">{existing ? `Change: ${existing.title}` : 'Add products'}</h2>
+          <p className="text-gray-600">{existing
+            ? 'This is the prepared change\'s working cart. Change anything here; Review and apply replaces the prepared change. Cancel puts it back as it was, freshly priced.'
+            : 'Choose the locations, then the products, templates and promotions, then configure and price them in one working cart.'}</p>
         </div>
         <span className="flex items-center gap-2">
           <button onClick={openDiscounts} className="inline-flex items-center gap-1.5 rounded-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:bg-gray-50"><Percent className="size-3.5" />Discounts</button>
@@ -118,7 +139,8 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
         {PATH.map((p, i) => {
           const current = p.key === step;
           const done = order.indexOf(p.key) < order.indexOf(step);
-          const clickable = p.key === 'locations' || (p.key === 'find' && step !== 'locations') || (p.key === 'configure' && step !== 'locations' && ready.length > 0);
+          // a prepared change's cart is changed here only (going back would rebuild it): Cancel puts the change back as it was
+          const clickable = !existing && (p.key === 'locations' || (p.key === 'find' && step !== 'locations') || (p.key === 'configure' && step !== 'locations' && ready.length > 0));
           return (
             <button key={p.key} disabled={!clickable || current}
               onClick={() => { if (p.key === 'locations') go(() => setStep('locations')); else if (p.key === 'find') go(() => setStep('find')); else setStep('configure'); }}
@@ -130,7 +152,7 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
         })}
       </nav>
 
-      {prefill && (prefill.settings || prefill.productIds.length + prefill.templates.length > 0) && step !== 'locations' && (
+      {prefill && !existing && (prefill.settings || prefill.productIds.length + prefill.templates.length > 0) && step !== 'locations' && (
         <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">From your request: {[prefill.productIds.length + prefill.templates.length > 0 ? 'the products and templates you named are in the preview cart' : '', prefill.sitesLabel ? `for ${prefill.sitesLabel}` : ''].filter(Boolean).join(' ')}{prefill.settings ? `. Set ${prefill.settings} in Configure & price.` : '.'}</p>
       )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
@@ -145,7 +167,7 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
       ) : (
         <WorkingCart registerLeave={registerLeave} registerDiscounts={registerCartDiscounts} ctx={ctx} scope={scope} products={products} configs={ready}
           onTarget={(id, target, count) => setConfigs((prev) => prev.map((c) => (c.id === id ? { ...c, target, count } : c)))}
-          onBack={() => setStep('find')}
+          onBack={() => (existing ? restoreAndClose() : setStep('find'))}
           onApplied={() => onChanged()}
           onReview={prepareReview}
           onNext={(ids) => { setRefresh((n) => n + 1); onChanged(); if (ids && ids.length) chooseLocations({ memberIds: ids }); else onClose(); }} />

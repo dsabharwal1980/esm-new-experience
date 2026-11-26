@@ -66,18 +66,31 @@ public with sharing class EsmHarnessView {
         Map<String, Object> s = v.get('summary') instanceof Map<String, Object> ? (Map<String, Object>) v.get('summary') : new Map<String, Object>();
         c.title = s.get('title') != null ? str(s.get('title')) : label;
         c.subtitle = quoteName(quoteId);
-        badge(c, cap(EsmHarness.statusWords(status)), variant(status));
+        if (status == 'Previewed' && v.get('stale') != null) badge(c, 'Out of date', 'warning'); else badge(c, cap(EsmHarness.statusWords(status)), variant(status));
         if (status == 'Question') { questions(c, (List<Object>) v.get('questions'), label); link(c, quoteId, null, 'secondary'); return done(c); }
 
-        // the money first: before and after
+        // the money first: the whole quote before and after (a change that adds something says what it adds, on its own line)
         Decimal before = dec(s.get('monthlyBefore')), after = dec(s.get('monthlyAfter'));
-        if (after == null && s.get('recurringTotal') != null) { before = 0; after = dec(s.get('recurringTotal')); }
+        Decimal otB = dec(s.get('oneTimeBefore')), otA = dec(s.get('oneTimeAfter'));
+        Boolean adds = after == null && s.get('recurringTotal') != null;
+        if (adds) {
+            Decimal addR = nz(dec(s.get('recurringTotal'))), addO = nz(dec(s.get('oneTimeTotal')));
+            Map<String, Decimal> q = quoteTotals(quoteId);
+            Boolean applied = status == 'Verified' || status == 'Mismatch';
+            if (q != null && (status == 'Previewed' || applied)) {
+                before = applied ? q.get('r') - addR : q.get('r'); after = before + addR;
+                otB = applied ? q.get('o') - addO : q.get('o'); otA = otB + addO;
+            } else { before = null; after = null; otB = null; otA = null; }   // not on the quote (discarded, undone): only what the change was
+            Integer n = s.get('locations') == null ? 1 : Integer.valueOf(str(s.get('locations')));
+            String each = n > 1 && s.get('recurringEach') != null ? n + ' sites, ' + EsmHarnessSettings.money(dec(s.get('recurringEach'))) + ' a month each' : null;
+            String left = s.get('ineligible') != null && dec(s.get('ineligible')) > 0 ? s.get('ineligible') + ' left out' : null;
+            stat(c, 'This change', '+' + EsmHarnessSettings.money(addR) + ' a month' + (addO != 0 ? ' · +' + EsmHarnessSettings.money(addO) + ' one-time' : ''),
+                String.join(new List<String>{ each == null ? '' : each, left == null ? '' : left }, ' · ').removeStart(' · ').removeEnd(' · '));
+        }
         if (after != null) {
             c.hasComparison = true;
             c.nowRecurring = EsmHarnessSettings.money(before) + ' a month';
             c.afterRecurring = EsmHarnessSettings.money(after) + ' a month';
-            Decimal otB = dec(s.get('oneTimeBefore')), otA = dec(s.get('oneTimeAfter'));
-            if (otA == null && s.get('oneTimeTotal') != null) { otB = 0; otA = dec(s.get('oneTimeTotal')); }
             c.nowOneTime = otA == null ? ' ' : EsmHarnessSettings.money(otB) + ' one-time';
             c.afterOneTime = otA == null ? ' ' : EsmHarnessSettings.money(otA) + ' one-time';
             Decimal delta = after - (before == null ? 0 : before);
@@ -85,8 +98,8 @@ public with sharing class EsmHarnessView {
             c.deltaLabel = (delta >= 0 ? '+' : '') + EsmHarnessSettings.money(delta) + ' a month';
             c.deltaVariant = delta > 0 ? 'warning' : 'success';
         }
-        if (s.get('recurringEach') != null) stat(c, 'Each site', EsmHarnessSettings.money(dec(s.get('recurringEach'))) + ' a month', s.get('oneTimeEach') == null ? null : EsmHarnessSettings.money(dec(s.get('oneTimeEach'))) + ' one-time');
-        if (s.get('locations') != null) stat(c, 'Sites', str(s.get('locations')), s.get('ineligible') != null && dec(s.get('ineligible')) > 0 ? s.get('ineligible') + ' left out' : null);
+        if (!adds && s.get('recurringEach') != null) stat(c, 'Each site', EsmHarnessSettings.money(dec(s.get('recurringEach'))) + ' a month', s.get('oneTimeEach') == null ? null : EsmHarnessSettings.money(dec(s.get('oneTimeEach'))) + ' one-time');
+        if (!adds && s.get('locations') != null) stat(c, 'Sites', str(s.get('locations')), s.get('ineligible') != null && dec(s.get('ineligible')) > 0 ? s.get('ineligible') + ' left out' : null);
         if (s.get('takesOff') != null) stat(c, 'Takes off', EsmHarnessSettings.money(dec(s.get('takesOff'))), null);
 
         // what ESM did or will do: three facts at most; everything else on demand
@@ -115,9 +128,15 @@ public with sharing class EsmHarnessView {
 
         // the next step: one main button
         String decision = str(v.get('decision'));
-        if (status == 'Previewed') {
-            callout(c, decision == 'Allow' ? 'Ready to apply' : 'You confirm', (decision == 'Allow' ? 'Within the limits agreed for the assistant.' : str(v.get('reason')))
-                + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), decision == 'Allow' && v.get('canUndo') != false ? 'info' : 'warning');
+        if (status == 'Previewed' && v.get('stale') != null) {
+            // it can no longer be applied as it is; its record still holds what was asked for
+            callout(c, 'Prepare it again', str(v.get('stale')) + (v.get('canPrepareAgain') == true ? ' Prepare again builds the same change on the quote as it is now.' : ' Build it again in the working cart.'), 'warning');
+            if (v.get('canPrepareAgain') == true) message(c, 'Prepare again', 'primary', 'Prepare the change "' + c.title + '" again.');
+            message(c, 'Discard', 'secondary', 'Discard the prepared change "' + c.title + '".');
+        } else if (status == 'Previewed') {
+            // only say something when there is something to know: it needs the person's confirmation for a reason, or it cannot be undone
+            if (decision != 'Allow' && String.isNotBlank(str(v.get('reason')))) callout(c, 'You confirm', str(v.get('reason')) + (v.get('canUndo') == false ? ' This cannot be undone.' : ''), 'warning');
+            else if (v.get('canUndo') == false) callout(c, 'Cannot be undone', 'Once applied, this cannot be undone.', 'warning');
             message(c, 'Apply', 'primary', 'Apply the prepared change "' + c.title + '".');
             message(c, 'Discard', 'secondary', 'Discard the prepared change "' + c.title + '".');
         } else if ((status == 'Verified' || status == 'Mismatch') && v.get('canUndo') != false) {
@@ -367,6 +386,17 @@ public with sharing class EsmHarnessView {
         c.sections.add(s); c.hasSections = true; c.sectionsTitle = 'Details';
     }
     static void badge(ESMCard c, String label, String variant) { c.hasBadge = true; c.badgeLabel = label; c.badgeVariant = variant; }
+    /** The quote's monthly and one-time totals as ESM shows them (locations of a group counted), or null if they cannot be read. */
+    static Map<String, Decimal> quoteTotals(String quoteId) {
+        if (String.isBlank(quoteId)) return null;
+        try {
+            // ESM keeps the quote's totals on the quote (what the quote's chips show), so one read is enough
+            Quote q = [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM Quote WHERE Id = :quoteId WITH USER_MODE];
+            return new Map<String, Decimal>{ 'r' => nz(q.vlocity_cmt__EffectiveRecurringTotal__c), 'o' => nz(q.vlocity_cmt__EffectiveOneTimeTotal__c) };
+        } catch (Exception e) { return null; }
+    }
+    static Decimal nz(Decimal d) { return d == null ? 0 : d; }
+
     static void callout(ESMCard c, String title, String text, String variant) { c.hasCallout = true; c.calloutTitle = title; c.calloutText = text == null ? ' ' : text; c.calloutVariant = variant; }
     static void note(ESMCard c, String text) { if (String.isBlank(text)) return; c.hasNote = true; c.note = text; }
     static void message(ESMCard c, String label, String variant, String msg) {

@@ -33,8 +33,9 @@ export function OfferPicker({ quoteId, choices, withComponents, value, onChange,
 type Pick = { value: string; label: string };
 
 /** Which sites: tick All, what is selected on screen, quote groups, towns, access types or single sites. The value is the words the harness reads ("group:Retail store, city:Leeds"). */
-export function SitesPicker({ quoteId, choices, value, onChange, emptyMeans }: { quoteId: string; choices: Choices | null; value: string; onChange: (v: string) => void; emptyMeans?: string }) {
-  const [picked, setPicked] = useState<Pick[]>([]);
+export function SitesPicker({ quoteId, choices, value, onChange, emptyMeans, initialLabel }: { quoteId: string; choices: Choices | null; value: string; onChange: (v: string) => void; emptyMeans?: string; initialLabel?: string }) {
+  // a value given at the start (for example the sites a prepared change was for) shows as a chip, named, and can be removed
+  const [picked, setPicked] = useState<Pick[]>(() => (value ? [{ value, label: initialLabel || value }] : []));
   const [search, setSearch] = useState('');
   const [sites, setSites] = useState<{ id: string; name: string; city?: string }[]>([]);
   useEffect(() => { if (!value) setPicked([]); }, [value]);

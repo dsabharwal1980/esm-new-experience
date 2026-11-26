@@ -15,6 +15,7 @@ export type Configuration = {
   templates?: { id: string; name: string }[]; // cart templates applied from the Cart Templates tab; brought into the working cart with the products
   count: number | null;   // locations in the target (live server count)
   copper: number | null;  // of which on copper access (drives availability)
+  existingCartId?: string; // a prepared change's own working cart, opened to change it (used as it is, not rebuilt)
 };
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const newConfiguration = (i: number): Configuration => ({

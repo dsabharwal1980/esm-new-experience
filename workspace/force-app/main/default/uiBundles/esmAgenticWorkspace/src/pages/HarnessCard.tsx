@@ -73,7 +73,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
         ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />Saved</span>
         : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Save this view: it keeps the recipe and reads the live quote each time"><Bookmark className="size-3.5" />Save view</button>)}
       {answer.understood && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
-      {card.hasBadge && (
+      {card.hasBadge && status === 'Previewed' && result.stale ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Out of date</span> : card.hasBadge && (
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.badgeVariant ?? 'info'] ?? pill.info}`}>
           {working && <Loader2 className="size-3 animate-spin" />}{card.badgeLabel}
         </span>
@@ -182,7 +182,8 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
           {/* out of date: it is prepared again from its record, never applied as it is */}
           {status === 'Previewed' && result.stale && result.canPrepareAgain && onPrepareAgain && <button className={btn.brand} disabled={busy} onClick={onPrepareAgain}>{busy && <Loader2 className="size-4 animate-spin" />}Prepare again</button>}
           {status === 'Previewed' && !result.stale && onOpenInCart && <button className={btn.neutral} disabled={busy} onClick={onOpenInCart} title="Open its working cart to change settings, components, quantity, prices or promotions">Open in working cart</button>}
-          {status === 'Previewed' && !result.stale && onChange && <button className={btn.neutral} disabled={busy} onClick={onChange} title="Change what was asked for (for example a setting) and prepare it again">Change</button>}
+          {/* Change works in both states: the same request with other values, prepared again on the quote as it is now */}
+          {status === 'Previewed' && onChange && (!result.stale || result.canPrepareAgain) && <button className={btn.neutral} disabled={busy} onClick={onChange} title="Change what was asked for (for example a setting) and prepare it again">Change</button>}
           {status === 'Previewed' && !result.stale && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
           {(status === 'Verified' || status === 'Mismatch') && onUndo && (answer.result as any)?.canUndo !== false && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
         </footer>

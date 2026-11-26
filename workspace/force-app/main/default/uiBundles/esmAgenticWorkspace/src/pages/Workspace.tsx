@@ -86,6 +86,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   // a line already on the quote, opened in the working cart
   const [editing, setEditing] = useState<{ lineId: string; offer?: string; appliesTo?: string } | null>(null);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
+  // a prepared change whose request is being changed in its form: submitting prepares it again with the new values
+  const [changing, setChanging] = useState<string | null>(null);
+  const [formLabels, setFormLabels] = useState<Record<string, string> | undefined>(undefined);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
   const [fromDoc, setFromDoc] = useState(false);
@@ -135,6 +138,31 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   }, [quoteId]);
 
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
+  /* one prepared change, the same three ways forward: Apply; Change (the same request, other values, prepared again); Open in working cart */
+  const prepareAgain = (a: Answer, changes?: Record<string, unknown>) => a.result?.runId && run(() => harness.prepareAgain(quoteId, a.result!.runId!, changes), a.card?.title ? `Prepare again: ${a.card.title}` : undefined);
+  const changeRequest = (a: Answer) => {
+    const c = catalog.find((x) => x.name === a.result?.capability);
+    if (!c || !a.result?.runId) return;
+    const init = Object.fromEntries(Object.entries(a.result.inputs ?? {}).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)]));
+    // the sites as they were resolved, by name (the record keeps them exactly; unchanged, they are used as they are)
+    const s = (a.result.summary ?? {}) as Record<string, unknown>;
+    setFormLabels(s.sitesLabel ? { sites: `${String(s.sitesLabel)} (as prepared)` } : undefined);
+    setChanging(a.result.runId); setFormInitial(init); setForm(c);
+  };
+  /* the prepared change's own working cart opens in Configure & price; the change is set aside meanwhile (see AddProducts) */
+  const openInCart = async (a: Answer) => {
+    const s = (a.result?.summary ?? {}) as Record<string, unknown>;
+    const runId = a.result?.runId; if (!runId || !s.cartId) return;
+    setBusy(true); setError('');
+    try {
+      await harness.handOver(quoteId, runId);
+      setAnswers((prev) => prev.filter((p) => p.result?.runId !== runId));
+      refreshRuns();   // it no longer waits: it is being changed in the working cart
+      const ids = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+      setAdding({ scope: { groupIds: ids(s.groupIds), memberIds: ids(s.memberIds) },
+        prefill: { productIds: s.productId ? [String(s.productId)] : [], templates: [], promotionIds: [], memberIds: ids(s.memberIds), groupIds: ids(s.groupIds), existing: { runId, cartId: String(s.cartId), title: a.card?.title ?? '' } } });
+    } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
+  };
   const refreshRuns = useCallback(() => harness.runs(quoteId).then(setRuns).catch(() => undefined), [quoteId]);
   useEffect(() => {
     harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch((e) => setError(String(e.message ?? e)));
@@ -162,7 +190,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     if (!a?.result) return;
     setFocusTick((t) => t + 1);
     // an answered question is replaced by the change it led to, so the canvas shows one card per piece of work
-    setAnswers((prev) => [a, ...prev.filter((p) => !(a.result?.runId && p.result?.runId === a.result?.runId) && !(p.result?.status === 'Question' && p.result?.capability === a.result?.capability && a.kind === 'change'))].slice(0, 4));
+    const replaced = (a as Answer & { replaced?: string }).replaced;
+    setAnswers((prev) => [a, ...prev.filter((p) => !(replaced && p.result?.runId === replaced)).filter((p) => !(a.result?.runId && p.result?.runId === a.result?.runId) && !(p.result?.status === 'Question' && p.result?.capability === a.result?.capability && a.kind === 'change'))].slice(0, 4));
     if (a.result?.runId) refreshRuns();
     // the thread line for this change follows it: being prepared, ready to review, applied, undone
     if (a.result?.runId) setThread((t) => t.map((x) => (x.runId === a.result?.runId ? { ...x, a: oneLine(a) } : x)));
@@ -300,7 +329,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
               </li>
             );
           })}
-          {waiting.map((r) => (
+          {waiting.filter((r) => !answers.some((a) => a.result?.runId === r.runId)).map((r) => (
             <li key={r.runId} className="flex items-center justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
               <span className="text-blue-900"><span className="font-semibold">Waiting for you:</span> {r.title} <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold text-brand">{r.statusWords}</span></span>
               <button className={btn.neutral} disabled={busy} onClick={() => run(() => harness.run(r.runId))}>Open</button>
@@ -315,7 +344,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
         </ul>
       )}
 
-      {optionGroup && <OptionsBoard quoteId={quoteId} group={optionGroup} onClose={() => setOptionGroup(null)} onDone={() => { setOptionGroup(null); refreshBriefing(); refreshRuns(); }} />}
+      {optionGroup && <OptionsBoard quoteId={quoteId} group={optionGroup} onClose={() => setOptionGroup(null)} onDone={(a) => { setOptionGroup(null); if (a) show(a); refreshBriefing(); refreshRuns(); }} />}
       {plan && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} />}
       {!plan && fromDoc && <Card icon={LayoutGrid} title="Add from a customer document" subtitle="Sites and services from an RFP, site list or email, as steps you apply one by one"
         actions={<button className="text-xs text-gray-500 hover:underline" onClick={() => setFromDoc(false)}>Cancel</button>}><PlanFromDocument quoteId={quoteId} onPlan={(p) => { setPlan(p); setFromDoc(false); }} /></Card>}
@@ -329,7 +358,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 
       <div id="newest" className="scroll-mt-4" />
-      {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
+      {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && !editing && (<>
       {answers.map((a, i) => (
@@ -340,7 +369,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
           onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
           onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
-          onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id, row) => setEditing({ lineId: id, ...row })} />
+          onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id, row) => setEditing({ lineId: id, ...row })}
+          onPrepareAgain={() => prepareAgain(a)}
+          onChange={a.result?.canPrepareAgain && catalog.some((x) => x.name === a.result?.capability) ? () => changeRequest(a) : undefined}
+          onOpenInCart={a.result?.capability === 'Add_Offer_To_Sites' && (a.result?.summary as any)?.cartId ? () => openInCart(a) : undefined} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
@@ -349,10 +381,13 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {/* the main next step, as a bar at the bottom of the canvas */}
       {ready && (
         <div className="sticky bottom-4 flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-lg">
-          <span className="truncate">Ready: <span className="font-semibold">{ready.card.title}</span>{ready.card.hasDelta ? <span className="text-gray-600"> · {ready.card.deltaLabel}</span> : null}</span>
+          <span className="truncate">{ready.result.stale ? 'Out of date' : 'Ready'}: <span className="font-semibold">{ready.card.title}</span>{ready.card.hasDelta ? <span className="text-gray-600"> · {ready.card.deltaLabel}</span> : null}</span>
           <span className="flex shrink-0 gap-2">
             <button className={btn.neutral} disabled={busy} onClick={() => run(() => harness.discard(quoteId, ready.result.runId!))}>Discard</button>
-            <button className={btn.brand} disabled={busy} onClick={() => run(() => harness.apply(quoteId, ready.result.runId!))}>Apply</button>
+            {/* the same choice as on the card: an out-of-date change is prepared again, never applied as it is */}
+            {ready.result.stale
+              ? ready.result.canPrepareAgain && <button className={btn.brand} disabled={busy} onClick={() => prepareAgain(ready)}>Prepare again</button>
+              : <button className={btn.brand} disabled={busy} onClick={() => run(() => harness.apply(quoteId, ready.result.runId!))}>Apply</button>}
           </span>
         </div>
       )}
@@ -360,16 +395,40 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     </div>
   );
 
+  /*
+   * The assistant's Actions, in the order a seller works: add, change, discounts, remove, orders, look up. Each entry is one job with
+   * one way to do it: adding products and templates is Add products (it asks for the locations first); a list of sites is the
+   * document flow; discounts are one place; orders appear when the quote is ready for them; a new deal starts on My day.
+   */
+  const cap = (n: string) => catalog.find((c) => c.name === n);
+  const item = (n: string, label?: string) => { const c = cap(n); return c ? { key: n, label: label ?? c.label, description: c.description, onClick: () => setForm(c) } : null; };
+  const ordersReady = ((briefing as any)?.path?.steps ?? []).some((st: { label: string; state: string }) => st.label === 'Orders' && st.state !== 'todo');
+  const actionGroups = ([
+    { title: 'Add to the quote', items: [
+      { key: 'add', label: 'Add products', description: 'Choose the locations, then products, cart templates and promotions; configure and price them in one working cart', onClick: () => setAdding({}) },
+      cap('Add_Offer_To_Sites') ? { key: 'compareOffers', label: 'Compare offers for some sites', description: 'Two or three offers priced side by side with their standard settings; choose one, then apply, change or configure it', onClick: () => { setCompareForm(true); setForm(cap('Add_Offer_To_Sites')!); } } : null,
+      { key: 'doc', label: 'Add sites and services from a document or list', description: 'Read an RFP, a site list or an email and prepare the sites, groups and offers it asks for', onClick: () => setFromDoc(true) },
+      item('Create_Group'),
+    ] },
+    { title: 'Change what is on the quote', items: [
+      item('Change_Setting', 'Change a setting on many sites'), item('Change_Quantity'), item('Add_Component'), item('Adjust_Price'), item('Remove_Promotion'),
+      { key: 'editLine', label: 'Change one line in the working cart', description: 'Open Offers on the quote and choose Edit in working cart on the line', onClick: () => run(() => harness.read(quoteId, 'Quote_Lines', {}), 'Offers on the quote') },
+    ] },
+    { title: 'Discounts', items: [
+      { key: 'discounts', label: 'Manage discounts', description: 'See the quote discounts and their approvals; add one or remove one', onClick: () => setDiscOpen(true) },
+      item('Draft_Discount'), item('Decide_Discount'), item('Resubmit_Discount'), item('Apply_Approved_Discount'),
+    ] },
+    { title: 'Remove', items: [item('Remove_Lines'), item('Remove_Sites')] },
+    ...(ordersReady ? [{ title: 'Orders', items: [item('Create_Orders'), item('Submit_Orders')] }] : []),
+    { title: 'Look up', items: views.map((c) => ({ key: c.name, label: c.label, description: c.description, onClick: () => addWidget(c) })) },
+  ] as { title: string; items: ({ key: string; label: string; description?: string; onClick: () => void } | null)[] }[])
+    .map((g) => ({ ...g, items: g.items.filter((x): x is { key: string; label: string; description?: string; onClick: () => void } => !!x) }))
+    .filter((g) => g.items.length > 0);
+
   const right = (
     <AssistantPanel status={status} path={(briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
-      actions={[
-        { title: 'Change the quote', items: [
-          { key: 'add', label: 'Add products', description: 'Choose the locations, then products, templates and promotions; configure and price them in one working cart', onClick: () => setAdding({}) },
-          { key: 'doc', label: 'Add sites and services from a document', description: 'Read an RFP or a site list and prepare the sites, groups and offers it asks for', onClick: () => setFromDoc(true) },
-          ...changes.filter((c) => c.name !== 'Add_Offer_To_Sites').map((c) => ({ key: c.name, label: c.label, description: c.description, onClick: () => setForm(c) })) ] },
-        { title: 'Look up', items: views.map((c) => ({ key: c.name, label: c.label, description: c.description, onClick: () => addWidget(c) })) },
-      ]} />
+      actions={actionGroups} />
   );
 
   const canvas = design && (
@@ -384,9 +443,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { refreshBriefing(); refreshRuns(); }} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
-        <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); }}
-          onOptions={async (inputs, vary, values) => { setForm(null); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
-          onRun={async (inputs) => { const c = form; setForm(null); await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
+        <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} initialLabels={formLabels} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); setChanging(null); setFormLabels(undefined); }}
+          onOptions={async (inputs, vary, values) => { setForm(null); setCompareForm(false); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
+          onRun={async (inputs) => { const c = form; const replaces = changing; setForm(null); setChanging(null); setFormInitial(undefined); setFormLabels(undefined);
+            if (replaces) { await run(() => harness.prepareAgain(quoteId, replaces, inputs), `Change: ${c.label}`); return; }
+            await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
             if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />
       )}
     </>
