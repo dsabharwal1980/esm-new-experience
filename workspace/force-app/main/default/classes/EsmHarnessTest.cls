@@ -585,10 +585,12 @@ private class EsmHarnessTest {
             Integer before = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid AND vlocity_cmt__ParentItemId__c = null];
             Test.startTest();
             Map<String, Object> r = EsmHarness.prepare('Apply_Working_Cart', new Map<String, Object>{ 'cart' => new Map<String, Object>{ 'configs' => new List<Object>{
-                new Map<String, Object>{ 'cartId' => cart, 'name' => 'Configuration A', 'groupIds' => new List<Object>{ grp }, 'memberIds' => sites, 'label' => 'A group and 2 locations' } } } }, ctx());
+                new Map<String, Object>{ 'cartId' => cart, 'name' => 'Configuration A', 'groupIds' => new List<Object>{ grp }, 'memberIds' => sites, 'label' => 'A group and 2 locations' } },
+                'discounts' => new Map<String, Object>{ 'add' => new List<Object>(), 'remove' => new List<Object>{ new Map<String, Object>{ 'name' => 'No such discount' } } } } }, ctx());
             System.assertEquals('Previewed', r.get('status'), '' + r.get('message'));
             Map<String, Object> s = (Map<String, Object>) r.get('summary');
             System.assert(String.valueOf(s.get('title')).startsWith('Add 1 product to '), '' + s.get('title'));
+            System.assert(JSON.serialize(s.get('facts')).contains('Removes the quote discount No such discount'), 'the discount change is in the review');
             System.assert(((Decimal) s.get('monthlyAfter')) > ((Decimal) s.get('monthlyBefore')), 'the preview adds to the monthly total');
             EsmHarness.apply((Id) r.get('runId'), ctx());
             System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c, EsmHarness.load((Id) r.get('runId')).Message__c);

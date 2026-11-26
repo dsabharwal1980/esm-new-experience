@@ -19,6 +19,12 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
             when 'applyOne' { return applyOne(quoteId, EsmHA_Offer.mapOf(input.get('item'))); }
             when 'removeOne' { return removeOne(quoteId, EsmHA_Offer.mapOf(input.get('item')), EsmHA_Offer.mapOf(input.get('result'))); }
             when 'tidyDiscounts' { return new Map<String, Object>{ 'removed' => tidy(quoteId) }; }
+            when 'discounts' { return discounts(quoteId, EsmHA_Offer.mapOf(EsmHA_Offer.mapOf(input.get('cart')).get('discounts')), false); }
+            when 'undoDiscounts' { Map<String, Object> d = new Map<String, Object>(EsmHA_Offer.mapOf(EsmHA_Offer.mapOf(input.get('cart')).get('discounts')));
+                // only the discounts this change really removed are put back
+                Set<String> gone = new Set<String>(EsmHA_Offer.strs(EsmHA_Offer.mapOf(input.get('done')).get('removedNames')));
+                List<Object> back = new List<Object>(); for (Object o : d.get('remove') instanceof List<Object> ? (List<Object>) d.get('remove') : new List<Object>()) if (gone.contains(String.valueOf(EsmHA_Offer.mapOf(o).get('name')))) back.add(o);
+                d.put('remove', back); return discounts(quoteId, d, true); }
             when 'keep' { return new Map<String, Object>{ 'kept' => true }; }
             when 'verify' { return verify(quoteId, EsmHA_Offer.mapOf(input.get('preview')), input.get('applied')); }
             when 'discard' { return discard(quoteId, EsmHA_Offer.mapOf(input.get('cart'))); }
@@ -69,8 +75,13 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
             items.add(new Map<String, Object>{ 'cartId' => cartId, 'name' => c.get('name'), 'groupIds' => groups, 'memberIds' => members, 'productIds' => productIds, 'products' => names,
                 'locations' => n, 'recurringEach' => cRec.setScale(2), 'oneTimeEach' => cOne.setScale(2), 'batch' => members.size() > EsmHarnessSettings.get().batchApplyOver });
         }
+        // discount changes made in the cart go with it, in the same change
+        Map<String, Object> disc = EsmHA_Offer.mapOf(cart.get('discounts'));
+        for (Object o : disc.get('add') instanceof List<Object> ? (List<Object>) disc.get('add') : new List<Object>()) { Map<String, Object> d = EsmHA_Offer.mapOf(o);
+            facts.add('Adds the quote discount ' + d.get('name') + (d.get('templateId') == null ? ' (goes to approval)' : '')); }
+        for (Object o : disc.get('remove') instanceof List<Object> ? (List<Object>) disc.get('remove') : new List<Object>()) facts.add('Removes the quote discount ' + EsmHA_Offer.mapOf(o).get('name'));
         facts.add('ESM copies each cart with its settings, promotions and adjustments; a whole group gets one line for the group');
-        facts.add('Undo removes the lines this change adds');
+        facts.add('Undo removes the lines this change adds' + (disc.isEmpty() || (EsmHA_Offer.strs(disc.get('add')).isEmpty() && EsmHA_Offer.strs(disc.get('remove')).isEmpty()) ? '' : ' and reverses the discount changes (a discount put back goes to approval again)'));
         return new Map<String, Object>{ 'kind' => 'cart',
             'title' => 'Add ' + products + ' product' + (products == 1 ? '' : 's') + ' to ' + locations + ' location' + (locations == 1 ? '' : 's'),
             'facts' => facts, 'items' => items, 'locations' => locations,
@@ -94,6 +105,21 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         for (QuoteLineItem l : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id IN :productIds AND vlocity_cmt__ParentItemId__c = null AND CreatedDate >= :since AND CreatedById = :me WITH USER_MODE LIMIT 5000]) roots.add(l.Id);
         if (!roots.isEmpty()) E.deleteLines(quoteId, roots);
         return new Map<String, Object>{ 'removed' => roots.size() };
+    }
+
+    /** The cart's discount changes on the quote (or, for undo, the reverse: added ones removed, removed ones put back), then ESM reprices. */
+    Map<String, Object> discounts(String quoteId, Map<String, Object> disc, Boolean reverse) {
+        List<Object> add = disc.get('add') instanceof List<Object> ? (List<Object>) disc.get('add') : new List<Object>();
+        List<Object> rem = disc.get('remove') instanceof List<Object> ? (List<Object>) disc.get('remove') : new List<Object>();
+        if (add.isEmpty() && rem.isEmpty()) return new Map<String, Object>{ 'removed' => reverse ? 0 : tidy(quoteId) };
+        List<Object> names = new List<Object>();
+        for (Object o : reverse ? add : rem) names.add(EsmHA_Offer.mapOf(o).get('name'));
+        List<String> removedNames = new List<String>();
+        if (!reverse) for (vlocity_cmt__QuoteDiscount__c q : [SELECT Name FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name IN :new List<String>((List<String>) JSON.deserialize(JSON.serialize(names), List<String>.class)) WITH USER_MODE]) removedNames.add(q.Name);
+        Map<String, Object> r = EsmCartApi.syncDiscounts(new Map<String, Object>{ 'quoteId' => quoteId, 'add' => reverse ? rem : add, 'remove' => names });
+        try { E.startReprice(quoteId); } catch (Exception e) { }
+        Map<String, Object> out = new Map<String, Object>(r); out.put('removedNames', removedNames);
+        return out;
     }
 
     Integer tidy(String quoteId) {

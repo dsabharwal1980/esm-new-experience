@@ -9,6 +9,7 @@ import ShareDialog from './ShareDialog';
 import OptionsBoard from './OptionsBoard';
 import DesignCanvas, { type Design } from './DesignCanvas';
 import AddProducts from '@/cart/AddProducts';
+import DiscountsPanel from '@/cart/DiscountsPanel';
 import type { ScopeParams } from '@/cart/esmCart';
 import type { AddPrefill } from '@/api/harness';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
@@ -77,6 +78,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
   // the working cart card: an offer being configured and priced before it goes onto the sites
   // Add products (locations, products, configure and price), open in the middle of the quote
+  // the quote's Discounts panel (the same as in Add products), opened from the discounts card
+  const [discOpen, setDiscOpen] = useState(false);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
@@ -304,7 +307,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
           onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
           onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
           onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
-          onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)} />
+          onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
+          onManageDiscounts={() => setDiscOpen(true)} />
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
@@ -347,6 +351,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   return (
     <>
       <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding} />
+      <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { refreshBriefing(); refreshRuns(); }} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
         <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); }}

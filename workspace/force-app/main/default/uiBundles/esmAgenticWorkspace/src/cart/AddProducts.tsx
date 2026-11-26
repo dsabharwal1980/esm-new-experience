@@ -5,7 +5,6 @@ import FindProducts, { type Configuration, newConfiguration, hasContent } from '
 import WorkingCart, { type CartReview } from './WorkingCart';
 import HarnessCard from '@/pages/HarnessCard';
 import { harness, type AddPrefill, type Answer } from '@/api/harness';
-import { pendingCount } from './DiscountsPanel';
 import LocationsTab from './LocationsTab';
 import DiscountsPanel from './DiscountsPanel';
 import { btn } from './ui';
@@ -50,7 +49,7 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
   const prepareReview = async (r: CartReview) => {
     pendingRef.current = r; setReviewNote('');
     setTimeout(() => reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-    await runStep('ESM is pricing the change for every location…', () => harness.prepare(quoteId, 'Apply_Working_Cart', { cart: { configs: r.configs } }));
+    await runStep('ESM is pricing the change for every location…', () => harness.prepare(quoteId, 'Apply_Working_Cart', { cart: { configs: r.configs, discounts: { add: r.pendingDiscounts.add, remove: r.pendingDiscounts.remove } } }));
   };
   const applyReview = async () => {
     if (!review?.result?.runId) return;
@@ -58,8 +57,6 @@ export default function AddProducts({ quoteId, initialScope, prefill, onClose, o
     if (a?.result?.status === 'Verified' || a?.result?.status === 'Mismatch') {
       leaveRef.current = null;   // the carts are on the quote now: nothing to remove when leaving
       onChanged();
-      const pr = pendingRef.current;
-      if (pr && pendingCount(pr.pendingDiscounts)) { setReviewNote('Saving your discount changes to the quote…'); await pr.syncDiscounts(); setReviewNote('Your discount changes are saved to the quote and the quote is repriced.'); onChanged(); }
     }
   };
   const discardReview = async () => { if (review?.result?.runId) await runStep('Discarding…', () => harness.discard(quoteId, review.result!.runId!)); leaveRef.current = null; setReview(null); setStep('find'); };

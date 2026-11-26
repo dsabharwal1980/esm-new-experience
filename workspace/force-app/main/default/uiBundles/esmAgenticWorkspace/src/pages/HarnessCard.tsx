@@ -15,6 +15,8 @@ type Props = {
   onApply?: () => void;
   onDiscard?: () => void;
   onUndo?: () => void;
+  /** On the discounts card: open the Discounts panel for the quote (add, remove, approvals). */
+  onManageDiscounts?: () => void;
   onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
   /** A row of a catalogue list that can be used on this quote (for example a cart template): prepares that change. */
   onUseRow?: (capability: string, inputs: Record<string, unknown>, label: string) => void;
@@ -38,7 +40,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -58,6 +60,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
 
   const actions = (
     <span className="flex items-center gap-2">
+      {onManageDiscounts && result.capability === 'Quote_Discounts' && <button className={btn.brand + ' px-2 py-1 text-xs'} onClick={onManageDiscounts}>Manage discounts</button>}
       {canSave && (saved
         ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />Saved</span>
         : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Save this view: it keeps the recipe and reads the live quote each time"><Bookmark className="size-3.5" />Save view</button>)}
