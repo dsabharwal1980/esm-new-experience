@@ -18,7 +18,14 @@ export default function CapabilityForm({ capability, quoteId, initial, busy, onC
   const [choices, setChoices] = useState<Choices | null>(null);
   useEffect(() => { if (quoteId) harness.choices(quoteId).then(setChoices).catch(() => setChoices(null)); }, [quoteId]);
   const inputs = (capability.inputs ?? []).filter((d) => d.type !== 'rows');
-  const missing = inputs.some((d) => d.required && d.name !== (compare ? vary : '') && !values[d.name]?.trim()) || (compare && (!vary || alts.filter((a) => a.trim()).length < 2));
+  // what is still needed before Prepare, said in words next to the button (a greyed-out button alone explains nothing)
+  const need = [
+    ...inputs.filter((d) => d.required && d.name !== (compare ? vary : '') && !values[d.name]?.trim()).map((d) => label(d.name)),
+    ...(compare && !vary ? ['what differs between the options'] : []),
+    ...(compare && vary ? alts.slice(0, 2).map((a, i) => (a.trim() ? '' : `Option ${i + 1}`)).filter(Boolean) : []),
+  ];
+  const missing = need.length > 0;
+  const varyDef = inputs.find((d) => d.name === vary);
   const canCompare = !!onOptions && capability.kind !== 'Read' && inputs.length > 0;
   const set = (k: string, v: string) => setValues((p) => ({ ...p, [k]: v }));
   return (
@@ -37,19 +44,32 @@ export default function CapabilityForm({ capability, quoteId, initial, busy, onC
           if (compare) onOptions!(filled, vary, alts.map((a) => a.trim()).filter(Boolean)); else onRun(filled);
         }}>
           {inputs.length === 0 && <p className="text-sm text-muted-foreground">Nothing to fill in.</p>}
-          {canCompare && (
+          {canCompare && !compare && <button type="button" className="text-xs text-brand hover:underline" onClick={() => setCompare(true)}>Compare 2–3 options instead</button>}
+          {canCompare && compare && (
             <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
-              <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />Compare 2–3 options</label>
+              <div className="flex items-center justify-between gap-2"><span className="font-medium">Compare 2–3 options</span><button type="button" className="text-xs text-brand hover:underline" onClick={() => setCompare(false)}>Prepare just one</button></div>
+              <p className="text-xs text-gray-500">Choose what differs; ESM prices each option side by side and you pick one.</p>
               {compare && (
                 <div className="mt-2 grid gap-2">
                   <select className="w-full rounded border border-gray-300 bg-white px-3 py-2" value={vary} onChange={(e) => setVary(e.target.value)}>
                     <option value="">What differs between the options?</option>
                     {inputs.map((d) => <option key={d.name} value={d.name}>{label(d.name)}</option>)}
                   </select>
-                  {vary && alts.map((a, i) => (
-                    <input key={i} className="w-full rounded border border-gray-300 bg-white px-3 py-2" value={a} placeholder={`Option ${i + 1}${i === 2 ? ' (optional)' : ''}`}
-                      onChange={(e) => setAlts((x) => x.map((y, j) => (j === i ? e.target.value : y)))} />
-                  ))}
+                  {vary && alts.map((a, i) => {
+                    const setAlt = (v: string) => setAlts((x) => x.map((y, j) => (j === i ? v : y)));
+                    const ph = `Option ${i + 1}${i === 2 ? ' (optional)' : ''}`;
+                    return varyDef?.options && varyDef.options.length > 0 ? (
+                      <select key={i} className="w-full rounded border border-gray-300 bg-white px-3 py-2" value={a} onChange={(e) => setAlt(e.target.value)}>
+                        <option value="">{ph}</option>
+                        {varyDef.options.map((o) => <option key={o} value={o}>{words(o)}</option>)}
+                      </select>
+                    ) : quoteId && OFFER_INPUTS.has(vary) ? (
+                      <div key={i}><span className="text-xs text-gray-500">{ph}</span><OfferPicker quoteId={quoteId} choices={choices} withComponents={vary !== 'offer'} value={a} onChange={setAlt} /></div>
+                    ) : (
+                      <input key={i} className="w-full rounded border border-gray-300 bg-white px-3 py-2" value={a} placeholder={`${ph}${varyDef?.type === 'number' ? ', for example ' + (i + 3) : ''}`} inputMode={varyDef?.type === 'number' ? 'decimal' : undefined}
+                        onChange={(e) => setAlt(e.target.value)} />
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -68,13 +88,14 @@ export default function CapabilityForm({ capability, quoteId, initial, busy, onC
               ) : d.options && d.options.length > 0 ? (
                 <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)}>
                   <option value="">Choose…</option>
-                  {d.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                  {d.options.map((o) => <option key={o} value={o}>{words(o)}</option>)}
                 </select>
               ) : (
                 <input className="mt-1 w-full rounded border border-gray-300 px-3 py-2 text-sm" value={values[d.name] ?? ''} onChange={(e) => set(d.name, e.target.value)} placeholder={d.description} />
               )}
             </div>
           ))}
+          {missing && <p className="text-right text-xs text-amber-800">To prepare: fill in {need.join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={btn.neutral} onClick={onClose}>Cancel</button>
             <button type="submit" className={btn.brand} disabled={busy || missing}>{capability.kind === 'Read' ? 'Show' : compare ? 'Prepare the options' : 'Prepare'}</button>
@@ -87,6 +108,10 @@ export default function CapabilityForm({ capability, quoteId, initial, busy, onC
 
 // inputs that name an offer or one of its components
 const OFFER_INPUTS = new Set(['offer', 'item', 'component', 'product']);
+
+/** The values a definition declares, in the words a seller uses. */
+const WORDS: Record<string, string> = { amount: 'Amount off', percent: 'Percent off', override: 'New price', recurring: 'Monthly', monthly: 'Monthly', oneTime: 'One-time', onetime: 'One-time', both: 'Monthly and one-time', true: 'Yes', false: 'No' };
+function words(v: string) { return WORDS[v] ?? v; }
 
 /** "wholeGroups" -> "Whole groups" */
 function label(name: string) {

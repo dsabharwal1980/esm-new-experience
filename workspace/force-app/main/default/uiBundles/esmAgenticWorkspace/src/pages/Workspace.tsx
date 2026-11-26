@@ -343,16 +343,21 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
-      <Card icon={LayoutGrid} title="What I can do" subtitle={`${changes.length} changes · ${views.length} views, from the definitions`}>
+      <Card icon={LayoutGrid} title="What I can do" subtitle="Click one to fill in a short form. Nothing changes on the quote until you review and apply it.">
+        {[['Change the quote', showAll ? changes : changes.slice(0, 4)], ['Look up', showAll ? views : []]].filter(([, list]) => (list as Capability[]).length > 0).map(([title, list]) => (
+        <div key={title as string} className="grid gap-2">
+        {showAll && <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{title as string}</p>}
         <div className="grid gap-2 sm:grid-cols-2">
-          {(showAll ? [...changes, ...views] : changes.slice(0, 4)).map((c) => (
+          {(list as Capability[]).map((c) => (
             <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => (c.name === 'Add_Offer_To_Sites' ? setAdding({}) : setForm(c))}>
-              <span className="block font-medium">{c.name === 'Add_Offer_To_Sites' ? 'Add products' : c.label}</span><span className="block text-xs leading-snug text-gray-500">{c.name === 'Add_Offer_To_Sites' ? 'Choose the locations, then products, templates and promotions; configure and price them in one working cart' : c.description}</span>
+              <span className="block font-medium">{c.name === 'Add_Offer_To_Sites' ? 'Add products' : c.label}</span><span className="line-clamp-2 block text-xs leading-snug text-gray-500" title={c.description}>{c.name === 'Add_Offer_To_Sites' ? 'Choose the locations, then products, templates and promotions; configure and price them in one working cart' : c.description}</span>
             </button>
           ))}
         </div>
+        </div>
+        ))}
         <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setFromDoc(true)}>Add sites and services from a document</button>
-        <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all (${catalog.length})`}</button>
+        <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all (${changes.length + views.length})`}</button>
       </Card>
       </>)}
 
