@@ -217,7 +217,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     }
   };
   const left = (
-    <RailPanel firstLabel="This quote" first={
+    <RailPanel firstLabel="This quote" focusArtifacts={!!design} first={
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4"><SitePicker quoteId={quoteId} picked={picked.ids} onChange={pick} />
     <SavedViews quoteName={briefing?.quote.name} mine={saved.mine} shared={saved.shared}
       onHome={() => { setAnswers([]); setError(''); }}
@@ -225,7 +225,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       onShare={(v) => setSharing(v)}
       onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} /></div>
     } artifacts={
-      <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared}
+      <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared} designing={!!design}
         onOpenView={openSaved} onShare={(v) => setSharing(v)}
         onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))}
         onWidget={addWidget} onJob={startJob}

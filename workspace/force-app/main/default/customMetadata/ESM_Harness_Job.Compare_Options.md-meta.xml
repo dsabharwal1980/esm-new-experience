@@ -6,6 +6,6 @@
     <values><field>Steps__c</field><value xsi:type="xsd:string">[{&quot;step&quot;: &quot;options&quot;}]</value></values>
     <values><field>Icon__c</field><value xsi:type="xsd:string">git-compare</value></values>
     <values><field>Needs_Quote__c</field><value xsi:type="xsd:boolean">true</value></values>
-    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">false</value></values>
     <values><field>Sort__c</field><value xsi:type="xsd:double">60</value></values>
 </CustomMetadata>

@@ -4,9 +4,9 @@ import type { Capability, Job, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
 /**
- * The Artifacts panel, as in the Revenue IDE: New artifact, your artifacts and those shared with you, guided jobs, and the widget
- * catalog. Jobs come from their definitions (ESM_Harness_Job__mdt) and widgets are the views the harness can read, so a new definition
- * appears here without code. A widget that cannot be used says why (no quote open, or no ESM access).
+ * The Artifacts panel: your artifacts and those shared with you, and "Get ready", the moments a seller prepares for (a customer call,
+ * sending the quote, ordering). The widgets appear only while an artifact is being designed, as the pieces to add to it.
+ * Jobs come from their definitions, so a new one appears here without code.
  */
 const JOB_ICON: Record<string, typeof FilePlus2> = { 'file-plus': FilePlus2, sliders: SlidersHorizontal, shield: ShieldCheck, check: ListChecks, 'list-checks': ListChecks, 'git-compare': GitCompare };
 
@@ -17,9 +17,11 @@ type Props = {
   onWidget: (c: Capability) => void; onJob: (j: Job) => void; onNew: (kind: 'view' | 'document' | 'options') => void;
   /** On My day: choose the quote first, then carry on there. */
   onPickQuote?: (then: { widget?: string; job?: string; design?: boolean; compare?: boolean }) => void;
+  /** An artifact is being designed: show the widgets to add to it. */
+  designing?: boolean;
 };
 
-export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onShare, onRemove, onWidget, onJob, onNew, onPickQuote }: Props) {
+export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onShare, onRemove, onWidget, onJob, onNew, onPickQuote, designing }: Props) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [widgets, setWidgets] = useState<Capability[]>([]);
   const [esm, setEsm] = useState(true);
@@ -55,17 +57,29 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
         {menu && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 grid gap-0.5 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
             <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) { onPickQuote!({ design: true }); return; } setOpen((o) => ({ ...o, widgets: true })); widgetsRef.current?.scrollIntoView({ behavior: 'smooth' }); onNew('view'); }}>
-              <span className="block font-medium">A view of a quote</span><span className="text-[11px] text-gray-500">{quoteId ? 'Pick a widget, then save it' : 'Choose the quote, then pick widgets'}</span></button>
-            <button className="rounded px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => { setMenu(false); onNew('document'); }}>
-              <span className="block font-medium">A plan from a document</span><span className="text-[11px] text-gray-500">RFP, site list or email</span></button>
-            <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) onPickQuote!({ compare: true }); else onNew('options'); }}>
-              <span className="block font-medium">Options to compare</span><span className="text-[11px] text-gray-500">{quoteId ? 'Two or three ways, side by side' : 'Choose the quote, then the options'}</span></button>
+              <span className="block font-medium">Design an artifact</span><span className="text-[11px] text-gray-500">{quoteId ? 'A page of your own for this quote, to keep or share' : 'Choose the quote, then design it'}</span></button>
           </div>
         )}
       </div>
       <label className="relative block"><Search className="absolute left-2 top-2 size-4 text-gray-400" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="w-full rounded-lg border border-gray-300 py-1.5 pl-8 pr-2" /></label>
 
+      {designing && (
+      <div ref={widgetsRef}>
+        <Section id="widgets" icon={LayoutGrid} title="Widgets to add" count={widgetList.length}>
+          {widgetList.map((w) => {
+            const lock = lockOf(true);
+            return (
+              <div key={w.name} className={`flex items-start gap-2 rounded px-1 py-1.5 ${lock ? 'opacity-60' : 'hover:bg-gray-50'}`}>
+                <LayoutGrid className="mt-0.5 size-4 shrink-0 text-gray-500" />
+                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="block text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
+                {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title={pick ? 'Choose the quote, then it is added to a new canvas' : 'Add to the canvas'} className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => (pick ? onPickQuote!({ widget: w.name }) : onWidget(w))}><Plus className="size-4" /></button>}
+              </div>
+            );
+          })}
+        </Section>
+      </div>
+      )}
       <Section id="mine" icon={Bookmark} title="Your artifacts" count={views.length}>
         {views.length === 0 ? <p className="py-1 text-xs text-gray-500">Nothing saved yet. Build one and save it here.</p> : views.map((v) => (
           <div key={v.id} className="group flex items-center gap-1 rounded px-1 py-1 hover:bg-gray-50">
@@ -81,7 +95,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
           <button key={v.id} className="rounded px-1 py-1 text-left hover:bg-gray-50" onClick={() => onOpenView(v)}><span className="block truncate">{v.name}</span><span className="text-[11px] text-gray-500">from {v.owner}</span></button>
         ))}
       </Section>
-      <Section id="jobs" icon={Briefcase} title="Start from a job" count={jobList.length}>
+      <Section id="jobs" icon={Briefcase} title="Get ready" count={jobList.length}>
         {jobList.map((j) => {
           const Icon = JOB_ICON[j.icon ?? ''] ?? ListChecks; const lock = lockOf(j.needsQuote);
           return (
@@ -92,20 +106,6 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
           );
         })}
       </Section>
-      <div ref={widgetsRef}>
-        <Section id="widgets" icon={LayoutGrid} title="Widget catalog" count={widgetList.length}>
-          {widgetList.map((w) => {
-            const lock = lockOf(true);
-            return (
-              <div key={w.name} className={`flex items-start gap-2 rounded px-1 py-1.5 ${lock ? 'opacity-60' : 'hover:bg-gray-50'}`}>
-                <LayoutGrid className="mt-0.5 size-4 shrink-0 text-gray-500" />
-                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="block text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
-                {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title={pick ? 'Choose the quote, then it is added to a new canvas' : 'Add to the canvas'} className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => (pick ? onPickQuote!({ widget: w.name }) : onWidget(w))}><Plus className="size-4" /></button>}
-              </div>
-            );
-          })}
-        </Section>
-      </div>
     </div>
   );
 }

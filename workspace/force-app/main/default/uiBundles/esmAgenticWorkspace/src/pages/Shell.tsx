@@ -186,8 +186,10 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
 }
 
 /** The left rail, as in the Revenue IDE: the quote (or My day) panel, and the Artifacts panel. */
-export function RailPanel({ first, artifacts, firstLabel }: { first: ReactNode; artifacts: ReactNode; firstLabel: string }) {
+export function RailPanel({ first, artifacts, firstLabel, focusArtifacts }: { first: ReactNode; artifacts: ReactNode; firstLabel: string; focusArtifacts?: boolean }) {
   const [tab, setTab] = useState<'first' | 'artifacts'>('first');
+  // while an artifact is designed, the panel shows the widgets to add to it
+  useEffect(() => { if (focusArtifacts) setTab('artifacts'); }, [focusArtifacts]);
   const rail = (t: 'first' | 'artifacts', Icon: typeof Layers, label: string) => (
     <button aria-label={label} title={label} onClick={() => setTab(t)}
       className={`inline-flex size-9 items-center justify-center rounded-lg ${tab === t ? 'bg-blue-50 text-brand ring-1 ring-brand' : 'text-gray-500 hover:bg-gray-100'}`}><Icon className="size-4" /></button>

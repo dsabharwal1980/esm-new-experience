@@ -28,7 +28,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
       const a = await harness.ask(quoteId, q);
       if (a.kind === 'read' && a.result.capability && a.card) { onChange({ ...design, widgets: [...design.widgets, a] }); setText(''); }
       else if (a.kind === 'change') setNote('That would change the quote. Artifacts hold views; make changes in the quote view, where they are previewed and applied.');
-      else setNote(a.reply ?? 'I could not find a widget for that. Try the widget catalog on the left.');
+      else setNote(a.reply ?? 'I could not find a widget for that. Try the widgets on the left.');
     } catch (e: any) { setNote(String(e.message ?? e)); } finally { setBusy(false); }
   };
   const save = async () => {
