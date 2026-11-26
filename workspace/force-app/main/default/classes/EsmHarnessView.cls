@@ -30,6 +30,11 @@ public with sharing class EsmHarnessView {
             if (d.get('count') != null && !c.title.endsWith('?')) c.title = c.title + ': ' + d.get('count');
             // cart templates are the approved catalogue, not something on this quote: say so, and that one can be applied to it
             if (str(r.get('capability')) == 'Find_Templates') { c.title = 'Approved cart templates' + (d.get('count') == null ? '' : ': ' + d.get('count')); c.subtitle = 'From the catalogue' + (String.isBlank(quoteName(quoteId)) ? '' : ' · apply one to ' + quoteName(quoteId)); }
+            // which sites can take an offer: said in words, never a bare number that reads as "none"
+            if (str(r.get('capability')) == 'Check_Eligibility' && d.get('offer') != null) {
+                Integer chk = d.get('checked') == null ? 0 : Integer.valueOf(String.valueOf(d.get('checked'))), bad = d.get('ineligible') == null ? 0 : Integer.valueOf(String.valueOf(d.get('ineligible')));
+                c.title = str(d.get('offer')) + ': ' + (chk == 0 ? 'no sites to check' : bad == 0 ? (chk == 1 ? 'the site can take it' : 'all ' + chk + ' sites can take it') : (chk - bad) + ' of ' + chk + ' sites can take it');
+            }
             if (d.get('allClear') == true) { badge(c, 'All clear', 'success'); }
             List<String> numbers = new List<String>(), texts = new List<String>();
             List<Object> rows0 = null; String listKey = null; Map<String, Object> breakdown = null; String breakdownKey = null;
@@ -91,16 +96,22 @@ public with sharing class EsmHarnessView {
         if (facts.size() > TOP) c.itemsTitle = 'What ESM prepared (' + facts.size() + ')';
         else if (shown > 0) c.itemsTitle = 'What ESM prepared';
 
-        // why this decision, and the checks: details on demand
+        // how ESM checked it: only what helps the person (checks that need attention, the rest of what ESM prepared, the check after applying, the undo)
         List<String> why = new List<String>();
-        if (v.get('reason') != null) why.add(str(v.get('reason')));
+        if ((status == 'Blocked' || status == 'Failed') && v.get('reason') != null && str(v.get('reason')) != str(v.get('message'))) why.add(str(v.get('reason')));
         if (v.get('checks') instanceof List<Object>) for (Object o : (List<Object>) v.get('checks')) {
             Map<String, Object> k = (Map<String, Object>) o;
-            why.add((k.get('ok') == false ? 'Needs attention: ' : 'Passed: ') + str(k.get('message') == null ? k.get('label') : k.get('message')));
+            if (k.get('ok') == false) why.add('Needs attention: ' + str(k.get('message') == null ? k.get('label') : k.get('message')));
         }
         if (facts.size() > TOP) for (Integer i = TOP; i < facts.size(); i++) why.add(str(facts[i]));
-        if (v.get('readBack') instanceof Map<String, Object>) why.add('Read back: ' + str(((Map<String, Object>) v.get('readBack')).get('details')));
-        if (!why.isEmpty()) section(c, 'Why?', 'Checks, decision and read-back', String.join(why, '\n'));
+        Map<String, Object> rb = v.get('readBack') instanceof Map<String, Object> ? (Map<String, Object>) v.get('readBack') : null;
+        if (status == 'Verified' && rb != null) why.add('Checked on the quote: ' + str(rb.get('details')));
+        else if (status == 'Mismatch' && rb != null) why.add('Checked on the quote, and it differs from the preview: ' + str(rb.get('details')));
+        else if (status == 'Undone') why.add('Undone through ESM: the quote is back as it was before this change.');
+        else if (status == 'Undo incomplete' && v.get('undo') instanceof List<Object>) {
+            for (Object o : (List<Object>) v.get('undo')) { Map<String, Object> u = (Map<String, Object>) o; if (u.get('ok') == false) why.add('Not undone: ' + str(u.get('step')) + (u.get('detail') == null ? '' : ' (' + str(u.get('detail')) + ')')); }
+        }
+        if (!why.isEmpty()) section(c, 'How ESM checked it', ' ', String.join(why, '\n'));
 
         // the next step: one main button
         String decision = str(v.get('decision'));

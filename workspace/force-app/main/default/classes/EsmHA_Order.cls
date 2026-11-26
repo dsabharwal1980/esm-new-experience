@@ -39,6 +39,15 @@ public with sharing class EsmHA_Order implements EsmHarness.Adapter {
     Map<String, Object> discount(String quoteId, String words, String state) {
         List<vlocity_cmt__QuoteDiscount__c> all = [SELECT Id, Name, vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ApprovalStatus__c = :state WITH USER_MODE ORDER BY Name LIMIT 50];
         String noun = state == 'Approved' ? 'approved' : 'rejected';
+        // an approved discount that already has its price is in effect: there is nothing to apply
+        if (state == 'Approved' && !all.isEmpty()) {
+            Set<Id> priced = new Set<Id>();
+            for (vlocity_cmt__QuoteDiscountPricing__c p : [SELECT vlocity_cmt__QuoteDiscountId__c FROM vlocity_cmt__QuoteDiscountPricing__c WHERE vlocity_cmt__QuoteDiscountId__c IN :new Map<Id, vlocity_cmt__QuoteDiscount__c>(all).keySet() WITH USER_MODE]) priced.add(p.vlocity_cmt__QuoteDiscountId__c);
+            List<String> inPrice = new List<String>(); List<vlocity_cmt__QuoteDiscount__c> waiting = new List<vlocity_cmt__QuoteDiscount__c>();
+            for (vlocity_cmt__QuoteDiscount__c d : all) if (priced.contains(d.Id)) inPrice.add(d.Name); else waiting.add(d);
+            if (waiting.isEmpty()) return question('Fix', 'discount', (inPrice.size() == 1 ? inPrice[0] + ' is' : String.join(inPrice, ', ') + ' are') + ' already in the price of the quote. There is no approved discount waiting to be applied.', new List<Object>());
+            all = waiting;
+        }
         if (all.isEmpty()) return question('Fix', 'discount', 'This quote has no ' + noun + ' discount.', new List<Object>());
         String w = words == null ? '' : words.trim().toLowerCase();
         List<vlocity_cmt__QuoteDiscount__c> hits = new List<vlocity_cmt__QuoteDiscount__c>();

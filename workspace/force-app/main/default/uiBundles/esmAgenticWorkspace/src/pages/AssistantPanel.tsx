@@ -6,7 +6,7 @@ import type { RunRow } from '@/api/harness';
  * The assistant, on the right as in the Revenue IDE: what it is doing, the quote's path to order, what it may do (from the harness's real
  * rules), the thread of questions with one-line answers (the full answer is on the canvas), the activity record and suggestions. The one place to type is the box in the centre.
  */
-export type ThreadEntry = { q: string; a: string; at: number };
+export type ThreadEntry = { q: string; a: string; at: number; runId?: string };
 export type PathStep = { label: string; state: 'done' | 'current' | 'todo'; detail: string };
 export type Policy = { mode: string; agentMay: boolean; limits: string[]; always: string[]; authorityPercent?: number };
 
@@ -51,7 +51,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
           <span className="inline-flex size-10 items-center justify-center rounded-md bg-brand text-white"><Sparkles className="size-5" /></span>
           <div className="min-w-0">
             <p className="flex items-center gap-2 font-bold">Assistant <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand">ESM harness</span></p>
-            <p className="flex items-center gap-1.5 truncate text-xs text-gray-600"><span className="size-2 rounded-full bg-green-500" />{status}</p>
+            <p className="flex items-start gap-1.5 text-xs leading-snug text-gray-600"><span className="mt-1 size-2 shrink-0 rounded-full bg-green-500" /><span className="line-clamp-2" title={status}>{status}</span></p>
           </div>
         </div>
 

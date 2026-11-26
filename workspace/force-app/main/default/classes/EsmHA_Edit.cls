@@ -167,6 +167,13 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             sample.put('cartId', cartId); carts.add(cartId);
             setAll(cartId, chosen, owner);
             Map<String, Map<String, String>> after = values(cartId, null, false);
+            // ESM's rules may refuse the value (the line keeps its old one): say so now, rather than preview a change that will not happen
+            List<String> refused = new List<String>();
+            for (String code : codes) {
+                Map<String, String> comp = after.get(ownerName.get(String.valueOf(owner.get(code))));
+                if (comp == null || comp.get(code) != String.valueOf(chosen.get(code))) refused.add(labels.get(code) + ' ' + chosen.get(code) + (comp == null || comp.get(code) == null ? '' : ' (it stays ' + comp.get(code) + ')'));
+            }
+            if (!refused.isEmpty()) throw new EsmHarness.HarnessException('ESM did not accept ' + String.join(refused, ', ') + ' on ' + offer.get('name') + '. Open the line with Edit in working cart to see the options ESM allows there.');
             Decimal ra = 0, oa = 0;
             for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { ra += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); oa += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
             Decimal dRec = ra - (Decimal) sample.get('monthlyBefore'), dOt = oa - (Decimal) sample.get('oneTimeBefore');

@@ -182,7 +182,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             reasons.add(new Map<String, Object>{ 'label' => rr.get('message') == null ? 'Without ' + rr.get('required') : rr.get('message'), 'value' => rr.get('count') });
         }
         return new Map<String, Object>{ 'found' => true, 'offer' => p.get('name'), 'code' => p.get('code'), 'checked' => el.get('total'),
-            'ineligible' => ineligible, 'reasons' => reasons, 'count' => ineligible };
+            'ineligible' => ineligible, 'reasons' => reasons };
     }
 
     /* ---------------------------------------------------------------- order readiness */

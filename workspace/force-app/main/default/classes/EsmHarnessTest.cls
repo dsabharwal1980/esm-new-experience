@@ -117,6 +117,7 @@ private class EsmHarnessTest {
             List<Object> ids = new List<Object>(); for (QuoteLineItem l : ls) ids.add(l.Id);
             return new Map<String, Object>{ 'createdRootQLIIds' => ids };
         }
+        public override Map<String, Object> applyCart(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) { return applyToQuote(quoteId, cartId, groupIds, memberIds, batch); }
         public override Map<String, Object> discardCart(String quoteId, String cartId) { delete [SELECT Id FROM Quote WHERE Id = :cartId]; return new Map<String, Object>(); }
         public override Boolean asyncRunning(String quoteId) { return false; }
         public override Map<String, Object> lineTree(String cartId, String lineId) { return new Map<String, Object>{ 'items' => new List<Object>{ new Map<String, Object>{ 'recurringTrail' => new List<Object>() } } }; }
@@ -600,6 +601,39 @@ private class EsmHarnessTest {
             try { new EsmHA_Cart().run('preview', new Map<String, Object>{ 'cart' => new Map<String, Object>() }, ctx()); } catch (EsmHarness.HarnessException e) { failed = true; }
             System.assert(failed, 'a cart without locations says so');
             new EsmHA_Cart().run('discard', new Map<String, Object>{ 'cart' => new Map<String, Object>() }, ctx());
+        }
+    }
+
+    public class CopyCaller implements EsmCwEsm.Caller {
+        public List<Map<String, Object>> calls = new List<Map<String, Object>>();
+        public Map<String, Object> ip(String key, Map<String, Object> input) {
+            calls.add(new Map<String, Object>{ 'key' => key, 'input' => input });
+            if (key == 'CloneSalesQToWC_Discounts') return new Map<String, Object>{ 'WorkingCartId' => '0Q0000000000001' };
+            if (key.startsWith('AddQMQGToWC')) return new Map<String, Object>{ 'createdRootQLIIds' => new List<Object>{ '0QL000000000001' } };
+            return new Map<String, Object>();
+        }
+        public Map<String, Object> action(String name, Map<String, Object> params) { return new Map<String, Object>(); }
+    }
+    @IsTest static void aCartKeepsItsQuantityWhenApplied() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            String cart = EsmHarnessEsm.svc.createWorkingCart(qid);
+            EsmHarnessEsm.svc.addProduct(cart, [SELECT Id FROM PricebookEntry WHERE Product2.Name = 'BT Net Managed' LIMIT 1].Id, true);
+            update new QuoteLineItem(Id = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cart LIMIT 1].Id, Quantity = 2);
+            Id grp = [SELECT Id FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :qid LIMIT 1].Id;
+            Id site = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :qid AND vlocity_cmt__QuoteGroupId__c = null LIMIT 1].Id;
+            CopyCaller cc = new CopyCaller(); EsmCwEsm.caller = cc;
+            Test.startTest();
+            Map<String, Object> out = new EsmHarnessEsm().applyCart(qid, cart, new List<String>{ grp }, new List<String>{ site }, false);
+            Test.stopTest();
+            System.assertEquals(2, out.get('quantityPerSite'));
+            Integer groupQty = null, siteQty = null;
+            for (Map<String, Object> c : cc.calls) if (c.get('key') == 'b2bExpress_updateQuantityAndReprice') { Integer q = (Integer) ((Map<String, Object>) c.get('input')).get('Quantity'); if (groupQty == null) groupQty = q; else siteQty = q; }
+            Integer size = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteGroupId__c = :grp];
+            System.assertEquals(Math.max(1, size) * 2, groupQty, 'a group gets group size x the quantity');
+            System.assertEquals(2, siteQty, 'single sites keep the quantity chosen');
+            System.assertEquals(2, ((List<String>) out.get('createdRootQLIIds')).size());
         }
     }
 

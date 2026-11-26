@@ -430,6 +430,7 @@ public with sharing class EsmHarness {
         ESM_Harness_Run__c run = load(runId);
         Capability c = capability(run.Capability__c);
         if (run.Status__c != 'Verified' && run.Status__c != 'Mismatch') throw new HarnessException('Only an applied change can be undone; this one is ' + run.Status__c.toLowerCase() + '.');
+        if (!canUndo(c)) throw new HarnessException(c.label + ' cannot be undone.');
         if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who made this change can undo it.');
         if (ctx.caller != 'IDE' && !FeatureManagement.checkPermission('ESM_Harness_Agent_Apply')) throw new HarnessException('Needs the person to undo it in the workspace.');
         run.Status__c = 'Undoing';

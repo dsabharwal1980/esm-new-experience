@@ -168,7 +168,7 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
           {link?.url && <a href={link.url} target="_blank" rel="noreferrer" className="mr-auto inline-flex items-center gap-1 text-xs text-brand hover:underline">Open quote <ExternalLink className="size-3.5" /></a>}
           {status === 'Previewed' && onDiscard && <button className={btn.neutral} disabled={busy} onClick={onDiscard}>Discard</button>}
           {status === 'Previewed' && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
-          {(status === 'Verified' || status === 'Mismatch') && onUndo && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
+          {(status === 'Verified' || status === 'Mismatch') && onUndo && (answer.result as any)?.canUndo !== false && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
         </footer>
       )}
     </Card>

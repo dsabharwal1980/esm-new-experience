@@ -230,10 +230,10 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
   const productsView = (
     <>
       {/* LEFT RAIL: everything that narrows the list, in one place */}
-      <aside className="grid content-start gap-4 xl:sticky xl:top-2 xl:max-h-[calc(100vh-1rem)] xl:self-start xl:overflow-y-auto">
+      <aside className="grid min-w-0 content-start gap-4 xl:sticky xl:top-2 xl:max-h-[calc(100vh-1rem)] xl:self-start xl:overflow-y-auto xl:pr-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
         <section className="grid gap-4 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
           <div className="relative"><Search className="absolute left-2 top-2 size-4 text-gray-400" />
-            <input className="w-full rounded border border-gray-300 bg-white py-1.5 pl-8 pr-2" placeholder="Search offers by name or code" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+            <input className="w-full rounded border border-gray-300 bg-white py-1.5 pl-8 pr-2" placeholder="Search offers" title="Search offers by name or code" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
 
           <div className="grid gap-0.5">
             <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Catalogs</p><span className="text-xs text-gray-500">{families.length - 1}</span></div>
@@ -371,11 +371,11 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
             {band !== 'all' && <button onClick={() => setBand('all')} className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-xs">Price: {({ lt25: 'under 25', mid: '25–100', gt100: 'over 100' } as Record<string, string>)[band]}<X className="size-3" /></button>}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 text-sm">
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-0 border-b border-gray-200 text-sm">
           {([['eligible', `Eligible (${eligibleCount})`], ['ineligible', `Not eligible (${ineligibleCount})`], ['all', `All (${results.length})`]] as const).map(([k, l]) => (
             <button key={k} onClick={() => { setEligView(k); setShown(24); }} className={'-mb-px border-b-2 px-3 py-1.5 ' + (eligView === k ? 'border-brand font-semibold text-brand' : 'border-transparent text-gray-600 hover:text-gray-900')}>{l}</button>
           ))}
-          <span className="ml-auto pb-1 text-xs text-gray-500">{!elig ? 'Checking eligibility…' : `Checked by ${elig.evaluatedBy ?? "ESM's eligibility rules"} · ${fmt(elig.total)} locations in this working cart${elig.unsupported?.length ? ` · ${elig.unsupported.length} rule(s) could not be checked` : ''}`}</span>
+          <span className="ml-auto pb-1 text-xs text-gray-500" title={elig?.evaluatedBy ? `Checked by ${elig.evaluatedBy}` : undefined}>{!elig ? 'Checking eligibility…' : `ESM's eligibility rules · ${fmt(elig.total)} location${elig.total === 1 ? '' : 's'}${elig.unsupported?.length ? ` · ${elig.unsupported.length} rule(s) not checked` : ''}`}</span>
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
           {page.map((p) => {
@@ -472,7 +472,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
         <span className="ml-auto pb-2 text-xs text-gray-500">Add root products, apply templates, or both. They go into the working cart together.</span>
       </div>
       {view === 'products' ? (
-        <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_260px]">{productsView}{configPanel}</div>
+        <div className="grid gap-4 xl:grid-cols-[260px_minmax(0,1fr)_250px]">{productsView}{configPanel}</div>
       ) : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="grid min-w-0 content-start gap-3">

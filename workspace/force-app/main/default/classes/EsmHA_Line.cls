@@ -113,7 +113,7 @@ public with sharing class EsmHA_Line implements EsmHarness.Adapter {
 
     Map<String, Object> findPromotion(String quoteId, String words) {
         String w = words == null ? '' : words.trim().toLowerCase();
-        List<vlocity_cmt__QuoteAppliedPromotion__c> all = [SELECT Id, vlocity_cmt__PromotionId__c, vlocity_cmt__PromotionId__r.Name FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 50];
+        List<vlocity_cmt__QuoteAppliedPromotion__c> all = [SELECT Id, vlocity_cmt__PromotionId__c, vlocity_cmt__PromotionId__r.Name FROM vlocity_cmt__QuoteAppliedPromotion__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__PromotionId__c != null WITH USER_MODE LIMIT 50];
         if (all.isEmpty()) return question('Fix', 'promotion', 'No promotion is applied on this quote.', new List<Object>());
         Map<Id, Integer> linesOf = new Map<Id, Integer>();
         for (AggregateResult ar : [SELECT vlocity_cmt__QuoteAppliedPromotionId__c a, COUNT(Id) n FROM vlocity_cmt__QuoteAppliedPromotionItem__c WHERE vlocity_cmt__QuoteAppliedPromotionId__c IN :all WITH USER_MODE GROUP BY vlocity_cmt__QuoteAppliedPromotionId__c])

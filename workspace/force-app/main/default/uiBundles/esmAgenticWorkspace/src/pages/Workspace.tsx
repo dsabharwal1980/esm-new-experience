@@ -139,13 +139,15 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     // an answered question is replaced by the change it led to, so the canvas shows one card per piece of work
     setAnswers((prev) => [a, ...prev.filter((p) => !(a.result?.runId && p.result?.runId === a.result?.runId) && !(p.result?.status === 'Question' && p.result?.capability === a.result?.capability && a.kind === 'change'))].slice(0, 4));
     if (a.result?.runId) refreshRuns();
+    // the thread line for this change follows it: being prepared, ready to review, applied, undone
+    if (a.result?.runId) setThread((t) => t.map((x) => (x.runId === a.result?.runId ? { ...x, a: oneLine(a) } : x)));
   };
   const run = async (fn: () => Promise<Answer>, question?: string) => {
     setBusy(true); setError('');
     try {
       const a = await fn();
       // the same question again replaces its earlier answer instead of repeating it
-      if (question) setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== question.trim().toLowerCase()), { q: question, a: oneLine(a), at: Date.now() }]);
+      if (question) setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== question.trim().toLowerCase()), { q: question, a: oneLine(a), at: Date.now(), runId: a?.result?.runId }]);
       // asking to add products or a template: Add products opens with what was understood already selected
       if (a?.kind === 'addProducts' && a.prefill) setAdding({ scope: { groupIds: a.prefill.groupIds, memberIds: a.prefill.memberIds }, prefill: a.prefill });
       else if (a?.result && !(a.reply && !a.card)) show(a);
@@ -171,7 +173,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       ? harness.read(quoteId, a.result?.capability!, { ...(a.result?.inputs ?? {}), [input]: o.value })
       : harness.prepare(quoteId, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, rem, a.result?.runId)), o.label);
   };
-  const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start');
+  // Apply the working cart is used by Add products only (it needs a cart built there), so it is not offered on its own
+  const changes = catalog.filter((c) => c.kind !== 'Read' && (c.kind as string) !== 'Start' && c.name !== 'Apply_Working_Cart');
   const views = catalog.filter((c) => c.kind === 'Read');
   // options prepared together wait as one row
   const waitingAll = runs.filter((r) => r.status === 'Previewed' || r.status === 'Question');

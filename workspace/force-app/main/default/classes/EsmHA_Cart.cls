@@ -52,17 +52,19 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
             Integer n = members.size();
             for (String g : groups) n += sizes.containsKey(g) ? Math.max(1, sizes.get(g)) : 1;
             Decimal cRec = 0, cOne = 0;
-            List<String> names = new List<String>(), productIds = new List<String>();
+            List<String> names = new List<String>(), productIds = new List<String>(), qtyNote = new List<String>();
             for (QuoteLineItem l : [SELECT Product2Id, Product2.Name, Quantity, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c
                                     FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c]) {
                 Decimal q = l.Quantity == null || l.Quantity == 0 ? 1 : l.Quantity;
-                cRec += nz(l.vlocity_cmt__EffectiveRecurringTotal__c) / q; cOne += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c) / q;   // for one location
+                cRec += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); cOne += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c);   // for one location, at the quantity chosen in the cart
+                if (q > 1) qtyNote.add(l.Product2.Name + ' × ' + q.stripTrailingZeros().toPlainString() + ' per site');
                 names.add(l.Product2.Name); productIds.add(l.Product2Id);
             }
             if (names.isEmpty()) throw new EsmHarness.HarnessException('A working cart is empty: add a product or template, or remove that configuration.');
             rec += cRec * n; one += cOne * n; locations += n; products += names.size();
             String place = String.isNotBlank(String.valueOf(c.get('label'))) && c.get('label') != null ? String.valueOf(c.get('label')) : n + ' location' + (n == 1 ? '' : 's');
             facts.add(String.join(names, ', ') + ' → ' + place + ': ' + money(cRec) + ' a month each' + (cOne > 0 ? ', ' + money(cOne) + ' one-time' : ''));
+            if (!qtyNote.isEmpty()) facts.add('Quantity: ' + String.join(qtyNote, ', ') + (groups.isEmpty() ? '' : '; a group gets group size × that quantity'));
             if (c.get('leftOut') != null && String.valueOf(c.get('leftOut')) != '0') facts.add(String.valueOf(c.get('leftOut')) + ' location(s) left out by ESM\'s eligibility rules' + (c.get('why') == null ? '' : ': ' + c.get('why')));
             items.add(new Map<String, Object>{ 'cartId' => cartId, 'name' => c.get('name'), 'groupIds' => groups, 'memberIds' => members, 'productIds' => productIds, 'products' => names,
                 'locations' => n, 'recurringEach' => cRec.setScale(2), 'oneTimeEach' => cOne.setScale(2), 'batch' => members.size() > EsmHarnessSettings.get().batchApplyOver });
@@ -78,7 +80,7 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
     Map<String, Object> applyOne(String quoteId, Map<String, Object> item) {
         Datetime started = System.now().addSeconds(-5);
         List<String> groups = EsmHA_Offer.strs(item.get('groupIds')), members = EsmHA_Offer.strs(item.get('memberIds'));
-        Map<String, Object> out = E.applyToQuote(quoteId, String.valueOf(item.get('cartId')), groups, members, item.get('batch') == true);
+        Map<String, Object> out = E.applyCart(quoteId, String.valueOf(item.get('cartId')), groups, members, item.get('batch') == true);
         return new Map<String, Object>{ 'applied' => true, 'startedAt' => started.getTime(), 'groups' => groups.size(), 'sites' => members.size(), 'backgroundJob' => out.get('AddToMemberJobId') };
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Link2, Loader2, Minus, MoreHorizontal, Pencil, Plus, Receipt, RefreshCw, SlidersHorizontal, Tag, Trash2, Unlink, Zap, LayoutTemplate,
+  AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Link2, Loader2, MoreHorizontal, Pencil, Plus, Receipt, RefreshCw, SlidersHorizontal, Tag, Trash2, Unlink, Zap, LayoutTemplate,
 } from 'lucide-react';
 import { api, attributesOf, findLine, perfAction, type AppliedPromotion, type CartAttribute, type LineTree, type Product, type QuoteAdjustment, type QuoteLineProduct, type TrailStep, type TreeItem } from './esmCart';
 import { btn } from './ui';
@@ -218,13 +218,13 @@ export function RootBlock({ cartId, qp, products, promotions, otherRoots, templa
           </div>
           <div className="flex items-center gap-1 text-xs">
             <span className="rounded bg-green-700 px-1.5 py-0.5 text-[11px] font-medium text-white">{item.action || 'Add'}</span>
-            {optional && (s?.max ?? 1) > 1 ? (
-              <span className="inline-flex items-center gap-0.5">
-                <button disabled={!!busy || item.quantity <= 1} onClick={() => run(`Quantity ${item.name}`, () => api.setQuantity(cartId, rootLineId, item.lineId, item.quantity - 1))} className="rounded border border-gray-300 px-0.5 disabled:opacity-40"><Minus className="size-3" /></button>
-                <span className="w-5 text-center tabular-nums">{item.quantity}</span>
-                <button disabled={!!busy || item.quantity >= (s?.max ?? 1)} onClick={() => run(`Quantity ${item.name}`, () => api.setQuantity(cartId, rootLineId, item.lineId, item.quantity + 1))} className="rounded border border-gray-300 px-0.5 disabled:opacity-40"><Plus className="size-3" /></button>
-              </span>
-            ) : <span className="tabular-nums text-gray-600">× {qtyOf(item.quantity)}</span>}
+            {(() => {
+              // Quantity, as in ESM's working cart: the product, and each component within the catalogue's limits (greyed where it is fixed)
+              const min = isRoot ? 1 : Math.max(1, s?.min ?? 1), max = isRoot ? 9999 : Math.max(1, s?.max ?? 1);
+              const fixed = max <= min;
+              return <QtyBox value={qtyOf(item.quantity)} min={min} max={max} fixed={fixed} busy={!!busy} name={item.name}
+                onSet={(q) => run(`Quantity ${q} for ${item.name}`, () => api.setQuantity(cartId, rootLineId, item.lineId, q))} />;
+            })()}
           </div>
           <div className="text-right tabular-nums">
             <span className={isRoot ? 'font-semibold' : ''}>{money(mNet)}</span>
@@ -338,6 +338,20 @@ export function RootBlock({ cartId, qp, products, promotions, otherRoots, templa
 }
 
 /** Column headings for the level-based list. */
+/** The quantity box: type a number and press Enter (or leave the box); ESM sets it and reprices. */
+function QtyBox({ value, min, max, fixed, busy, name, onSet }: { value: number; min: number; max: number; fixed: boolean; busy: boolean; name: string; onSet: (q: number) => void }) {
+  const [v, setV] = useState(String(value));
+  useEffect(() => { setV(String(value)); }, [value]);
+  const n = Number(v); const ok = Number.isInteger(n) && n >= min && n <= max;
+  const commit = () => { if (ok && n !== value) onSet(n); else setV(String(value)); };
+  return (
+    <input aria-label={`Quantity of ${name}`} title={fixed ? `Quantity fixed by the catalogue (${value})` : `Quantity ${min}–${max === 9999 ? 'any' : max}; press Enter to apply`}
+      inputMode="numeric" disabled={fixed || busy} value={v} onChange={(e) => setV(e.target.value.replace(/[^0-9]/g, ''))}
+      onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(String(value)); }}
+      className={'w-12 rounded border px-1.5 py-0.5 text-center text-xs tabular-nums ' + (fixed ? 'border-gray-200 bg-gray-100 text-gray-500' : ok ? 'border-gray-300 bg-white' : 'border-red-400 bg-red-50')} />
+  );
+}
+
 export function TreeHeader() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_88px_104px_104px_270px] gap-2 px-0 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">

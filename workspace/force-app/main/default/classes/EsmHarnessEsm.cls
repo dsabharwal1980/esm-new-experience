@@ -42,6 +42,58 @@ public virtual with sharing class EsmHarnessEsm {
     }
     public virtual void applyPromotion(String cartId, String promotionId) { EsmCwEsm.applyPromotion(cartId, promotionId); }
     public virtual Map<String, Object> applyToQuote(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) { return EsmCwEsm.applyToQuote(quoteId, cartId, groupIds, memberIds, batch); }
+    /**
+     * Copies a working cart to its groups and sites as ESM does (one copy per group, then one for all the single sites, in the background
+     * above the batch limit), keeping the quantity set in the cart: a single site gets that quantity, a group gets group size x quantity.
+     * ESM removes the cart after each copy, so each further target gets a fresh cart cloned from the lines the previous copy created.
+     */
+    public virtual Map<String, Object> applyCart(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
+        Decimal q = null; Boolean same = true;
+        for (QuoteLineItem l : [SELECT Quantity FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) {
+            Decimal x = l.Quantity == null || l.Quantity < 1 ? 1 : l.Quantity;
+            if (q == null) q = x; else if (q != x) same = false;
+        }
+        Integer per = q == null || !same ? 1 : q.intValue();
+        Map<String, Integer> sizes = groupIds.isEmpty() ? new Map<String, Integer>() : EsmCartApi.groupSizes(quoteId, String.join(groupIds, ','));
+        List<String> targets = new List<String>(groupIds);
+        if (!memberIds.isEmpty()) targets.add('members');
+        String cart = cartId; List<String> created = new List<String>(); List<String> allCreated = new List<String>();
+        Map<String, Object> out = new Map<String, Object>();
+        for (Integer i = 0; i < targets.size(); i++) {
+            String t = targets[i];
+            if (i > 0) {
+                if (created.isEmpty()) throw new EsmHarness.HarnessException('ESM did not say which lines it added, so the cart could not be applied to the next target.');
+                List<Object> roots = new List<Object>();
+                for (String r : created) roots.add(new Map<String, Object>{ 'Id' => r });
+                Map<String, Object> c = EsmCwEsm.ip('CloneSalesQToWC_Discounts', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'RootItemIds' => roots });
+                cart = c == null || c.get('WorkingCartId') == null ? null : String.valueOf(c.get('WorkingCartId'));
+                if (cart == null) throw new EsmHarness.HarnessException('ESM could not prepare the cart for the next target.');
+            }
+            Boolean isGroup = t != 'members';
+            // a group: one line per group, its quantity the sites in the group times the quantity chosen; single sites keep the cart's quantities
+            if (isGroup) EsmCwEsm.ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cart, 'Quantity' => Math.max(1, sizes.containsKey(t) ? sizes.get(t) : 1) * per });
+            else if (i > 0) EsmCwEsm.ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cart, 'Quantity' => per });
+            Boolean bg = !isGroup && batch;
+            Map<String, Object> input = new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'WorkingCartId' => cart, 'QuoteGroupIds' => ids(isGroup ? new List<String>{ t } : new List<String>()),
+                'MemberIds' => ids(isGroup ? new List<String>() : memberIds), 'returnRootItemIds' => true };
+            if (bg) input.put('BatchSize', 20);
+            out = EsmCwEsm.ip(bg ? 'AddQMQGToWC_CopyToEQBatch' : 'AddQMQGToWC_CopyToEQ', input);
+            Object err = out == null ? null : out.get('error');
+            if (err != null && String.isNotBlank(String.valueOf(err)) && String.valueOf(err) != 'OK' && String.valueOf(err) != 'false')
+                throw new EsmHarness.HarnessException('ESM could not apply the working cart: ' + String.valueOf(err).left(300));
+            if (out == null) out = new Map<String, Object>();
+            created = new List<String>();
+            Object rid = out.get('createdRootQLIIds');
+            if (rid instanceof List<Object>) { for (Object o : (List<Object>) rid) created.add(String.valueOf(o)); }
+            else if (rid != null) { for (String x : String.valueOf(rid).replaceAll('[\\[\\]"\' ]', '').split(',')) if (String.isNotBlank(x)) created.add(x); }
+            allCreated.addAll(created);
+        }
+        out.put('createdRootQLIIds', allCreated);
+        out.put('quantityPerSite', per);
+        return out;
+    }
+    static List<Object> ids(List<String> xs) { List<Object> o = new List<Object>(); for (String i : xs) o.add(new Map<String, Object>{ 'Id' => i }); return o; }
+
     public virtual Map<String, Object> discardCart(String quoteId, String cartId) { return EsmCwEsm.discardCart(quoteId, cartId); }
     public virtual Boolean asyncRunning(String quoteId) { return EsmCwEsm.asyncRunning(quoteId); }
     public virtual Map<String, Object> lineTree(String cartId, String lineId) { return EsmCartApi.getLineTree(cartId, lineId, null, false); }
