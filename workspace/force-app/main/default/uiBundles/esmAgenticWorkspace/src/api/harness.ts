@@ -44,8 +44,12 @@ export type Question = { kind: string; input: string; prompt: string; options?: 
 export type Run = {
   runId?: string; capability?: string; label?: string; status?: string; message?: string; risk?: string; decision?: string; reason?: string;
   inputs?: Record<string, unknown>; questions?: Question[]; summary?: Record<string, unknown>; quoteId?: string; data?: unknown; widget?: string;
+  /** why a prepared change can no longer be applied as it is (expired, quote changed, cart gone); it can be prepared again */
+  stale?: string | null; canPrepareAgain?: boolean;
 };
-export type AddPrefill = { productIds: string[]; templates: { id: string; name: string }[]; promotionIds: string[]; memberIds: string[]; groupIds: string[]; settings?: string | null; sitesLabel?: string | null };
+export type AddPrefill = { productIds: string[]; templates: { id: string; name: string }[]; promotionIds: string[]; memberIds: string[]; groupIds: string[]; settings?: string | null; sitesLabel?: string | null;
+  /** opened from a prepared change: its working cart, used as it is */
+  existing?: { runId: string; cartId: string; title: string } };
 export type Answer = { kind?: 'read' | 'change' | 'addProducts'; prefill?: AddPrefill; result: Run; card: Card; understood?: { capability: string; label: string; kind: string; inputs: Record<string, unknown> }; reply?: string };
 export type Capability = { name: string; label: string; description: string; kind: 'Read' | 'Change' | 'Create'; inputs: InputDef[]; sort?: number };
 export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown };
@@ -113,6 +117,10 @@ export const harness = {
   apply: (quoteId: string, runId: string) => call<Answer>('POST', '/apply', { quoteId, runId }),
   discard: (quoteId: string, runId: string) => call<Answer>('POST', '/discard', { quoteId, runId }),
   undo: (quoteId: string, runId: string) => call<Answer>('POST', '/undo', { quoteId, runId }),
+  /** The same change prepared again from its record, on the quote as it is now; changed values replace the recorded ones. */
+  prepareAgain: (quoteId: string, runId: string, changes?: Record<string, unknown>) => call<Answer & { replaced?: string }>('POST', '/prepareagain', { quoteId, runId, changes: changes ?? {} }),
+  /** Hands a prepared change over to the working cart screen to change it there (its cart becomes the person's working cart). */
+  handOver: (quoteId: string, runId: string) => call<Answer>('POST', '/handover', { quoteId, runId }),
 };
 
 /** Statuses where ESM is still working in the background: the screen follows them. */

@@ -22,6 +22,12 @@ type Props = {
   onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
   /** A row of a catalogue list that can be used on this quote (for example a cart template): prepares that change. */
   onUseRow?: (capability: string, inputs: Record<string, unknown>, label: string) => void;
+  /** A prepared change: prepare it again from its record (when it is out of date) */
+  onPrepareAgain?: () => void;
+  /** A prepared change: change what was asked for (the same form, filled in) and prepare it again */
+  onChange?: () => void;
+  /** A prepared change that added an offer: open its working cart to change anything there */
+  onOpenInCart?: () => void;
 };
 
 // catalogue lists whose rows can be applied to the open quote, and the change each row prepares
@@ -42,7 +48,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -173,7 +179,11 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3">
           {link?.url && <a href={link.url} target="_blank" rel="noreferrer" className="mr-auto inline-flex items-center gap-1 text-xs text-brand hover:underline">Open quote <ExternalLink className="size-3.5" /></a>}
           {status === 'Previewed' && onDiscard && <button className={btn.neutral} disabled={busy} onClick={onDiscard}>Discard</button>}
-          {status === 'Previewed' && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
+          {/* out of date: it is prepared again from its record, never applied as it is */}
+          {status === 'Previewed' && result.stale && result.canPrepareAgain && onPrepareAgain && <button className={btn.brand} disabled={busy} onClick={onPrepareAgain}>{busy && <Loader2 className="size-4 animate-spin" />}Prepare again</button>}
+          {status === 'Previewed' && !result.stale && onOpenInCart && <button className={btn.neutral} disabled={busy} onClick={onOpenInCart} title="Open its working cart to change settings, components, quantity, prices or promotions">Open in working cart</button>}
+          {status === 'Previewed' && !result.stale && onChange && <button className={btn.neutral} disabled={busy} onClick={onChange} title="Change what was asked for (for example a setting) and prepare it again">Change</button>}
+          {status === 'Previewed' && !result.stale && onApply && <button className={btn.brand} disabled={busy} onClick={onApply}>{busy && <Loader2 className="size-4 animate-spin" />}Apply</button>}
           {(status === 'Verified' || status === 'Mismatch') && onUndo && (answer.result as any)?.canUndo !== false && <button className={btn.neutral} disabled={busy} onClick={onUndo}>Undo</button>}
         </footer>
       )}

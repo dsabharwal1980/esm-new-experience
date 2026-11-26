@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowUp, Bookmark, Eye, Loader2, PenTool, Share2, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Bookmark, Eye, Loader2, Pencil, PenTool, Share2, Sparkles, X } from 'lucide-react';
 import HarnessCard from './HarnessCard';
 import { btn } from './ui';
 import type { Answer } from '@/api/harness';
@@ -31,35 +31,54 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
       else setNote(a.reply ?? 'I could not find a widget for that. Try the widgets on the left.');
     } catch (e: any) { setNote(String(e.message ?? e)); } finally { setBusy(false); }
   };
-  const save = async () => {
+  // the first save asks for the name (a suggestion from the quote and the first widget); later saves keep it (rename in the title)
+  const [naming, setNaming] = useState<{ name: string; all: boolean } | null>(null);
+  const untitled = !design.name.trim() || design.name.trim() === 'Untitled artifact';
+  const suggested = () => [quoteName, design.widgets[0]?.card?.title].filter(Boolean).join(' – ') || 'My artifact';
+  const save = async (name = design.name, allQuotes = false) => {
     setSaving(true); setNote('');
     try {
-      const v = await harness.saveArtifact(quoteId, design.id, design.name, design.widgets.map((w) => ({ capability: w.result.capability!, inputs: (w.result.inputs ?? {}) as Record<string, unknown> })));
-      onChange({ ...design, id: v.id }); onSaved(v.id); setNote('Saved. It rebuilds from the live quote each time you open it.');
+      const v = await harness.saveArtifact(quoteId, design.id, name.trim(), design.widgets.map((w) => ({ capability: w.result.capability!, inputs: (w.result.inputs ?? {}) as Record<string, unknown> })), allQuotes);
+      onChange({ ...design, id: v.id, name: name.trim() }); onSaved(v.id); setNaming(null);
+      setNote(`Saved as "${name.trim()}" under Your artifacts. It rebuilds from the live quote each time you open it.`);
     } catch (e: any) { setNote(String(e.message ?? e)); } finally { setSaving(false); }
   };
+  const onSave = () => (design.id && !untitled ? save() : setNaming({ name: untitled ? suggested() : design.name, all: false }));
   return (
     <div className="grid h-full min-h-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <span className="flex items-center gap-3">
           <button onClick={onExit} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />{exitLabel ?? 'Exit'}</button>
-          <span className="flex rounded-full bg-gray-100 p-0.5 text-sm">
-            {(['design', 'preview'] as const).map((m) => (
-              <button key={m} onClick={() => onChange({ ...design, mode: m })} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${design.mode === m ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>
-                {m === 'design' ? <PenTool className="size-3.5" /> : <Eye className="size-3.5" />}{m === 'design' ? 'Design' : 'Preview'}</button>
-            ))}
-          </span>
+          {/* one canvas: editable while you build; once saved, see it as the people you share it with will (read-only), and go back to edit */}
+          {editing && design.id && <button onClick={() => onChange({ ...design, mode: 'preview' })} className="inline-flex items-center gap-1 text-sm text-brand hover:underline"><Eye className="size-3.5" />View as others see it</button>}
+          {!editing && !design.shared && design.id && <button onClick={() => onChange({ ...design, mode: 'design' })} className="inline-flex items-center gap-1 text-sm text-brand hover:underline"><PenTool className="size-3.5" />Edit</button>}
+          {!editing && <span className="text-xs text-gray-500">{design.shared ? 'Shared with you · read-only' : 'As others see it'}</span>}
         </span>
         <span className="flex gap-2">
-          <button className={btn.neutral} disabled={saving || design.widgets.length === 0} onClick={save}><Bookmark className="mr-1 inline size-4" />{saving ? 'Saving…' : 'Save artifact'}</button>
+          {editing && <button className={btn.neutral} disabled={saving || design.widgets.length === 0} onClick={onSave}><Bookmark className="mr-1 inline size-4" />{saving ? 'Saving…' : design.id ? 'Save changes' : 'Save artifact'}</button>}
           <button className={btn.neutral} disabled={!design.id} title={design.id ? 'Share with people or groups' : 'Save it first'} onClick={() => design.id && onShare(design.id, design.name)}><Share2 className="mr-1 inline size-4" />Share</button>
         </span>
       </div>
 
+      {naming && (
+        <form className="mb-3 grid gap-2 rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm" onSubmit={(e) => { e.preventDefault(); if (naming.name.trim()) save(naming.name, naming.all); }}>
+          <label className="grid gap-1 text-xs font-medium text-gray-700">Name the artifact
+            <input autoFocus value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal text-gray-900" />
+          </label>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-700">
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={naming.all} onChange={(e) => setNaming({ ...naming, all: e.target.checked })} />For all my quotes (it opens on whichever quote you are on)</label>
+            <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setNaming(null)}>Cancel</button><button type="submit" className={btn.brand} disabled={saving || !naming.name.trim()}>Save</button></span>
+          </div>
+        </form>
+      )}
       <div className="overflow-y-auto rounded-xl bg-canvas bg-[radial-gradient(var(--color-gray-200)_1px,transparent_1px)] bg-[size:22px_22px] px-4 py-10">
         <div className="mx-auto grid max-w-4xl content-start gap-6">
           <p className="text-xs text-gray-500">{editing ? 'Designing as' : 'Viewing as'} {me ?? 'you'}{account ? ` · ${account}` : ''}{quoteName ? ` · ${quoteName}` : ''}</p>
-          {editing ? <input value={design.name} onChange={(e) => onChange({ ...design, name: e.target.value })} className="-mt-3 w-full bg-transparent text-3xl font-light tracking-tight text-gray-900 outline-none" aria-label="Artifact name" />
+          {editing ? (
+            <label className="-mt-3 flex items-center gap-2 border-b border-dashed border-gray-300 focus-within:border-brand" title="Click to rename">
+              <input value={design.name} onChange={(e) => onChange({ ...design, name: e.target.value })} className="w-full bg-transparent text-3xl font-light tracking-tight text-gray-900 outline-none" aria-label="Artifact name" />
+              <Pencil className="size-4 shrink-0 text-gray-400" />
+            </label>)
             : <h1 className="-mt-3 text-3xl font-light tracking-tight text-gray-900">{design.name}</h1>}
           {design.widgets.length === 0 ? (
             <div className="grid justify-items-center gap-3 rounded-2xl border border-dashed border-gray-300 bg-white/80 p-14 text-center">

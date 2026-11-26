@@ -21,6 +21,8 @@ type Props = {
   placeholder?: string;
   onAsk: (q: string) => void;
   onOpenRun?: (runId: string) => void;
+  /** What can be done on the quote, as forms with pickers (the click-instead-of-type way to the same changes) */
+  actions?: { title: string; items: { key: string; label: string; description?: string; onClick: () => void }[] }[];
 };
 
 /** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
@@ -39,8 +41,9 @@ function when(iso?: string) {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
 }
 
-export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, onAsk, onOpenRun }: Props) {
-  const [tab, setTab] = useState<'thread' | 'activity'>('thread');
+export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, onAsk, onOpenRun, actions }: Props) {
+  const [tab, setTab] = useState<'thread' | 'actions' | 'activity'>('thread');
+  const tabs = (actions && actions.length ? ['thread', 'actions', 'activity'] : ['thread', 'activity']) as ('thread' | 'actions' | 'activity')[];
   const [showPolicy, setShowPolicy] = useState(false);
   const send = (q: string) => { if (q.trim()) onAsk(q.trim()); };
 
@@ -75,7 +78,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
             </button>
           ) : <span />}
           <div className="flex rounded-full bg-gray-100 p-0.5 text-xs">
-            {(['thread', 'activity'] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>{t === 'thread' ? 'Thread' : 'Activity'}</button>)}
+            {tabs.map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>{t === 'thread' ? 'Thread' : t === 'actions' ? 'Actions' : 'Activity'}</button>)}
           </div>
         </div>
 
@@ -92,7 +95,22 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {tab === 'thread' ? (
+        {tab === 'actions' && actions ? (
+          <div className="grid gap-4">
+            <p className="text-xs text-gray-500">Click one to fill in a short form with choices. ESM prepares it and shows the price before and after; nothing changes until you apply it.</p>
+            {actions.map((g) => (
+              <div key={g.title} className="grid gap-1">
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{g.title}</p>
+                {g.items.map((it) => (
+                  <button key={it.key} disabled={busy} onClick={it.onClick} title={it.description} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50">
+                    <span className="block text-sm font-medium text-gray-900">{it.label}</span>
+                    {it.description && <span className="line-clamp-1 block text-xs text-gray-500">{it.description}</span>}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : tab === 'thread' ? (
           thread.length === 0 ? (
             <p className="text-sm text-gray-500">Ask in the box in the centre. Your questions and short answers are kept here; nothing changes until you apply it.</p>
           ) : (

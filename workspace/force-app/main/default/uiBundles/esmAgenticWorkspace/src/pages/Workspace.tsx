@@ -86,7 +86,6 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   // a line already on the quote, opened in the working cart
   const [editing, setEditing] = useState<{ lineId: string; offer?: string; appliesTo?: string } | null>(null);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(quoteId));
   const [fromDoc, setFromDoc] = useState(false);
@@ -148,7 +147,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       // a link to a saved artifact opens it on the canvas (every widget read again); a single saved view opens as an answer
       setBusy(true);
       harness.openArtifact(quoteId, initialView).then((r) => {
-        if (r.kind === 'artifact' && r.widgets) setDesign({ id: initialView, name: r.view?.name ?? 'Artifact', widgets: r.widgets.filter((w) => w.card), mode: 'preview' });
+        if (r.kind === 'artifact' && r.widgets) setDesign({ id: (r.view as any)?.owner ? undefined : initialView, name: r.view?.name ?? 'Artifact', widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: (r.view as any)?.shared ?? !!(r.view as any)?.owner });
         else if ((r as Answer).result) show(r as Answer);
       }).catch((e) => setError(String(e.message ?? e))).finally(() => setBusy(false));
     }
@@ -278,6 +277,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
               ? <button key={l} disabled={busy} title={q} onClick={() => run(() => harness.read(quoteId, cap, inputs ?? {}), q)} className="cursor-pointer rounded-full border border-gray-200 bg-white px-3 py-1 text-xs hover:border-brand hover:bg-blue-50"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></button>
               : <span key={l} className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs"><span className="text-gray-500">{l}</span> <span className="font-semibold">{v}</span></span>;
           })}
+          {/* the main selling flow stays one click away on the quote; every other action is in the assistant's Actions tab */}
+          <button disabled={busy} onClick={() => setAdding({})} className="ml-auto rounded-full bg-brand px-3 py-1 text-xs font-semibold text-white hover:opacity-90">+ Add products</button>
         </div>
       )}
 
@@ -343,22 +344,6 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       ))}
       {answers.length === 0 && briefing?.overviewCard && <HarnessCard answer={{ kind: 'read', result: { status: '' }, card: briefing.overviewCard }} />}
 
-      <Card icon={LayoutGrid} title="What I can do" subtitle="Click one to fill in a short form. Nothing changes on the quote until you review and apply it.">
-        {[['Change the quote', showAll ? changes : changes.slice(0, 4)], ['Look up', showAll ? views : []]].filter(([, list]) => (list as Capability[]).length > 0).map(([title, list]) => (
-        <div key={title as string} className="grid gap-2">
-        {showAll && <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{title as string}</p>}
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(list as Capability[]).map((c) => (
-            <button key={c.name} className="rounded-lg border border-gray-200 px-3 py-2 text-left hover:border-brand hover:bg-blue-50/40" onClick={() => (c.name === 'Add_Offer_To_Sites' ? setAdding({}) : setForm(c))}>
-              <span className="block font-medium">{c.name === 'Add_Offer_To_Sites' ? 'Add products' : c.label}</span><span className="line-clamp-2 block text-xs leading-snug text-gray-500" title={c.description}>{c.name === 'Add_Offer_To_Sites' ? 'Choose the locations, then products, templates and promotions; configure and price them in one working cart' : c.description}</span>
-            </button>
-          ))}
-        </div>
-        </div>
-        ))}
-        <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setFromDoc(true)}>Add sites and services from a document</button>
-        <button className="justify-self-start text-xs text-brand hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all (${changes.length + views.length})`}</button>
-      </Card>
       </>)}
 
       {/* the main next step, as a bar at the bottom of the canvas */}
@@ -377,7 +362,14 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
 
   const right = (
     <AssistantPanel status={status} path={(briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
-      suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))} />
+      suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
+      actions={[
+        { title: 'Change the quote', items: [
+          { key: 'add', label: 'Add products', description: 'Choose the locations, then products, templates and promotions; configure and price them in one working cart', onClick: () => setAdding({}) },
+          { key: 'doc', label: 'Add sites and services from a document', description: 'Read an RFP or a site list and prepare the sites, groups and offers it asks for', onClick: () => setFromDoc(true) },
+          ...changes.filter((c) => c.name !== 'Add_Offer_To_Sites').map((c) => ({ key: c.name, label: c.label, description: c.description, onClick: () => setForm(c) })) ] },
+        { title: 'Look up', items: views.map((c) => ({ key: c.name, label: c.label, description: c.description, onClick: () => addWidget(c) })) },
+      ]} />
   );
 
   const canvas = design && (
