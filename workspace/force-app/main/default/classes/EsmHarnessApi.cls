@@ -62,6 +62,7 @@ global with sharing class EsmHarnessApi {
                 }
                 if (a == 'chooseoption') return EsmHarnessOptions.choose(str(body.get('group')), (Id) str(body.get('runId')), new EsmHarness.Context(quoteId, 'IDE', SURFACE));
                 if (a == 'prep') return EsmHarnessPrep.run(String.isBlank(quoteId) ? null : (Id) quoteId);
+                if (a == 'tidycarts') return EsmHarnessCarts.tidy(String.isBlank(quoteId) ? null : (Id) quoteId);
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }

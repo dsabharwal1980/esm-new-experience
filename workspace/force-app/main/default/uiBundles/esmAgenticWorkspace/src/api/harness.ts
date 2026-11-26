@@ -87,6 +87,8 @@ export const harness = {
   saveArtifact: (quoteId: string, id: string | undefined, name: string, widgets: { capability: string; inputs: Record<string, unknown> }[], allQuotes = false) =>
     call<SavedView>('POST', '/saveartifact', { quoteId, id, name, widgets, allQuotes }),
   openArtifact: (quoteId: string, id: string) => call<Omit<Answer, 'kind'> & { kind?: string; widgets?: Answer[]; view?: { name: string } }>('POST', '/openview', { quoteId, id }),
+  /** Removes the person's working carts left on this quote (never brought back: the quote may have changed); says what they held. */
+  tidyCarts: (quoteId: string) => call<{ removed: { offers: string; started: string }[]; more?: boolean }>('POST', '/tidycarts', { quoteId }),
   prep: (quoteId?: string) => call<{ prepared: { quoteId: string; quoteName: string; runId: string; why: string }[]; alreadyWaiting: number; quotes: number }>('POST', '/prep', { quoteId: quoteId ?? '' }),
   plan: (quoteId: string | null, doc: { fileName?: string; text?: string; rows?: unknown[]; customer?: string }) => call<Plan>('POST', '/plan', { quoteId: quoteId ?? '', ...doc }),
   views: (quoteId = '') => call<{ mine: SavedView[]; shared: SavedView[] }>('GET', `/views?quoteId=${quoteId}`),

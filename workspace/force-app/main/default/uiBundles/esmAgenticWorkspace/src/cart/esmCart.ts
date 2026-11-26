@@ -331,6 +331,10 @@ export const api = {
 
   /** Leave an edit without saving: removes the working cart that was opened for it (original lines are untouched). */
   discardCart: (quoteId: string, cartId: string) => post<{ workingCartRemoved: boolean }>(`${BASE}/finishedit`, { quoteId, workingCartId: cartId, oldRootIds: [] }),
+  /** The same removal while the page is closing: the request is allowed to finish after the tab has gone (what it misses is tidied later). */
+  discardOnExit: (quoteId: string, cartId: string) => {
+    getFetch().then((f) => f(`${BASE}/finishedit`, { method: 'POST', keepalive: true, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ quoteId, workingCartId: cartId, oldRootIds: [] }) } as RequestInit)).catch(() => undefined);
+  },
 
   /* ---------- standard cart APIs (on the working cart) ---------- */
   /** Adds offers one per call (a multi-item add only kept one item in this org), then prices the whole cart once. */

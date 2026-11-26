@@ -75,6 +75,8 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
   const pick = (ids: string[], label: string) => { selection.set(ids); setPicked({ ids, label }); };
   useEffect(() => { selection.set([]); return () => selection.set([]); }, [quoteId]);
   const [error, setError] = useState('');
+  // working carts the person left on this quote are not brought back (the quote may have changed since): they are removed, and said so
+  const [leftover, setLeftover] = useState<{ offers: string; started: string }[]>([]);
   const [form, setForm] = useState<Capability | null>(null);
   const [formInitial, setFormInitial] = useState<Record<string, string> | undefined>(undefined);
   // the working cart card: an offer being configured and priced before it goes onto the sites
@@ -139,6 +141,7 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
     harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch((e) => setError(String(e.message ?? e)));
     harness.catalog().then(setCatalog).catch(() => undefined);
     refreshViews();
+    harness.tidyCarts(quoteId).then((r) => setLeftover(r.removed ?? [])).catch(() => undefined);
     // opened from My day: go straight to the change, the saved view, or the question behind the check
     if (initialRun) run(() => harness.run(initialRun));
     else if (initialView) {
@@ -315,6 +318,12 @@ function QuoteWorkspace({ quoteId, initialOptions, initialRun, initialAsk, initi
       {plan && <PlanSteps quoteId={quoteId} saved={plan} onClose={() => setPlan(null)} onChanged={refreshBriefing} />}
       {!plan && fromDoc && <Card icon={LayoutGrid} title="Add from a customer document" subtitle="Sites and services from an RFP, site list or email, as steps you apply one by one"
         actions={<button className="text-xs text-gray-500 hover:underline" onClick={() => setFromDoc(false)}>Cancel</button>}><PlanFromDocument quoteId={quoteId} onPlan={(p) => { setPlan(p); setFromDoc(false); }} /></Card>}
+      {leftover.length > 0 && (
+        <div className="flex items-start justify-between gap-3 rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">
+          <p>Changes you had not applied were not kept: {leftover.map((l) => `${l.offers} (started ${l.started})`).join('; ')}. The quote may have changed since, so start again from Add products or Edit in working cart.</p>
+          <button onClick={() => setLeftover([])} aria-label="Dismiss" className="shrink-0 rounded p-1 hover:bg-amber-100"><X className="size-4" /></button>
+        </div>
+      )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4" /> {error}</div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
 

@@ -247,6 +247,48 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void aChangeIsNotAppliedOverAQuoteThatChangedSince() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r);
+            delete [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quote().Id AND Product2.Name = 'Managed Router' LIMIT 1];   // someone else changed the quote
+            String msg = '';
+            try { EsmHarness.apply((Id) r.get('runId'), ctx()); } catch (Exception e) { msg = e.getMessage(); }
+            Test.stopTest();
+            System.assertEquals(EsmHarness.QUOTE_CHANGED, msg);
+            System.assertEquals(1, [SELECT Quantity FROM QuoteLineItem WHERE Product2.Name = 'BT Net Access' LIMIT 1].Quantity, 'nothing applied');
+        }
+    }
+
+    @IsTest static void leftWorkingCartsAreRemovedNotBroughtBack() {
+        System.runAs(me()) {
+            fakes();
+            Id qid = quote().Id;
+            String left = EsmHarnessEsm.svc.createWorkingCart(qid), held = EsmHarnessEsm.svc.createWorkingCart(qid);
+            insert new ESM_Harness_Run__c(Quote__c = qid, Capability__c = 'Change_Setting', Status__c = 'Previewed', Working_Cart__c = held);
+            Test.startTest();
+            Map<String, Object> out = EsmHarnessCarts.tidy(qid, -1);
+            Test.stopTest();
+            System.assertEquals(1, ((List<Object>) out.get('removed')).size(), '' + out);
+            System.assertEquals(0, [SELECT COUNT() FROM Quote WHERE Id = :left], 'the left cart is removed');
+            System.assertEquals(1, [SELECT COUNT() FROM Quote WHERE Id = :held], 'a cart a prepared change needs stays');
+            System.assertEquals(1, [SELECT COUNT() FROM Quote WHERE Id = :qid], 'the quote itself is never touched');
+        }
+    }
+
+    @IsTest static void theNightlyCleanUpRunsAndIsScheduledOnce() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            System.assertNotEquals(null, EsmHarnessCarts.schedule());
+            System.assertEquals(null, EsmHarnessCarts.schedule(), 'scheduled once');
+            Database.executeBatch(new EsmHarnessCarts(), 1);
+            Test.stopTest();
+        }
+    }
+
     @IsTest static void aComponentIsAddedAndRemovedAgain() {
         System.runAs(me()) {
             fakes();

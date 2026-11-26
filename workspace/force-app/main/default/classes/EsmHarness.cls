@@ -174,10 +174,24 @@ public with sharing class EsmHarness {
             else System.enqueueJob(new TryJob(run.Id, ctx.caller, ctx.surface));
             return view(load(run.Id), c);
         }
+        if (status == 'Previewed' && String.isNotBlank(ctx.quoteId)) vars.put('_quoteStamp', quoteStamp(ctx.quoteId));
         ESM_Harness_Run__c run = record(c, ctx, vars, status, checkResults, questions, null, null, message, started);
         insert as user run;
         return view(run, c);
     }
+
+    /**
+     * What the quote's lines look like now: how many, the newest, their quantities and totals. A prepared change keeps it; if another
+     * working cart, a person in ESM or another change has added, removed, re-quantified or repriced lines since, it is not applied over them.
+     */
+    @TestVisible static String quoteStamp(Id quoteId) {
+        if (quoteId == null) return null;
+        // what matters, not when a line was last touched (opening lines in a working cart touches them without changing them)
+        AggregateResult a = [SELECT COUNT(Id) n, MAX(CreatedDate) c, SUM(Quantity) q, SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o
+                             FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE];
+        return String.join(new List<String>{ String.valueOf(a.get('n')), String.valueOf(a.get('c')), String.valueOf(a.get('q')), String.valueOf(a.get('r')), String.valueOf(a.get('o')) }, '|');
+    }
+    public static final String QUOTE_CHANGED = 'The quote has changed since this was prepared (lines were added, removed or changed elsewhere). Discard it and prepare it again, so ESM builds it on the quote as it is now.';
 
     /** The run record for a prepared change, with the risk and decision for its status. */
     static ESM_Harness_Run__c record(Capability c, Context ctx, Map<String, Object> vars, String status, List<Object> checkResults, List<Object> questions, Object tried, Object unused, String message, Long started) {
@@ -232,6 +246,7 @@ public with sharing class EsmHarness {
             }
         }
         builtCarts.clear();
+        if (status == 'Previewed') vars.put('_quoteStamp', quoteStamp(run.Quote__c));
         ESM_Harness_Run__c r = record(c, ctx, vars, status, checkResults, null, tried, null, message, started);
         r.Id = run.Id;
         r.Ms__c = (run.Ms__c == null ? 0 : run.Ms__c) + r.Ms__c;
@@ -249,6 +264,8 @@ public with sharing class EsmHarness {
         Integer hours = EsmHarnessSettings.get().previewHours;
         if (run.CreatedDate < System.now().addHours(-hours)) throw new HarnessException('This preview is older than ' + hours + ' hours; prepare it again.');
         if (run.Decision__c == 'Block') throw new HarnessException('Blocked: ' + run.Policy__c);
+        Object stamp = String.isBlank(run.Preview__c) ? null : ((Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(run.Preview__c)).get('vars')).get('_quoteStamp');
+        if (stamp != null && run.Quote__c != null && String.valueOf(stamp) != quoteStamp(run.Quote__c)) throw new HarnessException(QUOTE_CHANGED);
         if (ctx.caller != 'IDE') {
             Boolean perm = FeatureManagement.checkPermission('ESM_Harness_Agent_Apply');
             if (run.Decision__c != 'Allow' || !perm)

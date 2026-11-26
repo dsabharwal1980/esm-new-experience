@@ -259,7 +259,8 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
                 : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteMemberId__c = :mid AND vlocity_cmt__QuoteGroupId__c = null WITH USER_MODE]) roots.add(l.Id);
         if (roots.isEmpty()) return new Map<String, Object>{ 'reverted' => false };
         Map<String, Object> res = EsmHA_Offer.mapOf(input.get('result'));
-        if (res.get('backupCartId') != null) {   // the untouched copy goes back: the target is exactly as before
+        // the untouched copy goes back: the target is exactly as before (if the clean-up has removed an old copy, the earlier values are set again)
+        if (res.get('backupCartId') != null && ![SELECT Id FROM Quote WHERE Id = :String.valueOf(res.get('backupCartId')) WITH USER_MODE].isEmpty()) {
             E.saveEdit(quoteId, String.valueOf(res.get('backupCartId')), roots);
             return new Map<String, Object>{ 'reverted' => true, 'from' => 'copy' };
         }

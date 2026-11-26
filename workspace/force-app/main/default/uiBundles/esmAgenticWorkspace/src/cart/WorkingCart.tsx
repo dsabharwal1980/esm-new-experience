@@ -217,6 +217,16 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     return true;
   }
   useEffect(() => { registerLeave?.(leave); return () => registerLeave?.(null); }, []);
+  /* Closing or reloading the tab: the browser asks first; if the person leaves anyway, the unapplied carts are removed on the way out.
+     They are never brought back later: the quote may have changed in the meantime, so a new cart is always built from the quote as it is. */
+  useEffect(() => {
+    const openCarts = () => Object.entries(live.current.carts).filter(([k, c]) => c.cartId && !(live.current.jobs[k] && !live.current.jobs[k].error)).map(([, c]) => c.cartId!);
+    const warn = (e: BeforeUnloadEvent) => { if (openCarts().length) { e.preventDefault(); e.returnValue = 'Your working-cart changes will not be kept.'; } };
+    const gone = () => openCarts().forEach((id) => api.discardOnExit(ctx.quote.id, id));
+    window.addEventListener('beforeunload', warn);
+    window.addEventListener('pagehide', gone);
+    return () => { window.removeEventListener('beforeunload', warn); window.removeEventListener('pagehide', gone); };
+  }, []);
   useEffect(() => { registerDiscounts?.(() => setDiscPanel(true)); return () => registerDiscounts?.(null); }, []);
   const reload = async (k: string, cartId: string) => { const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' }); };
 
