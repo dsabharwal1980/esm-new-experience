@@ -23,7 +23,8 @@ export default function EditLine({ quoteId, lineId, onClose, onChanged }: { quot
     Promise.all([api.context(quoteId), api.catalog(quoteId), api.quoteLines(quoteId)]).then(([c, p, q]) => {
       registerDiscounts((c.quoteAdjustments ?? []).filter((a) => a.kind === 'discount'));
       setCtx(c); setProducts(p.products);
-      for (const qp of q.products) { const v = qp.variants.find((x) => x.lineId === lineId); if (v) { const n = v.groupId ? (v.count ?? 1) : 1; setEdit({ ...qp, lines: n, variants: [{ ...v, count: n }] }); return; }   // the line opened: one site, or a group's sites }
+      // the line opened: one site, or a group's sites
+      for (const qp of q.products) { const v = qp.variants.find((x) => x.lineId === lineId); if (v) { const n = v.groupId ? (v.count ?? 1) : 1; setEdit({ ...qp, lines: n, variants: [{ ...v, count: n }] }); return; } }
       setError('That line is no longer on the quote.');
     }).catch((e) => setError(String(e.message ?? e)));
   }, [quoteId, lineId]);
