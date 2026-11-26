@@ -14,10 +14,10 @@ export type Design = { id?: string; name: string; widgets: Answer[]; mode: 'desi
 
 type Props = {
   quoteId: string; quoteName?: string; account?: string; me?: string;
-  design: Design; onChange: (d: Design) => void; onExit: () => void; onSaved: (id: string) => void; onShare: (id: string, name: string) => void;
+  design: Design; onChange: (d: Design) => void; onExit: () => void; exitLabel?: string; starters?: { label: string; onClick: () => void }[]; adding?: boolean; onSaved: (id: string) => void; onShare: (id: string, name: string) => void;
 };
 
-export default function DesignCanvas({ quoteId, quoteName, account, me, design, onChange, onExit, onSaved, onShare }: Props) {
+export default function DesignCanvas({ quoteId, quoteName, account, me, design, onChange, onExit, exitLabel, starters, adding, onSaved, onShare }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [saving, setSaving] = useState(false);
   const editing = design.mode === 'design';
@@ -42,7 +42,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
     <div className="grid h-full min-h-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <span className="flex items-center gap-3">
-          <button onClick={onExit} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />Exit</button>
+          <button onClick={onExit} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />{exitLabel ?? 'Exit'}</button>
           <span className="flex rounded-full bg-gray-100 p-0.5 text-sm">
             {(['design', 'preview'] as const).map((m) => (
               <button key={m} onClick={() => onChange({ ...design, mode: m })} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${design.mode === m ? 'bg-white font-semibold shadow-sm' : 'text-gray-600'}`}>
@@ -64,7 +64,13 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
           {design.widgets.length === 0 ? (
             <div className="grid justify-items-center gap-3 rounded-2xl border border-dashed border-gray-300 bg-white/80 p-14 text-center">
               <span className="inline-flex size-9 items-center justify-center rounded-lg bg-brand text-white"><Sparkles className="size-4" /></span>
-              <p className="text-gray-600">Pick a job in the pane on the left, add a widget, or tell the assistant what you need.</p>
+              <p className="text-gray-600">Start with one of these: each is a live widget, read from {quoteName ?? 'the quote'} every time the artifact opens.</p>
+              {editing && starters && starters.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {starters.map((st) => <button key={st.label} disabled={adding} onClick={st.onClick} className="rounded-full border border-gray-300 bg-white px-3 py-1.5 font-medium text-brand hover:border-brand hover:bg-blue-50 disabled:opacity-50">+ {st.label}</button>)}
+                </div>
+              )}
+              <p className="text-xs text-gray-500">Or add any widget from Widgets to add on the left, or describe one in the box below.</p>
             </div>
           ) : design.widgets.map((w, i) => (
             <div key={i} className="relative">
@@ -78,7 +84,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
 
       {editing && (
         <div className="mx-auto grid w-full max-w-3xl gap-1.5 pt-3">
-          <p className="flex items-center gap-1.5 text-sm text-gray-600"><Sparkles className="size-3.5" />{note || (design.widgets.length === 0 ? 'Blank canvas. Pick a job, add widgets, or tell the assistant what you need.' : `${design.widgets.length} widget${design.widgets.length === 1 ? '' : 's'} on the canvas.`)}</p>
+          <p className="flex items-center gap-1.5 text-sm text-gray-600"><Sparkles className="size-3.5" />{note || (design.widgets.length === 0 ? 'Blank canvas: add a widget above or from the left, or describe one here.' : `${design.widgets.length} widget${design.widgets.length === 1 ? '' : 's'} on the canvas.`)}</p>
           <form onSubmit={(e) => { e.preventDefault(); describe(); }} className="flex items-center gap-2 rounded-2xl border border-gray-300 bg-white px-4 py-3 shadow-sm focus-within:border-brand">
             <input value={text} onChange={(e) => setText(e.target.value)} placeholder='Describe a widget, e.g. "show the price build for BT Net Managed" or "which sites are on copper?"' className="w-full bg-transparent outline-none" />
             <button type="submit" disabled={busy || !text.trim()} className="inline-flex size-8 items-center justify-center rounded-full bg-brand text-white disabled:bg-gray-300">{busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}</button>

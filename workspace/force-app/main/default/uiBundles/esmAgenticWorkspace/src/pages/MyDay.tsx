@@ -100,13 +100,14 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
     }
   };
 
-  const docView = newQuote || !!plan;
+  // My day always opens on My day; a plan in progress waits under New quote from a document
+  const docView = newQuote;
   const left = (
     <nav className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Today</p>
         <button onClick={() => setNewQuote(false)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${!docView ? 'bg-blue-50/60 font-medium' : 'hover:bg-gray-50'}`}><CalendarCheck className={`size-4 ${!docView ? 'text-brand' : 'text-gray-500'}`} />My day</button>
-        <button onClick={() => setNewQuote(true)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${docView ? 'bg-blue-50/60 font-medium' : 'hover:bg-gray-50'}`}><FilePlus2 className={`size-4 ${docView ? 'text-brand' : 'text-gray-500'}`} />New quote from a document</button>
+        <button onClick={() => setNewQuote(true)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${docView ? 'bg-blue-50/60 font-medium' : 'hover:bg-gray-50'}`}><FilePlus2 className={`size-4 shrink-0 ${docView ? 'text-brand' : 'text-gray-500'}`} /><span>New quote from a document{plan && !docView && <span className="block text-xs font-normal text-brand">Plan in progress</span>}</span></button>
       </div>
       <div className="grid gap-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Quotes</p>
