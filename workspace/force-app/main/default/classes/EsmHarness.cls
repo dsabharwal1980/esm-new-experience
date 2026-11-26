@@ -182,14 +182,19 @@ public with sharing class EsmHarness {
 
     /**
      * What the quote's lines look like now: how many, the newest, their quantities and totals. A prepared change keeps it; if another
-     * working cart, a person in ESM or another change has added, removed, re-quantified or repriced lines since, it is not applied over them.
+     * working cart, a person in ESM or another change has added, removed, re-quantified, repriced or re-set lines since, it is not applied over them.
      */
     @TestVisible static String quoteStamp(Id quoteId) {
         if (quoteId == null) return null;
         // what matters, not when a line was last touched (opening lines in a working cart touches them without changing them)
         AggregateResult a = [SELECT COUNT(Id) n, MAX(CreatedDate) c, SUM(Quantity) q, SUM(vlocity_cmt__EffectiveRecurringTotal__c) r, SUM(vlocity_cmt__EffectiveOneTimeTotal__c) o
                              FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE];
-        return String.join(new List<String>{ String.valueOf(a.get('n')), String.valueOf(a.get('c')), String.valueOf(a.get('q')), String.valueOf(a.get('r')), String.valueOf(a.get('o')) }, '|');
+        // and every line's settings (product and components): a setting changed elsewhere counts even when the price stays the same
+        Long settings = 0;
+        if ((Integer) a.get('n') <= 20000)
+            for (List<QuoteLineItem> chunk : [SELECT Id, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteId WITH USER_MODE])
+                for (QuoteLineItem l : chunk) settings += (String.valueOf(l.Id) + '=' + (l.vlocity_cmt__AttributeSelectedValues__c == null ? '' : l.vlocity_cmt__AttributeSelectedValues__c)).hashCode();
+        return String.join(new List<String>{ String.valueOf(a.get('n')), String.valueOf(a.get('c')), String.valueOf(a.get('q')), String.valueOf(a.get('r')), String.valueOf(a.get('o')), String.valueOf(settings) }, '|');
     }
     public static final String QUOTE_CHANGED = 'The quote has changed since this was prepared (lines were added, removed or changed elsewhere). Discard it and prepare it again, so ESM builds it on the quote as it is now.';
 

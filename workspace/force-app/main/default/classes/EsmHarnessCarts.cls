@@ -6,7 +6,7 @@
  * Carts a prepared change still needs (until its preview expires) and the copies an applied change keeps for undo (for a week) stay.
  * Only quotes of the Working Cart record type are ever removed.
  */
-public without sharing class EsmHarnessCarts implements Schedulable, Database.Batchable<SObject>, Database.AllowsCallouts {
+public without sharing class EsmHarnessCarts implements Database.Batchable<SObject>, Database.AllowsCallouts {
     public static final Integer IDLE_MINUTES = 15, NIGHTLY_IDLE_HOURS = 24, UNDO_DAYS = 7, PER_OPEN = 3;
     public static final String JOB_NAME = 'ESM workspace: remove unused working carts';
     static final Pattern CART_ID = Pattern.compile('0Q0[A-Za-z0-9]{12}');
@@ -77,8 +77,6 @@ public without sharing class EsmHarnessCarts implements Schedulable, Database.Ba
     }
 
     /* ---------------------------------------------------------------- every night */
-    public void execute(SchedulableContext sc) { Database.executeBatch(new EsmHarnessCarts(), 1); }
-
     public Database.QueryLocator start(Database.BatchableContext bc) {
         Datetime before = System.now().addHours(-NIGHTLY_IDLE_HOURS);
         return Database.getQueryLocator([SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'WorkingCart' AND SystemModstamp < :before]);
@@ -92,6 +90,6 @@ public without sharing class EsmHarnessCarts implements Schedulable, Database.Ba
     /** Schedules the nightly clean-up once (02:17 every night); returns the job id, or null if it is already scheduled. */
     public static Id schedule() {
         if (![SELECT Id FROM CronTrigger WHERE CronJobDetail.Name = :JOB_NAME AND State != 'DELETED'].isEmpty()) return null;
-        return System.schedule(JOB_NAME, '0 17 2 * * ?', new EsmHarnessCarts());
+        return System.schedule(JOB_NAME, '0 17 2 * * ?', new EsmHarnessCartsNightly());
     }
 }

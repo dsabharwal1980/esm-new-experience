@@ -262,6 +262,17 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void aSettingChangedElsewhereCountsAsAChangedQuote() {
+        System.runAs(me()) {
+            Id qid = quote().Id;
+            String before = EsmHarness.quoteStamp(qid);
+            QuoteLineItem l = [SELECT Id FROM QuoteLineItem WHERE QuoteId = :qid LIMIT 1];
+            l.vlocity_cmt__AttributeSelectedValues__c = '{"BT_ATTR_MN_SLA":"Premium"}';   // no price moves
+            update l;
+            System.assertNotEquals(before, EsmHarness.quoteStamp(qid));
+        }
+    }
+
     @IsTest static void leftWorkingCartsAreRemovedNotBroughtBack() {
         System.runAs(me()) {
             fakes();
