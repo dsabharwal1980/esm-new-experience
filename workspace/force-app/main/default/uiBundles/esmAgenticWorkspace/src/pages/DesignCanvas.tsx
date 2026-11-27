@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUp, Bookmark, Eye, Loader2, Pencil, PenTool, Share2, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Bookmark, ChevronDown, ChevronUp, Eye, Loader2, Pencil, PenTool, Share2, Sparkles, X } from 'lucide-react';
 import HarnessCard from './HarnessCard';
 import { btn } from './ui';
 import type { Answer } from '@/api/harness';
 import { harness } from '@/api/harness';
+
+/** the list with one widget moved to another place (the order is saved with the artifact) */
+const move = <T,>(list: T[], from: number, to: number) => { if (to < 0 || to >= list.length) return list; const out = [...list]; const [w] = out.splice(from, 1); out.splice(to, 0, w); return out; };
 
 /**
  * The design canvas, as in the Revenue IDE: an artifact built from widgets (the harness's views), from a job, or from a description.
@@ -101,9 +104,19 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
               <p className="text-xs text-gray-500">Or add any widget from Widgets to add on the left, or describe one in the box below.</p>
             </div>
           ) : design.widgets.map((w, i) => (
-            <div key={i} className="relative">
-              {editing && <button aria-label="Remove this widget" title="Remove" onClick={() => onChange({ ...design, widgets: design.widgets.filter((_, j) => j !== i) })}
-                className="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:text-red-700"><X className="size-3.5" /></button>}
+            <div key={`${w.result.capability ?? ""}:${JSON.stringify(w.result.inputs ?? {})}:${design.widgets.slice(0, i).filter((x) => x === w).length}`} className="relative">
+              {editing && (
+                <span className="absolute right-2 top-2 z-10 flex gap-1">
+                  {design.widgets.length > 1 && <>
+                    <button aria-label="Move this widget up" title="Move up" disabled={i === 0} onClick={() => onChange({ ...design, widgets: move(design.widgets, i, i - 1) })}
+                      className="inline-flex size-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:text-brand disabled:opacity-30"><ChevronUp className="size-3.5" /></button>
+                    <button aria-label="Move this widget down" title="Move down" disabled={i === design.widgets.length - 1} onClick={() => onChange({ ...design, widgets: move(design.widgets, i, i + 1) })}
+                      className="inline-flex size-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:text-brand disabled:opacity-30"><ChevronDown className="size-3.5" /></button>
+                  </>}
+                  <button aria-label="Remove this widget" title="Remove" onClick={() => onChange({ ...design, widgets: design.widgets.filter((_, j) => j !== i) })}
+                    className="inline-flex size-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:text-red-700"><X className="size-3.5" /></button>
+                </span>
+              )}
               <HarnessCard answer={w} />
             </div>
           ))}

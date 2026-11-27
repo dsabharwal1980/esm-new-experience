@@ -228,7 +228,15 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
     return () => { window.removeEventListener('beforeunload', warn); window.removeEventListener('pagehide', gone); };
   }, []);
   useEffect(() => { registerDiscounts?.(() => setDiscPanel(true)); return () => registerDiscounts?.(null); }, []);
-  const reload = async (k: string, cartId: string) => { const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' }); };
+  // the line as it was opened: Save is offered once something in it has changed (a setting, the quantity, a price, a promotion, a discount)
+  const [editBase, setEditBase] = useState<string | null>(null);
+  const reload = async (k: string, cartId: string) => {
+    const d = await api.quoteLines(cartId); setCart(k, { lines: d.products, status: 'Ready' });
+    if (k === 'edit') setEditBase((b) => b ?? JSON.stringify(d.products));
+  };
+  // any change made in the cart counts too: a setting can change without changing the price the summary shows
+  const [editTouched, setEditTouched] = useState(false);
+  const editChanged = !!edit && (editTouched || (editBase !== null && JSON.stringify(carts['edit']?.lines ?? null) !== editBase));
 
   /* build the real working carts */
   useEffect(() => {
@@ -405,7 +413,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
   return (
     <div className="grid gap-4">
       <DiscountsPanel mode="cart" quoteId={ctx.quote.id} cartIds={cartIds} locations={cartLocations} pending={pendingDisc} onPending={setPendingDisc}
-        open={discPanel} onClose={() => setDiscPanel(false)} onChanged={() => { keys.forEach((k) => carts[k]?.cartId && reload(k, carts[k].cartId!)); loadCartDiscounts(); }} />
+        open={discPanel} onClose={() => setDiscPanel(false)} onChanged={() => { if (edit) setEditTouched(true); keys.forEach((k) => carts[k]?.cartId && reload(k, carts[k].cartId!)); loadCartDiscounts(); }} />
       {asking && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4" role="dialog" aria-modal="true">
           <div className="grid w-full max-w-md gap-3 rounded-md bg-white p-5 shadow-xl">
@@ -495,7 +503,8 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
           {discSync && <span className={'max-w-sm text-xs ' + (discSync.error ? 'text-red-700' : 'text-green-800')}>{discSync.text}</span>}
           {(allApplied || jobs.edit?.status === 'Saved') && onDone && <button onClick={onDone} className={btn.neutral}><Check className="size-4" /> Open the Summary tab</button>}
           {edit ? (
-            <button disabled={!ready || !!jobs.edit} onClick={saveEdit} title={`Updates this line on the quote for all ${edit.lines.toLocaleString()} locations. Nothing changes on the quote until you save.`} className={btn.brand + ' py-2'}><Save className="size-4" /> {edit.lines === 1 ? 'Save' : `Save to ${edit.lines.toLocaleString()} locations`}</button>
+            <>{!editChanged && !jobs.edit && <span className="text-xs text-gray-500">Change a setting, the quantity, a price or a promotion to save.</span>}
+            <button disabled={!ready || !!jobs.edit || !editChanged} onClick={saveEdit} title={editChanged ? `Updates this line on the quote for all ${edit.lines.toLocaleString()} locations. Nothing changes on the quote until you save.` : 'Nothing has changed yet'} className={btn.brand + ' py-2'}><Save className="size-4" /> {edit.lines === 1 ? 'Save' : `Save to ${edit.lines.toLocaleString()} locations`}</button></>
           ) : (
             onReview ? <button disabled={!ready || Object.values(jobs).some((j) => !j.error)} onClick={reviewAll} title="Prepares one change for every cart and its locations: you see the totals before and after, then apply it; it can be undone." className={btn.brand + ' py-2'}><Rocket className="size-4" /> {(() => { const n = configs.reduce((t, c) => t + (c.count ?? 0), 0); return `Review and apply${configs.length > 1 ? ` ${configs.length} sets` : ''} to ${n.toLocaleString()} location${n === 1 ? '' : 's'}`; })()}</button> : <button disabled={!ready || Object.keys(jobs).length > 0} onClick={applyAll} title="Adds every root product in this working cart to its locations on the quote. Large selections are added in the background." className={btn.brand + ' py-2'}><Rocket className="size-4" /> Apply to {(configs[0]?.count ?? 0).toLocaleString()} locations</button>
           )}
@@ -555,7 +564,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
               {cart.cartId && roots.map((qp) => (
                 <RootBlock rootQtyFixed={!!edit} key={qp.variants[0].lineId ?? qp.productId} cartId={cart.cartId!} qp={qp} products={products} promotions={adjustments} otherRoots={others(qp.variants[0].lineId)}
                   template={cart.fromTemplate?.[qp.variants[0].lineId ?? '']} expand={expandAll} deps={{ AdjustPanel, PromotionBands }} locations={edit ? edit.lines : (c?.count ?? undefined)}
-                  onChanged={() => reload(k, cart.cartId!)} onIssues={(id, n) => setIssues((x) => (x[id] === n ? x : { ...x, [id]: n }))} onDiscounts={(id, by) => setDiscByRoot((x) => ({ ...x, [id]: by }))} />
+                  onChanged={() => { if (k === 'edit') setEditTouched(true); return reload(k, cart.cartId!); }} onIssues={(id, n) => setIssues((x) => (x[id] === n ? x : { ...x, [id]: n }))} onDiscounts={(id, by) => setDiscByRoot((x) => ({ ...x, [id]: by }))} />
               ))}
               {cart.status === 'Ready' && !roots.length && <p className="text-sm text-gray-500">This working cart has no products.</p>}
             </div>
