@@ -435,7 +435,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
     const narrowed = !!(c.target.groupIds.length || c.target.connectionType || c.target.city);
     return (
       <aside className="grid content-start gap-4 xl:sticky xl:top-2 xl:self-start">
-        <Card icon={Layers} color="bg-[#0176d3]" title={`Preview cart (${c.productIds.length + (c.templates?.length ?? 0)})`} subtitle={hasContent(c) ? `${c.productIds.length + (c.templates?.length ?? 0)} item${c.productIds.length + (c.templates?.length ?? 0) === 1 ? '' : 's'} · ${c.count == null ? '…' : fmt(c.count)} locations` : 'Nothing added yet'}>
+        <Card icon={Layers} color="bg-[#0176d3]" title={`Preview cart (${c.productIds.length + (c.templates?.length ?? 0)})`} subtitle={hasContent(c) ? `${c.productIds.length + (c.templates?.length ?? 0)} item${c.productIds.length + (c.templates?.length ?? 0) === 1 ? '' : 's'} · ${c.count == null ? '…' : fmt(c.count)} location${c.count === 1 ? '' : 's'}` : 'Nothing added yet'}>
           {configs.length > 1 && (
             <div className="flex flex-wrap gap-1">
               {configs.map((x) => (
@@ -448,7 +448,7 @@ export default function FindProducts({ ctx, scope, products: allProducts, config
           )}
           <div className="grid gap-1 rounded-md border border-gray-200 bg-gray-50 p-2 text-xs">
             <p className="text-gray-500">{configs.length > 1 ? `${c.name} applies to` : 'Applies to'}</p>
-            <p className="font-medium text-gray-900">{narrowed ? describeTarget(c.target, ctx) : 'All selected locations'} · <span className="tabular-nums">{c.count == null ? <Loader2 className="inline size-3 animate-spin" /> : fmt(c.count)}</span> locations{c.target.excludeIds?.length ? ` · ${fmt(c.target.excludeIds.length)} taken out` : ''}</p>
+            <p className="font-medium text-gray-900">{narrowed ? describeTarget(c.target, ctx) : 'All selected locations'} · <span className="tabular-nums">{c.count == null ? <Loader2 className="inline size-3 animate-spin" /> : fmt(c.count)}</span> location{c.count === 1 ? '' : 's'}{c.target.excludeIds?.length ? ` · ${fmt(c.target.excludeIds.length)} taken out` : ''}</p>
             <button onClick={() => setPicking(true)} className="inline-flex items-center gap-1 justify-self-start text-brand hover:underline"><Users className="size-3" />Locations ({c.count == null ? '…' : fmt(c.count)})</button>
             {picking && <LocationsPicker ctx={ctx} scope={scope} target={c.target} onClose={() => setPicking(false)} onDone={(t, n) => { setPicking(false); update(c.id, { target: t, count: n }); }} />}
           </div>

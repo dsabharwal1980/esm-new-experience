@@ -532,7 +532,7 @@ export default function WorkingCart({ ctx, scope, products, configs, onBack, edi
                 {edit ? <History className="mt-0.5 size-4 text-gray-500" /> : <Layers className="mt-0.5 size-4 text-gray-500" />}
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{edit ? 'Line being edited' : `Products (${roots.length})`}</p>
-                  <p className="text-xs text-gray-500">{edit ? `${edit.variants.map((v) => v.member ?? `${v.count} locations`).join(', ')}` : <>Applies to {c ? describeTarget(c.target, ctx) : ''} · {(c?.count ?? 0).toLocaleString()} locations{c?.target.excludeIds?.length ? ` · ${c.target.excludeIds.length} taken out` : ''}</>}</p>
+                  <p className="text-xs text-gray-500">{edit ? `${edit.variants.map((v) => v.member ?? `${v.count} locations`).join(', ')}` : <>Applies to {c ? describeTarget(c.target, ctx) : ''} · {(c?.count ?? 0).toLocaleString()} location{(c?.count ?? 0) === 1 ? '' : 's'}{c?.target.excludeIds?.length ? ` · ${c.target.excludeIds.length} taken out` : ''}</>}</p>
                 </div>
                 <span className="flex flex-wrap items-center gap-1.5 text-xs">
                   <button onClick={() => setExpandAll((x) => ({ n: x.n + 1, open: false }))} className="text-brand hover:underline">Collapse All</button>

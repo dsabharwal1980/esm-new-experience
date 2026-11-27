@@ -72,7 +72,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
             return (
               <div key={w.name} className={`flex items-start gap-2 rounded px-1 py-1.5 ${lock ? 'opacity-60' : 'hover:bg-gray-50'}`}>
                 <LayoutGrid className="mt-0.5 size-4 shrink-0 text-gray-500" />
-                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="line-clamp-2 block text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
+                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="line-clamp-2 text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
                 {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title={pick ? 'Choose the quote, then it is added to a new canvas' : 'Add to the canvas'} className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => (pick ? onPickQuote!({ widget: w.name }) : onWidget(w))}><Plus className="size-4" /></button>}
               </div>
             );

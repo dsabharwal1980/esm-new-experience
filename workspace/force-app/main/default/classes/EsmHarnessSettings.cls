@@ -38,8 +38,10 @@ public with sharing class EsmHarnessSettings {
     public static String money(Decimal d) {
         String code = get().currencyCode;
         Map<String, String> sym = new Map<String, String>{ 'GBP' => '£', 'EUR' => '€', 'USD' => '$' };
-        String amount = grouped(d == null ? 0 : d);
-        return sym.containsKey(code) ? sym.get(code) + amount : amount + ' ' + code;
+        Decimal v = d == null ? 0 : d;
+        // a negative amount reads −€495.00, not €-495.00
+        String amount = grouped(v.abs()), sign = v < 0 ? '−' : '';
+        return sym.containsKey(code) ? sign + sym.get(code) + amount : sign + amount + ' ' + code;
     }
 
     /** 36531.5 -> "36,531.50"; negative amounts keep their sign. */

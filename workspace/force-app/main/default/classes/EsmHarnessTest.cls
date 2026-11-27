@@ -1219,7 +1219,7 @@ private class EsmHarnessTest {
         System.assertEquals(TOP_EXPECTED, r.items.size() - 2, 'two shares plus the top three sites');
         System.assert(r.hasNote, 'the rest is one click away');
         System.assert(EsmHarnessView.text(r).contains('Site 1'));
-        System.assertEquals('One time total', EsmHarnessView.words('oneTimeTotal'));
+        System.assertEquals('One-time', EsmHarnessView.words('oneTimeTotal'));
         // a question: choices as buttons, the suggestion as the main one
         ESMCard q = EsmHarnessView.forRun(new Map<String, Object>{ 'status' => 'Question', 'label' => 'Add an offer to sites', 'questions' => new List<Object>{ new Map<String, Object>{
             'prompt' => 'Which sites?', 'input' => 'sites', 'suggested' => 'a', 'options' => new List<Object>{ new Map<String, Object>{ 'label' => 'A', 'value' => 'a' }, new Map<String, Object>{ 'label' => 'B', 'value' => 'b' }, new Map<String, Object>{ 'label' => 'Other', 'value' => null } } } } });
