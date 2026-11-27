@@ -114,12 +114,36 @@ public virtual with sharing class EsmHarnessEsm {
         if (prep.get('groupSize') != null) EsmHarness.esm.ip('b2bExpress_updateQuantityAndReprice', new Map<String, Object>{ 'QuoteId' => cartId, 'Quantity' => prep.get('groupSize') });
         List<Object> ids = new List<Object>();
         for (String r : oldRootIds) ids.add(new Map<String, Object>{ 'Id' => r });
+        // quote discounts added in this working cart (approved templates) and not on the quote yet: they go with the edit
+        Set<String> onQuote = new Set<String>();
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE]) onQuote.add(d.Name);
+        List<Object> newDiscounts = new List<Object>();
+        for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name, vlocity_cmt__DiscountTemplateId__c FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId AND vlocity_cmt__DiscountTemplateId__c != null WITH USER_MODE])
+            if (!onQuote.contains(d.Name)) newDiscounts.add(new Map<String, Object>{ 'name' => d.Name, 'templateId' => d.vlocity_cmt__DiscountTemplateId__c });
         String warning = null;
         try { EsmHarness.esm.ip('CloneModifyTo_SalesQLIs', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'GroupCartId' => cartId, 'RootItemIds' => ids }); }
         catch (Exception e) { warning = e.getMessage(); }
         Map<String, Object> fin = EsmCartApi.finishEdit(new Map<String, Object>{ 'quoteId' => quoteId, 'workingCartId' => cartId, 'oldRootIds' => roots, 'oldLineIds' => prep.get('oldLineIds') });
-        if (fin.get('removedLines') != null && Integer.valueOf(String.valueOf(fin.get('removedLines'))) > 0) EsmCartApi.startReprice(quoteId);
-        fin.put('warning', warning);
+        Integer readjusted = 0, adjustments = 0; List<String> discountsAdded = new List<String>();
+        if (fin.get('removedLines') != null && Integer.valueOf(String.valueOf(fin.get('removedLines'))) > 0) {
+            // ESM-DEVIATION D-09: ESM's copy back stops before it carries manual price adjustments and quote discounts (as in the app's
+            // edit save): the cart's adjustments go back on the copies through ESM's price adjustment, the cart's new discounts onto the quote
+            Map<String, Object> byRef = fin.get('newLineByRef') instanceof Map<String, Object> ? (Map<String, Object>) fin.get('newLineByRef') : new Map<String, Object>();
+            for (Object o : prep.get('adjustments') instanceof List<Object> ? (List<Object>) prep.get('adjustments') : new List<Object>()) {
+                Map<String, Object> a = (Map<String, Object>) o; adjustments++;
+                Object line = byRef.get(String.valueOf(a.get('ref')));
+                if (line == null) continue;
+                Boolean ot = a.get('charge') == 'oneTime';
+                try { applyAdjustment(quoteId, String.valueOf(line), String.valueOf(a.get('method')), EsmHarness.toDecimal(a.get('value')), ot ? 'vlocity_cmt__OneTimeCharge__c' : 'vlocity_cmt__RecurringCharge__c', ot ? 'OT_STD_PRC' : 'REC_MNTH_STD_PRC'); readjusted++; }
+                catch (Exception e) { warning = warning == null ? 'A price adjustment could not be applied again: ' + e.getMessage() : warning; }
+            }
+            if (!newDiscounts.isEmpty()) {
+                try { EsmCartApi.syncDiscounts(new Map<String, Object>{ 'quoteId' => quoteId, 'add' => newDiscounts, 'remove' => new List<Object>() }); for (Object o : newDiscounts) discountsAdded.add(String.valueOf(((Map<String, Object>) o).get('name'))); }
+                catch (Exception e) { warning = 'The quote discount could not be added: ' + e.getMessage(); }
+            }
+            EsmCartApi.startReprice(quoteId);
+        }
+        fin.put('warning', warning); fin.put('adjustments', adjustments); fin.put('readjusted', readjusted); fin.put('discountsAdded', discountsAdded);
         return fin;
     }
     public virtual Map<String, Object> previewDiscount(Map<String, Object> b) { return EsmCartApi.previewDiscount(b); }

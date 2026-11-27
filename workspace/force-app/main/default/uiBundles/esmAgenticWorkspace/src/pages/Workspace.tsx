@@ -93,7 +93,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const [siteFilter, setSiteFilter] = useState<SiteFilter>({});
   const filterRef = useRef<SiteFilter>({}); filterRef.current = siteFilter;
   const loadView = (search = siteSearch) => { const n = ++viewSeq.current; return harness.quoteView(quoteId, search, filterRef.current).then((v) => { if (n === viewSeq.current) setView(v); }).catch((e) => setError(String(e.message ?? e))); };
-  useEffect(() => { loadView(siteSearch); }, [siteSearch, siteFilter]);
+  const [siteBusy, setSiteBusy] = useState(false);
+  useEffect(() => { setSiteBusy(true); loadView(siteSearch)?.finally(() => setSiteBusy(false)); }, [siteSearch, siteFilter]);
   // asking from the quote when the assistant is hidden opens it, so the answer is seen where the conversation is
   const [openRight, setOpenRight] = useState(0);
   const [runs, setRuns] = useState<RunRow[]>([]);
@@ -434,7 +435,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onForm={formFor}
           onManageDiscounts={openDiscounts}
           onSiteSearch={(t) => setSiteSearch(t)}
-          siteFilter={siteFilter} onSiteFilter={setSiteFilter}
+          siteFilter={siteFilter} onSiteFilter={setSiteFilter} siteBusy={siteBusy}
           renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}
           onDiscard={(a) => run(() => harness.discard(quoteId, a.result.runId!))}

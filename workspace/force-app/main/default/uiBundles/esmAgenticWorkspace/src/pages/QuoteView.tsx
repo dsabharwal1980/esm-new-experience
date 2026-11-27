@@ -20,7 +20,7 @@ type Props = {
   onForm: (capability: string, initial: Record<string, string>, labels?: Record<string, string>) => void;
   onManageDiscounts: () => void;
   onSiteSearch: (text: string) => void;
-  siteFilter?: SiteFilter; onSiteFilter?: (f: SiteFilter) => void;
+  siteFilter?: SiteFilter; onSiteFilter?: (f: SiteFilter) => void; siteBusy?: boolean;
   /** the full card of a waiting change, with all its buttons (Apply, Change, Open in working cart, Prepare again, Discard, answers) */
   renderCard: (a: Answer) => React.ReactNode;
   onApply: (a: Answer) => void;
@@ -49,7 +49,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -234,7 +234,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
       {/* sites: tick them, then act on them */}
       <section id="q-sites" className="grid scroll-mt-4 gap-2" aria-label="Sites">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold">Sites <span className="font-normal text-gray-500">({Object.values(siteFilter).some(Boolean) || search ? `${view.sitesTotal ?? view.sites.length} of ${view.totals.sites ?? '—'}` : view.sitesTotal ?? view.sites.length})</span></h2>
+          <h2 className="text-base font-bold">Sites <span className="font-normal text-gray-500">({Object.values(siteFilter).some(Boolean) || search ? `${view.sitesTotal ?? view.sites.length} of ${view.totals.sites ?? '—'}` : view.sitesTotal ?? view.sites.length})</span>{siteBusy && <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-gray-500"><Loader2 className="size-3 animate-spin" />Updating…</span>}</h2>
           <label className="relative"><Search className="pointer-events-none absolute left-2 top-2 size-4 text-gray-400" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a site: name, street, town, postcode" className="w-72 max-w-full rounded border border-gray-300 py-1.5 pl-8 pr-2 text-sm" /></label>
         </div>
@@ -267,7 +267,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           </div>
         )}
         {view.sites.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">{search || Object.values(siteFilter).some(Boolean) ? 'No site matches.' : 'No sites yet.'} {ok('Add_Sites') && !search && <button className="text-brand hover:underline" onClick={onAddFromDocument}>Add sites from a document or list</button>}</p> : (
-          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+          <div className={'overflow-x-auto rounded-lg border border-gray-200 bg-white transition-opacity ' + (siteBusy ? 'opacity-50' : '')}>
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr>
                 {siteActs && <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all shown" checked={view.sites.every((s) => picked[s.id])} onChange={(e) => setPicked(e.target.checked ? { ...picked, ...Object.fromEntries(view.sites.map((s) => [s.id, s.site])) } : {})} /></th>}

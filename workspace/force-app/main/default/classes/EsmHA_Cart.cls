@@ -203,10 +203,25 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         String what = String.join(new List<String>(names), ', '), at = String.join(new List<String>(places), ', ');
         return new Map<String, Object>{ 'kind' => 'edit', 'title' => 'Save the changes to ' + what + (String.isBlank(at) ? '' : ' at ' + at),
             'facts' => new List<Object>{ what + ': ' + money(recOld) + ' → ' + money(recNew) + ' a month' + (otOld != otNew ? ', one-time ' + money(otOld) + ' → ' + money(otNew) : '') + settingsChanged(quoteId, cartId, rootIds),
-                'ESM replaces the line' + (rootIds.size() == 1 ? '' : 's') + ' with the version edited in the working cart (settings, quantity, adjustments, promotions)',
+                'ESM replaces the line' + (rootIds.size() == 1 ? '' : 's') + ' with the version edited in the working cart (settings, quantity, adjustments, promotions)' + cartExtras(quoteId, cartId),
                 'Undo puts the original back: ESM keeps an untouched copy of it' },
             'monthlyBefore' => recNow, 'monthlyAfter' => (recNow - recOld + recNew).setScale(2), 'oneTimeBefore' => otNow, 'oneTimeAfter' => (otNow - otOld + otNew).setScale(2),
             'editCartId' => cartId, 'backupCartId' => backup, 'rootIds' => rootIds, 'allRootIds' => allRoots, 'productIds' => new List<String>(productIds), 'locations' => siteCount };
+    }
+
+    /** What else the edit cart carries to the quote: its manual price adjustments and the quote discounts added in it. */
+    @TestVisible static String cartExtras(String quoteId, String cartId) {
+        try {
+            Integer adj = [SELECT COUNT() FROM vlocity_cmt__QuotePricingAdjustment__c WHERE vlocity_cmt__QuoteId__c = :cartId AND vlocity_cmt__Source__c = 'Agent' AND vlocity_cmt__QuoteItemId__c != null WITH USER_MODE];
+            Set<String> onQuote = new Set<String>();
+            for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE]) onQuote.add(d.Name);
+            List<String> disc = new List<String>();
+            for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :cartId AND vlocity_cmt__DiscountTemplateId__c != null WITH USER_MODE]) if (!onQuote.contains(d.Name)) disc.add(d.Name);
+            String out = '';
+            if (adj > 0) out += '; keeps ' + adj + ' price adjustment' + (adj == 1 ? '' : 's');
+            if (!disc.isEmpty()) out += '; adds the quote discount' + (disc.size() == 1 ? ' ' : 's ') + String.join(disc, ', ');
+            return out;
+        } catch (Exception e) { return ''; }
     }
 
     /** The settings that differ between the line on the quote and the edited one, as the person sees them ("Resilience: Dual → Single"). */
@@ -229,7 +244,8 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
     Map<String, Object> editSave(String quoteId, Map<String, Object> pv) {
         Datetime started = System.now().addSeconds(-5);
         Map<String, Object> out = E.saveEdit(quoteId, String.valueOf(pv.get('editCartId')), EsmHA_Offer.strs(pv.get('rootIds')));
-        return new Map<String, Object>{ 'startedAt' => started.getTime(), 'newRootIds' => newRoots(quoteId, pv, started), 'warning' => out.get('warning') };
+        return new Map<String, Object>{ 'startedAt' => started.getTime(), 'newRootIds' => newRoots(quoteId, pv, started), 'warning' => out.get('warning'),
+            'adjustments' => out.get('adjustments'), 'readjusted' => out.get('readjusted'), 'discountsAdded' => out.get('discountsAdded') };
     }
     List<String> newRoots(String quoteId, Map<String, Object> pv, Datetime since) {
         Set<Id> pids = new Set<Id>(); for (String p : EsmHA_Offer.strs(pv.get('productIds'))) pids.add((Id) p);
@@ -243,13 +259,26 @@ public with sharing class EsmHA_Cart implements EsmHarness.Adapter {
         if (now.isEmpty() && saved.get('startedAt') != null) now = newRoots(quoteId, pv, Datetime.newInstance(Long.valueOf(String.valueOf(saved.get('startedAt')))));
         if (now.isEmpty()) throw new EsmHarness.HarnessException('The edited lines are no longer on the quote.');
         E.saveEdit(quoteId, String.valueOf(pv.get('backupCartId')), now);
-        return new Map<String, Object>{ 'reverted' => now.size() };
+        // the discounts this edit added go too
+        List<String> added = EsmHA_Offer.strs(saved.get('discountsAdded'));
+        if (!added.isEmpty()) { try { EsmCartApi.syncDiscounts(new Map<String, Object>{ 'quoteId' => quoteId, 'add' => new List<Object>(), 'remove' => added }); E.startReprice(quoteId); } catch (Exception e) { } }
+        return new Map<String, Object>{ 'reverted' => now.size(), 'discountsRemoved' => added.size() };
     }
     Map<String, Object> editVerify(String quoteId, Map<String, Object> pv, Map<String, Object> saved) {
         List<String> old = EsmHA_Offer.strs(pv.get(pv.containsKey('allRootIds') ? 'allRootIds' : 'rootIds')), now = EsmHA_Offer.strs(saved.get('newRootIds'));
         Integer stillOld = [SELECT COUNT() FROM QuoteLineItem WHERE Id IN :old WITH USER_MODE];
         Boolean ok = stillOld == 0 && !now.isEmpty();
-        return new Map<String, Object>{ 'ok' => ok, 'details' => ok ? 'the edited version replaced ' + old.size() + ' line' + (old.size() == 1 ? '' : 's') : (stillOld > 0 ? 'the original line is still on the quote' : 'ESM did not say which lines it saved') };
+        // what the working cart held besides the settings must be on the quote too: its price adjustments and its new discounts
+        Integer adj = saved.get('adjustments') == null ? 0 : Integer.valueOf(String.valueOf(saved.get('adjustments')));
+        Integer readj = saved.get('readjusted') == null ? 0 : Integer.valueOf(String.valueOf(saved.get('readjusted')));
+        List<String> disc = EsmHA_Offer.strs(saved.get('discountsAdded'));
+        Integer discOn = disc.isEmpty() ? 0 : [SELECT COUNT() FROM vlocity_cmt__QuoteDiscount__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND Name IN :disc WITH USER_MODE];
+        Boolean carried = readj == adj && discOn == disc.size();
+        String details = !ok ? (stillOld > 0 ? 'the original line is still on the quote' : 'ESM did not say which lines it saved')
+            : 'the edited version replaced ' + old.size() + ' line' + (old.size() == 1 ? '' : 's')
+              + (adj > 0 ? '; ' + readj + ' of ' + adj + ' price adjustment' + (adj == 1 ? '' : 's') + ' kept' : '')
+              + (disc.isEmpty() ? '' : '; ' + discOn + ' of ' + disc.size() + ' discount' + (disc.size() == 1 ? '' : 's') + ' on the quote');
+        return new Map<String, Object>{ 'ok' => ok && carried, 'details' => details };
     }
     Map<String, Object> editDiscard(String quoteId, Map<String, Object> cart, Map<String, Object> pv) {
         Integer n = 0;
