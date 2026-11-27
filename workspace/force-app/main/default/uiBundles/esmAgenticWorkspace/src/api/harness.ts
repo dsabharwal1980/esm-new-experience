@@ -94,6 +94,8 @@ export const harness = {
   chooseOption: (quoteId: string, group: string, runId: string) => call<Answer>('POST', '/chooseoption', { quoteId, group, runId }),
   saveArtifact: (quoteId: string, id: string | undefined, name: string, widgets: { capability: string; inputs: Record<string, unknown> }[], allQuotes = false) =>
     call<SavedView>('POST', '/saveartifact', { quoteId, id, name, widgets, allQuotes }),
+  /** Adds answers to an artifact the person has (a single saved view becomes an artifact with several widgets). */
+  addToArtifact: (id: string, widgets: { capability: string; inputs: Record<string, unknown> }[]) => call<SavedView>('POST', '/addtoartifact', { id, widgets }),
   openArtifact: (quoteId: string, id: string) => call<Omit<Answer, 'kind'> & { kind?: string; widgets?: Answer[]; view?: { name: string } }>('POST', '/openview', { quoteId, id }),
   /** Removes the person's working carts left on this quote (never brought back: the quote may have changed); says what they held. */
   tidyCarts: (quoteId: string) => call<{ removed: { offers: string; started: string }[]; more?: boolean }>('POST', '/tidycarts', { quoteId }),
@@ -154,6 +156,6 @@ export type QuoteView = {
   lines: QuoteLineRow[]; linesTotal?: number;
   sites: QuoteSiteRow[]; sitesTotal?: number; groups?: { id: string; name: string; sites?: number }[];
   discounts: QuoteDiscountRow[];
-  orders?: { number: string; status?: string; subOrders?: number } | null;
+  orders?: { number: string; status?: string; subOrders?: number; subs?: { id: string; number: string; site?: string; group?: string; offers?: string; monthly?: number; oneTime?: number; status?: string; fulfilment?: string }[] } | null;
   can: Can;
 };

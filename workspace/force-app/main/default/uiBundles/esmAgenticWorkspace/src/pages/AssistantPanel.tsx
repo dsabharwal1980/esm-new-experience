@@ -24,6 +24,8 @@ type Props = {
   onOpenRun?: (runId: string) => void;
   /** an answer shown in full in the thread (the same card the quote uses) */
   renderAnswer?: (a: Answer, question?: string) => React.ReactNode;
+  /** keeps the answers of the thread together, as one artifact (each answer a widget, read live) */
+  onSaveAll?: (answers: Answer[], name: string, allQuotes: boolean) => Promise<void>;
 };
 
 /** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
@@ -42,11 +44,16 @@ function when(iso?: string) {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
 }
 
-export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun, renderAnswer }: Props) {
+export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun, renderAnswer, onSaveAll }: Props) {
   const [tab, setTab] = useState<'thread' | 'activity'>('thread');
   const tabs = ['thread', 'activity'] as const;
   const [showPolicy, setShowPolicy] = useState(false);
   const [text, setText] = useState('');
+  // the answers in the thread that can be kept (views of the quote), each once
+  const keepable = thread.map((t) => t.answer).filter((a): a is Answer => !!a && a.kind === 'read' && !!a.result?.capability && a.result.status !== 'Question')
+    .filter((a, i, all) => all.findIndex((b) => b.result.capability === a.result.capability && JSON.stringify(b.result.inputs ?? {}) === JSON.stringify(a.result.inputs ?? {})) === i);
+  const [group, setGroup] = useState<{ name: string; all: boolean } | null>(null);
+  const [groupNote, setGroupNote] = useState('');
   const send = (q: string) => { if (q.trim() && !busy) { setTab('thread'); onAsk(q.trim()); setText(''); } };
   // the newest exchange in view
   const end = useRef<HTMLDivElement>(null);
@@ -104,6 +111,19 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
           thread.length === 0 ? (
             <p className="text-sm text-gray-500">Ask about the quote, or say what to change. Answers appear here; a change is prepared and waits on the quote until you apply it.</p>
           ) : (
+            <>
+            {onSaveAll && keepable.length >= 2 && (group ? (
+              <form className="mb-3 grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3 text-xs" onSubmit={async (e) => { e.preventDefault(); if (!group.name.trim()) return; await onSaveAll(keepable, group.name.trim(), group.all); setGroupNote(`Saved ${keepable.length} answers as "${group.name.trim()}" under Your artifacts.`); setGroup(null); }}>
+                <label className="grid gap-1 text-gray-600">Name the artifact<input autoFocus value={group.name} onChange={(e) => setGroup({ ...group, name: e.target.value })} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
+                <div className="flex flex-wrap items-center gap-3 text-gray-700">
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={group.all} onChange={(e) => setGroup({ ...group, all: e.target.checked })} />For all my quotes</label>
+                  <span className="ml-auto flex gap-2"><button type="button" className="rounded border border-gray-300 bg-white px-2 py-1" onClick={() => setGroup(null)}>Cancel</button><button type="submit" disabled={!group.name.trim()} className="rounded bg-brand px-2 py-1 font-semibold text-white disabled:opacity-50">Save {keepable.length} answers</button></span>
+                </div>
+              </form>
+            ) : (
+              <button className="mb-3 inline-flex w-full items-center justify-center gap-1 rounded border border-dashed border-brand px-2 py-1.5 text-xs font-medium text-brand hover:bg-blue-50" onClick={() => { setGroupNote(''); setGroup({ name: `${keepable[0].card?.title ?? 'Answers'} and ${keepable.length - 1} more`, all: false }); }}>Save these {keepable.length} answers as one artifact</button>
+            ))}
+            {groupNote && <p className="mb-3 text-xs text-green-800">{groupNote}</p>}
             <ul className="grid gap-3">
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
@@ -113,6 +133,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
               ))}
               <div ref={end} />
             </ul>
+            </>
           )
         ) : (
           activity.length === 0 ? <p className="text-xs text-gray-500">No changes yet.</p> : (

@@ -50,6 +50,38 @@ public with sharing class EsmHarnessViews {
         return row([SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE Id = :v.Id WITH USER_MODE], null);
     }
 
+    /**
+     * Adds answers to an artifact the person already has (a single saved view becomes an artifact with several widgets). Keeps its name,
+     * its quote and its sharing; an answer already on it is not added twice.
+     */
+    public static Map<String, Object> addToArtifact(Id viewId, Object widgets) {
+        ESM_Workspace_View__c v = [SELECT Id, Name, OwnerId, Quote__c, Recipe__c FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
+        if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved it can change it; save a copy instead.');
+        Map<String, Object> r = String.isBlank(v.Recipe__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(v.Recipe__c);
+        List<Object> have = r.get('widgets') instanceof List<Object> ? (List<Object>) r.get('widgets')
+            : (r.get('capability') != null ? new List<Object>{ new Map<String, Object>{ 'capability' => r.get('capability'), 'inputs' => r.get('inputs') == null ? new Map<String, Object>() : r.get('inputs') } } : new List<Object>());
+        Set<String> seen = new Set<String>();
+        for (Object o : have) seen.add(widgetKey((Map<String, Object>) o));
+        List<Object> all = new List<Object>(have);
+        if (widgets instanceof List<Object>) for (Object o : (List<Object>) widgets) {
+            Map<String, Object> w = (Map<String, Object>) o;
+            EsmHarness.Capability c = EsmHarness.capability(String.valueOf(w.get('capability')));
+            if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can go on an artifact; ' + c.label + ' changes the quote.');
+            Map<String, Object> clean = new Map<String, Object>{ 'capability' => c.name, 'inputs' => w.get('inputs') == null ? new Map<String, Object>() : w.get('inputs') };
+            if (seen.add(widgetKey(clean))) all.add(clean);
+        }
+        return saveArtifact(v.Quote__c, v.Id, v.Name, all, v.Quote__c == null);
+    }
+
+    /** The same widget whatever the order its inputs were written in. */
+    static String widgetKey(Map<String, Object> w) {
+        Map<String, Object> inputs = w.get('inputs') instanceof Map<String, Object> ? (Map<String, Object>) w.get('inputs') : new Map<String, Object>();
+        List<String> keys = new List<String>(inputs.keySet()); keys.sort();
+        List<String> parts = new List<String>{ String.valueOf(w.get('capability')) };
+        for (String k : keys) if (inputs.get(k) != null && String.isNotBlank(String.valueOf(inputs.get(k)))) parts.add(k + '=' + String.valueOf(inputs.get(k)));
+        return String.join(parts, '|');
+    }
+
     public static Map<String, Object> save(String quoteId, String title, String capability, Object inputs, Object shareWith, Boolean allQuotes) {
         EsmHarness.Capability c = EsmHarness.capability(capability);
         if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can be saved; a change is prepared again when needed.');

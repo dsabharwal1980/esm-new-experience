@@ -247,6 +247,23 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void answersAreAddedToOneArtifact() {
+        System.runAs(me()) {
+            fakes();
+            Id q = quote().Id;
+            Map<String, Object> v = EsmHarnessViews.saveArtifact(q, null, 'Call prep', new List<Object>{ new Map<String, Object>{ 'capability' => 'Quote_Overview', 'inputs' => new Map<String, Object>() } }, false);
+            Id id = (Id) String.valueOf(v.get('id'));
+            Map<String, Object> w2 = new Map<String, Object>{ 'capability' => 'Quote_Lines', 'inputs' => new Map<String, Object>() };
+            EsmHarnessViews.addToArtifact(id, new List<Object>{ w2, new Map<String, Object>{ 'capability' => 'Quote_Overview', 'inputs' => new Map<String, Object>() } });
+            Map<String, Object> r = (Map<String, Object>) JSON.deserializeUntyped([SELECT Recipe__c FROM ESM_Workspace_View__c WHERE Id = :id].Recipe__c);
+            System.assertEquals(2, ((List<Object>) r.get('widgets')).size(), 'the new answer is added once; one already on it is not repeated');
+            System.assertEquals('Call prep', [SELECT Name FROM ESM_Workspace_View__c WHERE Id = :id].Name, 'its name is kept');
+            String msg = '';
+            try { EsmHarnessViews.addToArtifact(id, new List<Object>{ new Map<String, Object>{ 'capability' => 'Change_Quantity', 'inputs' => new Map<String, Object>() } }); } catch (Exception e) { msg = e.getMessage(); }
+            System.assert(msg.contains('Only views'), msg);
+        }
+    }
+
     @IsTest static void promotionsAndDiscountTemplatesAreNotMixedUp() {
         System.runAs(me()) {
             fakes();
@@ -303,6 +320,7 @@ private class EsmHarnessTest {
             Map<String, Object> again = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 3 }, ctx());
             Test.stopTest();
             System.assertEquals(EsmHarness.ORDERED, v.get('stale'), 'the waiting change can only be discarded');
+            System.assertNotEquals(null, EsmHarnessQuoteView.subOrders(q.Id), 'the sub-orders are read (none here)');
             System.assertEquals(false, v.get('canPrepareAgain'));
             System.assertEquals('Blocked', again.get('status'), '' + again);
             System.assert(String.valueOf(EsmHarness.laterApplied(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Verified', Capability__c = 'Change_Quantity'))).contains('orders have been created'), 'nothing is undone once ordered');

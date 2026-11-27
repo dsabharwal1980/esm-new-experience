@@ -75,6 +75,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
                 if (a == 'removeview') { EsmHarnessViews.remove((Id) str(body.get('id'))); return new Map<String, Object>{ 'ok' => true }; }
+                if (a == 'addtoartifact') return EsmHarnessViews.addToArtifact((Id) str(body.get('id')), body.get('widgets'));
                 if (a == 'saveartifact') return EsmHarnessViews.saveArtifact(quoteId, String.isBlank(str(body.get('id'))) ? null : (Id) str(body.get('id')), str(body.get('name')), body.get('widgets'), body.get('allQuotes') == true);
                 if (a == 'wc') {   // the working cart: start, configure, promote, adjust, discard (nothing reaches the quote)
                     String op = str(body.get('op')), cart = str(body.get('cartId')), rootId = str(body.get('rootLineId'));

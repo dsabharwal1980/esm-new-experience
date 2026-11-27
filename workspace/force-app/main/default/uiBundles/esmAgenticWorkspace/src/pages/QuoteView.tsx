@@ -39,6 +39,13 @@ type Props = {
 
 /** the first few settings of a line; the rest one click away */
 const shortSettings = (s: string | undefined, all: boolean) => { if (!s) return ''; const p = s.split(' · '); return ' · ' + (all || p.length <= 4 ? p : p.slice(0, 4)).join(' · ') + (!all && p.length > 4 ? ' …' : ''); };
+/** Brings a section of the quote into view inside the middle panel (an anchor link would be read as another page and leave the quote). */
+const jump = (id: string) => {
+  const el = document.getElementById(id); if (!el) return;
+  const box = el.closest('section[data-full]') as HTMLElement | null;
+  if (box && box.scrollHeight > box.clientHeight) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16, behavior: 'smooth' });
+  else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
 export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
@@ -84,10 +91,10 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
           <span><span className="text-gray-500">Monthly</span> <span className="font-semibold tabular-nums">{money(view.totals.monthly)}</span></span>
           <span><span className="text-gray-500">One-time</span> <span className="font-semibold tabular-nums">{money(view.totals.oneTime)}</span></span>
-          <a href="#q-sites" className="hover:underline"><span className="text-gray-500">Sites</span> <span className="font-semibold">{view.totals.sites ?? 0}</span></a>
-          <a href="#q-offers" className="hover:underline"><span className="text-gray-500">Offers</span> <span className="font-semibold">{view.lines.length}</span></a>
-          <a href="#q-discounts" className="hover:underline"><span className="text-gray-500">Discounts</span> <span className="font-semibold">{view.totals.discounts ?? 0}</span></a>
-          {view.orders && <a href="#q-orders" className="hover:underline"><span className="text-gray-500">Order</span> <span className="font-semibold">{view.orders.number}</span></a>}
+          <button type="button" onClick={() => jump('q-sites')} className="hover:underline"><span className="text-gray-500">Sites</span> <span className="font-semibold">{view.totals.sites ?? 0}</span></button>
+          <button type="button" onClick={() => jump('q-offers')} className="hover:underline"><span className="text-gray-500">Offers</span> <span className="font-semibold">{view.lines.length}</span></button>
+          <button type="button" onClick={() => jump('q-discounts')} className="hover:underline"><span className="text-gray-500">Discounts</span> <span className="font-semibold">{view.totals.discounts ?? 0}</span></button>
+          {view.orders && <button type="button" onClick={() => jump('q-orders')} className="hover:underline"><span className="text-gray-500">Order</span> <span className="font-semibold">{view.orders.number}</span></button>}
         </div>
         {view.stage === 'build' && view.lines.length > 0 && createOrders && !createOrders.ok && createOrders.why && (
           <p className="text-xs text-gray-600"><span className="font-semibold">Ready to order?</span> {createOrders.why}</p>
@@ -213,7 +220,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           <h2 className="text-base font-bold">Discounts <span className="font-normal text-gray-500">({view.discounts.length})</span></h2>
           <span className="flex gap-3 text-xs">
             {ok('Draft_Discount') && <button className="text-brand hover:underline" onClick={() => onForm('Draft_Discount', {})}>+ New discount</button>}
-            <button className="text-brand hover:underline" onClick={onManageDiscounts}>Manage</button>
+            {view.stage !== 'ordered' && <button className="text-brand hover:underline" onClick={onManageDiscounts}>Manage</button>}
           </span>
         </div>
         {view.discounts.length === 0 ? <p className="text-sm text-gray-600">No discounts on this quote.</p> : (
@@ -236,16 +243,41 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
         )}
       </section>
 
-      {/* orders, once created */}
-      {view.orders && (
-        <section id="q-orders" className="grid scroll-mt-4 gap-2" aria-label="Orders">
-          <h2 className="text-base font-bold">Orders</h2>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
-            <span>Order <span className="font-semibold">{view.orders.number}</span> with {view.orders.subOrders ?? 0} sub-order{view.orders.subOrders === 1 ? '' : 's'} · {view.orders.status}</span>
-            {ok('Submit_Orders') && next?.capability !== 'Submit_Orders' && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
-          </div>
-        </section>
-      )}
+      {/* orders, once created: the master order and each sub-order with its site, offers, prices and where it stands */}
+      {view.orders && (() => {
+        const subs = view.orders!.subs ?? [];
+        const sumM = subs.reduce((t, o) => t + (o.monthly ?? 0), 0), sumO = subs.reduce((t, o) => t + (o.oneTime ?? 0), 0);
+        const off = subs.length > 0 && (Math.abs(sumM - (view.totals.monthly ?? 0)) > 0.01 || Math.abs(sumO - (view.totals.oneTime ?? 0)) > 0.01);
+        return (
+          <section id="q-orders" className="grid scroll-mt-4 gap-2" aria-label="Orders">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold">Orders</h2>
+              {ok('Submit_Orders') && next?.capability !== 'Submit_Orders' && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
+            </div>
+            <p className="text-sm">Order <span className="font-semibold">{view.orders!.number}</span> · {view.orders!.status}{subs.length ? ` · ${subs.length} sub-order${subs.length === 1 ? '' : 's'}, ${money(sumM)} a month and ${money(sumO)} one-time` : ` · ${view.orders!.subOrders ?? 0} sub-orders`}</p>
+            {off && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="font-semibold">The quote has changed since the orders were made:</span> it shows {money(view.totals.monthly)} a month and {money(view.totals.oneTime)} one-time, the orders {money(sumM)} and {money(sumO)}. The orders are what will be submitted.</p>}
+            {subs.length > 0 && (
+              <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr><th className="px-3 py-2">Sub-order</th><th className="px-2 py-2">Site</th><th className="px-2 py-2">Offers</th><th className="px-2 py-2 text-right">Monthly</th><th className="px-2 py-2 text-right">One-time</th><th className="px-2 py-2">Status</th></tr></thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {subs.map((o) => (
+                      <tr key={o.id}>
+                        <td className="px-3 py-1.5 font-medium tabular-nums">{o.number}</td>
+                        <td className="px-2 py-1.5">{o.site ?? '—'}{o.group ? <span className="block text-xs text-gray-500">{o.group}</span> : null}</td>
+                        <td className="px-2 py-1.5 text-gray-700">{o.offers || '—'}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money(o.monthly)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money(o.oneTime)}</td>
+                        <td className="px-2 py-1.5 text-gray-700">{o.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

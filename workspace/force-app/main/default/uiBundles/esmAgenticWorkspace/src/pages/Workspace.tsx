@@ -263,6 +263,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     return () => clearTimeout(t);
   }, [view]);
 
+  // the quote's discounts are not changed once its orders exist (the orders would no longer match it)
+  const openDiscounts = () => { if (view?.stage === 'ordered') { setError('The orders have been created, so the quote\'s discounts can no longer be changed.'); return; } setDiscOpen(true); };
   const ask = (q: string) => run(() => harness.ask(quoteId, q), q);
   /** An approver's decision: the click is the decision, so it is prepared and applied in one go (the harness still checks and records it). */
   const decide = (inputs: Record<string, unknown>, label: string) => run(async () => {
@@ -341,9 +343,14 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       onApply={() => a.result?.runId && run(() => harness.apply(quoteId, a.result?.runId!))}
       onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
       onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
-      onSave={async (name, all) => { await harness.saveView(quoteId, name, a.result?.capability!, (a.result?.inputs ?? {}) as Record<string, unknown>, all); refreshViews(); }}
+      onSave={async (name, all, into) => {
+        const w = [{ capability: a.result?.capability!, inputs: (a.result?.inputs ?? {}) as Record<string, unknown> }];
+        if (into) await harness.addToArtifact(into, w); else await harness.saveArtifact(quoteId, undefined, name, w, all);
+        refreshViews();
+      }}
+      artifacts={saved.mine.map((v) => ({ id: v.id, name: v.name, widgets: v.widgets }))}
       onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
-      onManageDiscounts={() => setDiscOpen(true)} onEditLine={(id, row) => setEditing({ lineId: id, ...row })}
+      onManageDiscounts={openDiscounts} onEditLine={(id, row) => setEditing({ lineId: id, ...row })}
       onPrepareAgain={() => prepareAgain(a)}
       onChange={a.result?.canPrepareAgain && catalog.some((x) => x.name === a.result?.capability && (x.inputs ?? []).length > 0) ? () => changeRequest(a) : undefined}
       onOpenInCart={a.result?.capability === 'Add_Offer_To_Sites' && (a.result?.summary as any)?.cartId ? () => openInCart(a) : undefined} />
@@ -409,7 +416,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onEditLine={(r: QuoteLineRow) => setEditing({ lineId: r.lineId, offer: r.offer, appliesTo: r.appliesTo })}
           onPrepare={(cap, inputs, label) => (cap === 'Decide_Discount' ? decide(inputs, label) : run(() => harness.prepare(quoteId, cap, inputs), label))}
           onForm={formFor}
-          onManageDiscounts={() => setDiscOpen(true)}
+          onManageDiscounts={openDiscounts}
           onSiteSearch={(t) => setSiteSearch(t)}
           renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}
@@ -425,7 +432,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const right = (
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
-      renderAnswer={(a, q) => renderCard(a, true, q)} />
+      renderAnswer={(a, q) => renderCard(a, true, q)}
+      onSaveAll={async (answers, name, all) => {
+        await harness.saveArtifact(quoteId, undefined, name, answers.map((a) => ({ capability: a.result.capability!, inputs: (a.result.inputs ?? {}) as Record<string, unknown> })), all);
+        refreshViews();
+      }} />
   );
 
   const canvas = design && (

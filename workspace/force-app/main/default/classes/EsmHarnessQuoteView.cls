@@ -26,7 +26,7 @@ public with sharing class EsmHarnessQuoteView {
             'lines' => lines.get('rows'), 'linesTotal' => lines.get('total'),
             'sites' => sites.get('rows'), 'sitesTotal' => sites.get('total'), 'groups' => ov.get('groups'),
             'discounts' => disc.get('rows'),
-            'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders') },
+            'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders'), 'subs' => subOrders(quoteId) },
             'can' => availability(facts), 'facts' => facts };
     }
 
@@ -39,6 +39,35 @@ public with sharing class EsmHarnessQuoteView {
             Set<Id> actors = new Set<Id>{ UserInfo.getUserId() };
             for (GroupMember gm : [SELECT GroupId FROM GroupMember WHERE UserOrGroupId = :UserInfo.getUserId() AND Group.Type = 'Queue' LIMIT 50]) actors.add(gm.GroupId);
             for (ProcessInstanceWorkitem w : [SELECT ProcessInstance.TargetObjectId FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId IN :ids AND ActorId IN :actors]) out.add(w.ProcessInstance.TargetObjectId);
+        } catch (Exception e) { }
+        return out;
+    }
+
+    /** The sub-orders ESM made from the quote: one per site, with its offers, prices and where it stands (ready to submit, submitted). */
+    @TestVisible static List<Object> subOrders(String quoteId) {
+        List<Object> out = new List<Object>();
+        try {
+            List<Order> subs = [SELECT Id, OrderNumber, Status, vlocity_cmt__OrderStatus__c, vlocity_cmt__FulfilmentStatus__c, vlocity_cmt__DefaultServiceAccountId__c, vlocity_cmt__DefaultServiceAccountId__r.Name,
+                                       vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, (SELECT Product2.Name FROM OrderItems WHERE vlocity_cmt__ParentItemId__c = null)
+                                FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'SubOrder' WITH USER_MODE ORDER BY OrderNumber LIMIT 200];
+            // the site each sub-order is for: the quote's site with that service account (its name on the quote), else the account
+            Set<Id> accts = new Set<Id>();
+            for (Order o : subs) if (o.vlocity_cmt__DefaultServiceAccountId__c != null) accts.add(o.vlocity_cmt__DefaultServiceAccountId__c);
+            Map<Id, String> siteOf = new Map<Id, String>(), groupOf = new Map<Id, String>();
+            for (vlocity_cmt__QuoteMember__c m : [SELECT vlocity_cmt__ServiceAccountId__c, Name, vlocity_cmt__Title__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c
+                                                  WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__ServiceAccountId__c IN :accts WITH USER_MODE]) {
+                siteOf.put(m.vlocity_cmt__ServiceAccountId__c, m.vlocity_cmt__Title__c != null ? m.vlocity_cmt__Title__c : m.Name);
+                if (m.vlocity_cmt__QuoteGroupId__r != null) groupOf.put(m.vlocity_cmt__ServiceAccountId__c, m.vlocity_cmt__QuoteGroupId__r.Name);
+            }
+            for (Order o : subs) {
+                List<String> offers = new List<String>();
+                for (OrderItem i : o.OrderItems) if (i.Product2 != null && !offers.contains(i.Product2.Name)) offers.add(i.Product2.Name);
+                Id a = o.vlocity_cmt__DefaultServiceAccountId__c;
+                out.add(new Map<String, Object>{ 'id' => o.Id, 'number' => o.OrderNumber,
+                    'site' => a == null ? null : (siteOf.containsKey(a) ? siteOf.get(a) : o.vlocity_cmt__DefaultServiceAccountId__r.Name), 'group' => a == null ? null : groupOf.get(a),
+                    'offers' => String.join(offers, ', '), 'monthly' => o.vlocity_cmt__EffectiveRecurringTotal__c, 'oneTime' => o.vlocity_cmt__EffectiveOneTimeTotal__c,
+                    'status' => o.vlocity_cmt__OrderStatus__c != null ? o.vlocity_cmt__OrderStatus__c : o.Status, 'fulfilment' => o.vlocity_cmt__FulfilmentStatus__c });
+            }
         } catch (Exception e) { }
         return out;
     }

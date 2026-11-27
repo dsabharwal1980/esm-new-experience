@@ -23,7 +23,10 @@ type Props = {
   onManageDiscounts?: () => void;
   /** On the offers card: open a line in the working cart. */
   onEditLine?: (lineId: string, row: { offer?: string; appliesTo?: string }) => void;
-  onSave?: (name: string, allQuotes: boolean) => Promise<void> | void;
+  /** saves the answer: into a new artifact (name, for all quotes), or added to one the person already has (into) */
+  onSave?: (name: string, allQuotes: boolean, into?: string) => Promise<void> | void;
+  /** the person's artifacts on this quote, to add the answer to */
+  artifacts?: { id: string; name: string; widgets?: number }[];
   /** A row of a catalogue list that can be used on this quote (for example a cart template): prepares that change. */
   onUseRow?: (capability: string, inputs: Record<string, unknown>, label: string) => void;
   /** A prepared change: prepare it again from its record (when it is out of date) */
@@ -52,13 +55,15 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact, saveAs }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact, saveAs, artifacts }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveName, setSaveName] = useState(saveAs?.trim() || card.title);
   const [saveAll, setSaveAll] = useState(false);
+  const [into, setInto] = useState('');   // '' = a new artifact
+  const [savedTo, setSavedTo] = useState('');
   const [saved, setSaved] = useState(false);
   const [typed, setTyped] = useState('');
   const canSave = !!onSave && answer.kind === 'read' && !!result.capability && result.status !== 'Question';
@@ -76,8 +81,8 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
     <span className="flex items-center gap-2">
       {onManageDiscounts && result.capability === 'Quote_Discounts' && <button className={btn.brand + ' px-2 py-1 text-xs'} onClick={onManageDiscounts}>Manage discounts</button>}
       {canSave && (saved
-        ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />Saved</span>
-        : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Save this view: it keeps the recipe and reads the live quote each time"><Bookmark className="size-3.5" />Save view</button>)}
+        ? <span className="inline-flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="size-3.5" />{savedTo || 'Saved'}</span>
+        : <button className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-brand hover:bg-gray-50" onClick={() => setSaving(!saving)} title="Keep this answer in an artifact (a new one, or one you have): it reads the live quote each time"><Bookmark className="size-3.5" />Save to artifact</button>)}
       {answer.understood && !compact && <span className="hidden text-xs text-gray-500 sm:inline">{answer.understood.label}</span>}
       {card.hasBadge && status === 'Previewed' && result.stale ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Out of date</span> : card.hasBadge && (
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill[card.badgeVariant ?? 'info'] ?? pill.info}`}>
@@ -90,11 +95,24 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   return (
     <Card icon={isChange ? Pencil : Search} title={card.title} subtitle={!compact && card.subtitle?.trim() ? card.subtitle : undefined} actions={actions}>
       {saving && canSave && (
-        <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => { e.preventDefault(); await onSave!(saveName, saveAll); setSaving(false); setSaved(true); }}>
-          <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>
+        <form className="grid gap-2 rounded border border-blue-200 bg-blue-50/50 p-3" onSubmit={async (e) => {
+          e.preventDefault();
+          const target = (artifacts ?? []).find((a) => a.id === into);
+          await onSave!(saveName, saveAll, into || undefined);
+          setSaving(false); setSaved(true); setSavedTo(target ? `Added to ${target.name}` : `Saved as ${saveName.trim()}`);
+        }}>
+          {(artifacts ?? []).length > 0 && (
+            <label className="grid gap-1 text-xs text-gray-600">Save to
+              <select value={into} onChange={(e) => setInto(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900">
+                <option value="">A new artifact</option>
+                {(artifacts ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}{a.widgets ? ` (${a.widgets} widget${a.widgets === 1 ? '' : 's'})` : ''}</option>)}
+              </select>
+            </label>
+          )}
+          {!into && <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>}
           <div className="flex flex-wrap items-center gap-4 text-xs text-gray-700">
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} />For all my quotes</label>
-            <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setSaving(false)}>Cancel</button><button type="submit" className={btn.brand} disabled={!saveName.trim()}>Save</button></span>
+            {!into && <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} />For all my quotes</label>}
+            <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setSaving(false)}>Cancel</button><button type="submit" className={btn.brand} disabled={!into && !saveName.trim()}>{into ? 'Add' : 'Save'}</button></span>
           </div>
         </form>
       )}
