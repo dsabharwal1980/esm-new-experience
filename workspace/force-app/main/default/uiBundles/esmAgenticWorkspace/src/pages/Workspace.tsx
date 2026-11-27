@@ -410,7 +410,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
               </li>
             );
           })}
-          {(briefing?.attention ?? []).slice(0, 3).map((t) => (
+          {(briefing?.attention ?? []).filter((t) => !String(t.key ?? '').startsWith('process:')).slice(0, 3).map((t) => (
             <li key={t.key} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
               <span className="flex min-w-0 items-center gap-2 text-amber-900"><AlertTriangle className="size-4 shrink-0" />{t.title}</span>
               {t.ask && <button className={btn.neutral} disabled={busy} onClick={() => ask(t.ask!)}>Look into it</button>}
@@ -436,6 +436,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onManageDiscounts={openDiscounts}
           onSiteSearch={(t) => setSiteSearch(t)}
           siteFilter={siteFilter} onSiteFilter={setSiteFilter} siteBusy={siteBusy}
+          onProcess={() => toCanvas(() => harness.read(quoteId, 'Process_Insights', { scope: 'This quote' }), 'How the quote is moving')}
           renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}
           onDiscard={(a) => run(() => harness.discard(quoteId, a.result.runId!))}

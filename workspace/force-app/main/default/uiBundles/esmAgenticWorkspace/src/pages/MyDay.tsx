@@ -5,6 +5,7 @@ import AskBox from './AskBox';
 import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
+import ProcessCard from './ProcessCard';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -188,6 +189,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
           </li>
         ))}
       </ol>
+      <ProcessCard onOpenQuote={(id) => onOpen({ quoteId: id })} />
       </>)}
       <AskBox hideWhenPanelOpen placeholder={docView ? 'Ask about a quote' : 'Ask about a quote, for example "What needs attention on Northgate?"'} onAsk={(q) => { setOpenRight((n) => n + 1); ask(q); }}
         suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []} />

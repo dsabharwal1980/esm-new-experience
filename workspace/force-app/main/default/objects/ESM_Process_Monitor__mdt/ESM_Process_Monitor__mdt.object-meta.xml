@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Process Monitor</label>
+    <pluralLabel>ESM Process Monitors</pluralLabel>
+    <description>A watch over the quote-to-order event log (for example approvals waiting too long, rework, discounts applied without approval, steps out of the usual order). Findings appear on My day and in What needs attention.</description>
+    <visibility>Public</visibility>
+</CustomObject>

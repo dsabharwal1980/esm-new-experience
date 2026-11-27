@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>ESM Process Event</label>
+    <pluralLabel>ESM Process Events</pluralLabel>
+    <description>The quote-to-order event log: one row per step of a quote's journey (harness changes, ESM history, and later workflow steps), with when it happened and who did it. The shape Apromore imports (case, activity, time, resource).</description>
+    <nameField><label>Event</label><type>AutoNumber</type><displayFormat>PE-{000000}</displayFormat></nameField>
+    <deploymentStatus>Deployed</deploymentStatus>
+    <sharingModel>Read</sharingModel>
+    <externalSharingModel>Private</externalSharingModel>
+    <enableReports>true</enableReports>
+    <enableSearch>false</enableSearch>
+    <enableActivities>false</enableActivities>
+    <enableHistory>false</enableHistory>
+    <enableFeeds>false</enableFeeds>
+    <enableBulkApi>true</enableBulkApi>
+    <enableSharing>true</enableSharing>
+    <enableStreamingApi>true</enableStreamingApi>
+</CustomObject>

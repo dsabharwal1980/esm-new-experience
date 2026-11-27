@@ -35,6 +35,9 @@ global with sharing class EsmHarnessApi {
             if (method == 'GET') {
                 if (a == 'quotes') return quotes(params.get('search'));
                 if (a == 'inbox') return inbox();
+                if (a == 'process') { Map<String, Object> o = EsmProcessInsights.overview(String.isBlank(params.get('quoteId')) ? null : (Id) params.get('quoteId')); return o; }
+                if (a == 'eventlog') return EsmProcessInsights.export(String.isBlank(params.get('quoteId')) ? null : (Id) params.get('quoteId'), params.get('format') == 'csv' ? 'csv' : 'xes',
+                    String.isBlank(params.get('since')) ? null : Datetime.valueOfGmt(params.get('since') + ' 00:00:00'));
                 if (a == 'me') return me();
                 if (a == 'views') return EsmHarnessViews.all(params.get('quoteId'));
                 if (a == 'people') return EsmHarnessViews.people(params.get('search'));
@@ -72,6 +75,7 @@ global with sharing class EsmHarnessApi {
                 }
                 if (a == 'chooseoption') return EsmHarnessOptions.choose(str(body.get('group')), (Id) str(body.get('runId')), new EsmHarness.Context(quoteId, 'IDE', SURFACE));
                 if (a == 'prep') return EsmHarnessPrep.run(String.isBlank(quoteId) ? null : (Id) quoteId);
+                if (a == 'processbackfill') return new Map<String, Object>{ 'jobId' => EsmProcessLog.startBackfill(String.isBlank(quoteId) ? null : (Id) quoteId) };
                 if (a == 'tidycarts') return EsmHarnessCarts.tidy(String.isBlank(quoteId) ? null : (Id) quoteId);
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
                 if (a == 'shareview') { List<String> w = new List<String>(); if (body.get('with') instanceof List<Object>) for (Object x : (List<Object>) body.get('with')) w.add(String.valueOf(x)); return EsmHarnessViews.shareWith((Id) str(body.get('id')), w); }
@@ -227,10 +231,13 @@ global with sharing class EsmHarnessApi {
                 }
         } catch (Exception e) { }   // approvals are an extra: My day still opens without them
 
-        // the defined quote checks that flag something
+        // the defined quote checks that flag something, and the process monitors (for all the quotes in one go)
+        Map<Id, List<Object>> process = new Map<Id, List<Object>>();
+        try { process = EsmProcessInsights.findingsFor(quotes.keySet()); } catch (Exception e) { }
+        EsmHarnessEsm.skipProcess = true;
         for (Quote q : quotes.values()) {
             try {
-                Map<String, Object> at = EsmHarnessEsm.svc.attention(q.Id);
+                Map<String, Object> at = EsmHarnessEsm.withProcess(q.Id, EsmHarnessEsm.svc.attention(q.Id), process);
                 if (at.get('items') instanceof List<Object>) for (Object o : (List<Object>) at.get('items')) {
                     Map<String, Object> m = (Map<String, Object>) o;
                     items.add(item(q, 'attention', str(m.get('title')), null, null, m.get('ask') == null ? 'What needs attention?' : str(m.get('ask')), null));
@@ -238,6 +245,7 @@ global with sharing class EsmHarnessApi {
                 }
             } catch (Exception e) { }
         }
+        EsmHarnessEsm.skipProcess = false;
         List<Object> mine = new List<Object>();
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
             'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0,

@@ -24,7 +24,22 @@ public virtual with sharing class EsmHarnessEsm {
     public virtual List<Map<String, Object>> promotionsFor(Set<String> offerNames) { return EsmCwPromotions.available(offerNames); }
     public virtual List<Map<String, Object>> templates(String quoteId, String words) { return String.isBlank(words) ? EsmCwTemplates.all(quoteId) : EsmCwTemplates.search(quoteId, words); }
     public virtual Map<String, Object> customer(String quoteId, String product) { return EsmQuoteSetup.account(quoteId, product); }
-    public virtual Map<String, Object> attention(String quoteId) { return EsmCoworkerApi.insights(quoteId); }
+    /** What needs attention: the defined quote checks, and the process monitors over the event log (EsmProcessInsights). */
+    public virtual Map<String, Object> attention(String quoteId) { return skipProcess ? EsmCoworkerApi.insights(quoteId) : withProcess(quoteId, EsmCoworkerApi.insights(quoteId), null); }
+    /** Set while many quotes are checked at once: the process findings are then added in one go (EsmProcessInsights.findingsFor). */
+    public static Boolean skipProcess = false;
+    /** Adds the process monitors' findings to a quote's check results (precomputed for many quotes when given). */
+    public static Map<String, Object> withProcess(String quoteId, Map<String, Object> r, Map<Id, List<Object>> pre) {
+        try {
+            List<Object> f = pre != null ? (pre.containsKey((Id) quoteId) ? pre.get((Id) quoteId) : new List<Object>()) : EsmProcessInsights.findings((Id) quoteId);
+            if (f.isEmpty()) return r;
+            Map<String, Object> out = r == null ? new Map<String, Object>() : new Map<String, Object>(r);
+            List<Object> items = out.get('items') instanceof List<Object> ? new List<Object>((List<Object>) out.get('items')) : new List<Object>();
+            items.addAll(f);
+            out.put('items', items); out.put('count', items.size());
+            return out;
+        } catch (Exception e) { return r; }
+    }
     public virtual Map<String, Object> matchPromotion(String words, String offer) { return EsmCwPromotions.match(words, offer); }
     public virtual String promotionNames(List<Map<String, Object>> ps) { return EsmCwPromotions.names(ps); }
     public virtual Map<String, Object> eligible(String quoteId, List<String> memberIds, List<String> groupIds, String productCode) {

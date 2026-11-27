@@ -76,6 +76,10 @@ export type SiteRowLite = { id: string; name: string; street?: string; city?: st
 
 /* ---------- calls ---------- */
 export const harness = {
+  /** How quotes move from start to order, from the quote-to-order event log (one quote, or all the person's quotes). */
+  process: (quoteId?: string) => call<ProcessOverview>('GET', `/process?quoteId=${quoteId ?? ''}`),
+  /** The event log for Apromore: XES (its import format) or CSV. */
+  eventLog: (format: 'xes' | 'csv', quoteId?: string) => call<{ fileName: string; mime: string; content: string; events: number; cases?: number }>('GET', `/eventlog?format=${format}&quoteId=${quoteId ?? ''}`),
   /** The promotions ESM applies to an offer (the same rule a prepared change is checked with). */
   promotionsFor: (offer: string) => call<{ rows: { name: string; description?: string }[] }>('GET', `/promotionsfor?offer=${encodeURIComponent(offer)}`).then((r) => r.rows),
   /** Where each step of a document plan stands, from the quote's change record (applied anywhere counts). */
@@ -135,6 +139,11 @@ export const harness = {
 /** Statuses where ESM is still working in the background: the screen follows them. */
 export const WORKING = new Set(['Preparing', 'Applying', 'Undoing']);
 
+export type ProcessFinding = { key: string; title: string; count: number; severity?: string; details?: string[] };
+export type ProcessOverview = { quotes: number; events: number; ordered: number; offPath: number; medianToOrder?: string | null; medianToFirstOffer?: string | null; medianApproval?: string | null;
+  routes: { name: string; value: string }[]; slowest: { name: string; value: string }[]; offPathQuotes: { name: string; detail: string; quoteId: string }[];
+  autonomy: { rows: { name: string; detail: string; prepared: number; appliedPct: number; discardedPct: number }[]; whatIf: string };
+  findings?: ProcessFinding[]; note: string };
 export type Me = { name: string; title?: string; email?: string; initials: string; mode: string };
 export type PlanStep = { capability: string; label: string; inputs: Record<string, unknown>; why?: string };
 export type Plan = { fileName?: string; customer?: string | null; sites: number; incomplete: number; groups: { name: string; sites: number }[]; steps: PlanStep[]; lead: string };
@@ -164,4 +173,5 @@ export type QuoteView = {
   discounts: QuoteDiscountRow[];
   orders?: { number: string; status?: string; subOrders?: number; subs?: { id: string; number: string; site?: string; group?: string; offers?: string; monthly?: number; oneTime?: number; status?: string; fulfilment?: string }[] } | null;
   can: Can;
+  process?: ProcessFinding[];
 };

@@ -21,6 +21,7 @@ type Props = {
   onManageDiscounts: () => void;
   onSiteSearch: (text: string) => void;
   siteFilter?: SiteFilter; onSiteFilter?: (f: SiteFilter) => void; siteBusy?: boolean;
+  onProcess?: () => void;
   /** the full card of a waiting change, with all its buttons (Apply, Change, Open in working cart, Prepare again, Discard, answers) */
   renderCard: (a: Answer) => React.ReactNode;
   onApply: (a: Answer) => void;
@@ -49,7 +50,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -156,6 +157,13 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
         )}
         {view.stage === 'ready' && (planLeft ?? 0) > 0 && <p className="text-xs text-gray-700"><span className="font-semibold">Not yet:</span> the plan from the document has {planLeft} step{planLeft === 1 ? '' : 's'} left; do or skip {planLeft === 1 ? 'it' : 'them'} first.</p>}
         {view.stage === 'ready' && !((planLeft ?? 0) > 0) && <p className="text-xs text-green-800">Everything is in place: create the orders when the customer has agreed.</p>}
+        {(view.process ?? []).length > 0 && (
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" aria-label="How this quote is moving">
+            <span className="font-semibold">How this quote is moving:</span>
+            <span className="min-w-0 flex-1">{view.process!.map((f) => `${f.title}${f.details?.[0] ? ` (${f.details[0]}${(f.details.length ?? 0) > 1 ? ` and ${f.details.length - 1} more` : ''})` : ''}`).join(' · ')}</span>
+            {onProcess && <button className="shrink-0 font-medium text-brand hover:underline" onClick={onProcess}>Details</button>}
+          </div>
+        )}
       </header>
 
       {/* changes waiting: each once, with the same choices every time */}

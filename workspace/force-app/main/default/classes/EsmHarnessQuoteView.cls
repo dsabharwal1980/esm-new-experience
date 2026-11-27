@@ -30,7 +30,12 @@ public with sharing class EsmHarnessQuoteView {
             'siteFilters' => EsmHA_Quote.siteFilters(quoteId, (List<Object>) ov.get('groups')),
             'discounts' => disc.get('rows'),
             'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders'), 'subs' => subOrders(quoteId) },
-            'can' => availability(facts), 'facts' => facts };
+            'can' => availability(facts), 'facts' => facts, 'process' => processFindings(quoteId) };
+    }
+
+    /** What the process monitors found on this quote (approvals waiting, rework, steps out of the usual order). */
+    static List<Object> processFindings(String quoteId) {
+        try { return EsmProcessInsights.findings((Id) quoteId); } catch (Exception e) { return new List<Object>(); }
     }
 
     /** The discounts whose ESM approval is assigned to this person, or to a queue they are in. */

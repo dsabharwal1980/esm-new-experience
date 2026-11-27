@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Steps out of the usual order</label>
+    <protected>false</protected>
+    <values><field>Op__c</field><value xsi:type="xsd:string">offPath</value></values>
+    <values><field>Description__c</field><value xsi:type="xsd:string">The quote went off the usual route: deal, sites, offers, prices and discounts, approvals, orders created, orders submitted.</value></values>
+    <values><field>Message__c</field><value xsi:type="xsd:string">{n} step out of the usual order</value></values>
+    <values><field>Threshold__c</field><value xsi:type="xsd:double">0</value></values>
+    <values><field>Severity__c</field><value xsi:type="xsd:string">Warn</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">40</value></values>
+</CustomMetadata>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Approvals waiting too long</label>
+    <protected>false</protected>
+    <values><field>Op__c</field><value xsi:type="xsd:string">approvalWait</value></values>
+    <values><field>Description__c</field><value xsi:type="xsd:string">A discount has waited for approval for more than the threshold (days).</value></values>
+    <values><field>Message__c</field><value xsi:type="xsd:string">{n} discount approval waiting more than {t} days</value></values>
+    <values><field>Threshold__c</field><value xsi:type="xsd:double">2</value></values>
+    <values><field>Severity__c</field><value xsi:type="xsd:string">Warn</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">10</value></values>
+</CustomMetadata>
