@@ -46,7 +46,11 @@ public with sharing class EsmHarnessView {
             }
             // figures first (numbers and money), then short facts; a count the list already shows, or a word the person chose (such as "by group"), is not repeated
             Map<String, Object> asked = r.get('inputs') instanceof Map<String, Object> ? (Map<String, Object>) r.get('inputs') : new Map<String, Object>();
-            for (String k : numbers) if (c.stats.size() < TOP && dec(d.get(k)) != 0 && !(rows0 != null && (k == 'total' || k == 'count') && dec(d.get(k)) == rows0.size())) stat(c, words(k), value(k, d.get(k)), null);
+            // money first: a total is the first thing a seller looks for
+            List<String> money = new List<String>(), other = new List<String>();
+            for (String k : numbers) { String l = k.toLowerCase(); if (l.contains('total') || l.contains('monthly') || l.contains('recurring') || l.contains('onetime')) money.add(k); else other.add(k); }
+            numbers = money; numbers.addAll(other);
+            for (String k : numbers) if (c.stats.size() < TOP && !(rows0 != null && k.toLowerCase() == 'shown') && dec(d.get(k)) != 0 && !(rows0 != null && (k == 'total' || k == 'count') && dec(d.get(k)) == rows0.size())) stat(c, words(k), value(k, d.get(k)), null);
             for (String k : texts) if (c.stats.size() < TOP && !asked.containsKey(k)) stat(c, words(k), value(k, d.get(k)), null);
             if (breakdown != null) breakdownItems(c, words(breakdownKey), breakdown);
             if (rows0 != null) listItems(c, listKey == 'rows' ? '' : words(listKey), rows0);
@@ -343,7 +347,7 @@ public with sharing class EsmHarnessView {
             String name = first(m, NAME_KEYS), detail = first(m, DETAIL_KEYS), val = null;
             for (String k : m.keySet()) if (MONEY.contains(k.toLowerCase()) && m.get(k) != null) { val = value(k, m.get(k)); break; }
             if (val == null && m.get('count') != null) val = value('count', m.get('count'));
-            if (val == null && m.get('sites') != null && scalar(m.get('sites'))) val = value('sites', m.get('sites')) + ' sites';
+            if (val == null && m.get('sites') != null && scalar(m.get('sites'))) val = value('sites', m.get('sites')) + (String.valueOf(m.get('sites')) == '1' ? ' site' : ' sites');
             if (val != null && name != null && name.contains(val)) val = null;   // the number is already in the title
             item(c, 'utility:record', 'primary', name == null ? title : name, detail, val);
             n++;
@@ -444,8 +448,11 @@ public with sharing class EsmHarnessView {
         return null;
     }
     /** "oneTimeTotal" -> "One time total" */
+    // field names said the way a seller says them
+    static final Map<String, String> SAID = new Map<String, String>{ 'rootlines' => 'Offers', 'recurringtotal' => 'Monthly', 'onetimetotal' => 'One-time', 'notchecked' => 'Not checked' };
     @TestVisible static String words(String key) {
         if (String.isBlank(key)) return '';
+        if (SAID.containsKey(key.toLowerCase())) return SAID.get(key.toLowerCase());
         String w = key.replaceAll('([a-z0-9])([A-Z])', '$1 $2').replace('_', ' ').toLowerCase();
         return w.left(1).toUpperCase() + w.substring(1);
     }

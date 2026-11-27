@@ -65,7 +65,9 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   const status = result.status ?? '';
   const question = status === 'Question' ? result.questions?.[0] : undefined;
   const working = WORKING.has(status);
-  const link = compact ? undefined : card.buttons?.find((b) => b.isLink);
+  // a link to the quote the person is already on is left out
+  const here = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('quoteId') : null;
+  const link = compact ? undefined : card.buttons?.find((b) => b.isLink && !(here && (b.url ?? '').includes(here)));
   const isChange = answer.kind === 'change' || !!result.runId;
   const rowAction = answer.kind === 'read' && result.capability ? ROW_ACTION[result.capability] : undefined;
   const callout = box[card.calloutVariant ?? 'info'] ?? box.info;

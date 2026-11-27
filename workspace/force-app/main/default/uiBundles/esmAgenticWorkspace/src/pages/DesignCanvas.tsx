@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUp, Bookmark, Eye, Loader2, Pencil, PenTool, Share2, Sparkles, X } from 'lucide-react';
 import HarnessCard from './HarnessCard';
 import { btn } from './ui';
@@ -39,10 +39,16 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
     setSaving(true); setNote('');
     try {
       const v = await harness.saveArtifact(quoteId, design.id, name.trim(), design.widgets.map((w) => ({ capability: w.result.capability!, inputs: (w.result.inputs ?? {}) as Record<string, unknown> })), allQuotes);
-      onChange({ ...design, id: v.id, name: name.trim() }); onSaved(v.id); setNaming(null);
+      onChange({ ...design, id: v.id, name: name.trim() }); onSaved(v.id); setNaming(null); setSavedShape(shape({ ...design, name: name.trim() }));
       setNote(`Saved as "${name.trim()}" under Your artifacts. It rebuilds from the live quote each time you open it.`);
     } catch (e: any) { setNote(String(e.message ?? e)); } finally { setSaving(false); }
   };
+  // what was last saved, so leaving with unsaved work asks first (a new canvas with widgets, or changes since the last save)
+  const shape = (d: Design) => JSON.stringify({ n: d.name, w: d.widgets.map((w) => [w.result.capability, w.result.inputs]) });
+  const [savedShape, setSavedShape] = useState<string | null>(design.id ? shape(design) : null);
+  useEffect(() => { if (design.id && savedShape === null) setSavedShape(shape(design)); }, [design.id]);
+  const unsaved = design.mode !== 'preview' && design.widgets.length > 0 && (!design.id || (savedShape !== null && savedShape !== shape(design)));
+  const leave = () => { if (unsaved && !window.confirm(design.id ? 'Leave without saving your changes to this artifact?' : 'Leave without saving this artifact? Its widgets will be lost.')) return; onExit(); };
   const onSave = () => (design.id && !untitled ? save() : setNaming({ name: untitled ? suggested() : design.name, all: false }));
   return (
     <div className="grid h-full min-h-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0">
@@ -50,7 +56,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
       <div>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <span className="flex items-center gap-3">
-          <button onClick={onExit} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />{exitLabel ?? 'Exit'}</button>
+          <button onClick={leave} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />{exitLabel ?? 'Exit'}</button>
           {/* one canvas: editable while you build; once saved, see it as the people you share it with will (read-only), and go back to edit */}
           {editing && design.id && <button onClick={() => onChange({ ...design, mode: 'preview' })} className="inline-flex items-center gap-1 text-sm text-brand hover:underline"><Eye className="size-3.5" />View as others see it</button>}
           {!editing && !design.shared && design.id && <button onClick={() => onChange({ ...design, mode: 'design' })} className="inline-flex items-center gap-1 text-sm text-brand hover:underline"><PenTool className="size-3.5" />Edit</button>}
