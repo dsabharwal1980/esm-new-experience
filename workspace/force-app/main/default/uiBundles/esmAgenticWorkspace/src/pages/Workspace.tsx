@@ -436,6 +436,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onManageDiscounts={openDiscounts}
           onSiteSearch={(t) => setSiteSearch(t)}
           siteFilter={siteFilter} onSiteFilter={setSiteFilter} siteBusy={siteBusy}
+          onWorkflowPrepare={(w) => run(() => harness.workflowPrepare(w.id), w.next?.label ?? 'Prepare the result')} onReload={() => loadView()}
           onProcess={() => toCanvas(() => harness.read(quoteId, 'Process_Insights', { scope: 'This quote' }), 'How the quote is moving')}
           renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}

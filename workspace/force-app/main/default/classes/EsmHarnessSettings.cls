@@ -11,12 +11,19 @@ public with sharing class EsmHarnessSettings {
     public String postcodePattern;
     public String currencyCode;
     public String workspaceUrl;
+    /** How workflows reach Agentforce Operations: Stand-in (in org, until the tenant is connected), API, Email or Flow. */
+    public String workflowChannel = 'Stand-in';
+    public String workflowEndpoint;
+    public String workflowIntakeEmail;
+    /** Quotes above this monthly total need bid governance before orders. */
+    public Decimal governanceOver = 10000;
 
     @TestVisible static EsmHarnessSettings cached;
     public static EsmHarnessSettings get() {
         if (cached != null) return cached;
         EsmHarnessSettings s = new EsmHarnessSettings();
-        List<ESM_Harness_Setting__mdt> rs = [SELECT Authority_Percent__c, Graduate_After__c, Preview_Hours__c, Max_Edit_Lines__c, Batch_Apply_Over__c, Postcode_Pattern__c, Currency_Code__c, Workspace_Url__c
+        List<ESM_Harness_Setting__mdt> rs = [SELECT Authority_Percent__c, Graduate_After__c, Preview_Hours__c, Max_Edit_Lines__c, Batch_Apply_Over__c, Postcode_Pattern__c, Currency_Code__c, Workspace_Url__c,
+                                                    Workflow_Channel__c, Workflow_Endpoint__c, Workflow_Intake_Email__c, Governance_Over__c
                                              FROM ESM_Harness_Setting__mdt WHERE DeveloperName = 'Default' LIMIT 1];
         if (!rs.isEmpty()) {
             ESM_Harness_Setting__mdt r = rs[0];
@@ -28,6 +35,10 @@ public with sharing class EsmHarnessSettings {
             s.postcodePattern = r.Postcode_Pattern__c;
             s.currencyCode = r.Currency_Code__c;
             s.workspaceUrl = r.Workspace_Url__c;
+            if (String.isNotBlank(r.Workflow_Channel__c)) s.workflowChannel = r.Workflow_Channel__c;
+            s.workflowEndpoint = r.Workflow_Endpoint__c;
+            s.workflowIntakeEmail = r.Workflow_Intake_Email__c;
+            if (r.Governance_Over__c != null) s.governanceOver = r.Governance_Over__c;
         }
         if (String.isBlank(s.currencyCode)) s.currencyCode = UserInfo.getDefaultCurrency();
         cached = s;

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Start a workflow</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Starts a workflow around the quote with Agentforce Operations (or the in-org stand-in until it is connected): missing site details from the customer, a site survey, bid governance sign-offs, an approval escalation, or a Mismatch follow-up. Shows exactly what will be sent and to whom; its results come back as changes for you to apply. Undo cancels it.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "blueprint", "type": "text", "required": true, "description": "Which workflow", "options": ["Missing site details", "Site survey", "Bid governance", "Approval escalation", "Mismatch follow-up"]}, {"name": "sites", "type": "text", "description": "For a site survey: which sites (empty: those with no access check or copper only)"}, {"name": "discount", "type": "text", "description": "For an approval escalation: the discount (empty: the one waiting longest)"}, {"name": "source", "type": "text", "description": "The change it follows on (found when empty)"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "preview", "input": {"blueprint": "${inputs.blueprint}", "sites": "${inputs.sites}", "discount": "${inputs.discount}", "source": "${inputs.source}", "selection": "${selection}"}, "output": "preview", "label": "What will be sent"}, {"stage": "apply", "kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "start", "input": {"preview": "${preview}", "runId": "${runId}"}, "output": "started", "label": "The workflow starts", "undo": {"kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "cancel", "input": {"workflowId": "${started.workflowId}"}}}, {"stage": "verify", "kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "verifyStarted", "input": {"workflowId": "${started.workflowId}"}, "output": "readBack"}]</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">40</value>
+    </values>
+</CustomMetadata>

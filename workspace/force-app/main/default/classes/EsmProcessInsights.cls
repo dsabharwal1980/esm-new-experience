@@ -39,13 +39,16 @@ public with sharing class EsmProcessInsights {
     /* ================================================================== monitors (findings for What needs attention and My day) */
 
     /** Findings for one quote, in the shape of the quote checks: key, title, ask, count. */
-    public static List<Object> findings(Id quoteId) {
-        Map<Id, List<Object>> m = findingsFor(new Set<Id>{ quoteId });
+    public static List<Object> findings(Id quoteId) { return findings(quoteId, null); }
+    /** isOrdered when the caller knows it already (saves a query). */
+    public static List<Object> findings(Id quoteId, Boolean isOrdered) {
+        Map<Id, List<Object>> m = findingsFor(new Set<Id>{ quoteId }, isOrdered == null ? null : (isOrdered ? new Set<Id>{ quoteId } : new Set<Id>()));
         return m.containsKey(quoteId) ? m.get(quoteId) : new List<Object>();
     }
 
     /** Findings for several quotes at once (a fixed number of queries, whatever the number of quotes). */
-    public static Map<Id, List<Object>> findingsFor(Set<Id> quoteIds) {
+    public static Map<Id, List<Object>> findingsFor(Set<Id> quoteIds) { return findingsFor(quoteIds, null); }
+    public static Map<Id, List<Object>> findingsFor(Set<Id> quoteIds, Set<Id> knownOrdered) {
         Map<Id, List<Object>> out = new Map<Id, List<Object>>();
         List<ESM_Process_Monitor__mdt> ms = monitors();
         if (ms.isEmpty() || quoteIds.isEmpty()) return out;
@@ -69,12 +72,13 @@ public with sharing class EsmProcessInsights {
                 vlocity_cmt__QuoteDiscount__c d = ds.get(p.TargetObjectId);
                 if (waited > threshold.get('approvalWait')) add(waiting, d.vlocity_cmt__QuoteId__c, d.Name + ': waiting ' + waited.stripTrailingZeros().toPlainString() + ' days');
             }
+        Set<Id> orderedNow = knownOrdered != null ? knownOrdered : orderedQuotes(quoteIds);
         for (Id q : quoteIds) {
             List<Object> items = new List<Object>();
             List<Ev> qe = evs.containsKey(q) ? evs.get(q) : new List<Ev>();
             for (ESM_Process_Monitor__mdt m : ms) {
                 List<String> hits = m.Op__c == 'approvalWait' ? waiting.get(q) : m.Op__c == 'discountWithoutApproval' ? unapproved.get(q)
-                    : m.Op__c == 'rework' ? rework(qe) : m.Op__c == 'offPath' ? offPath(qe) : null;
+                    : m.Op__c == 'rework' ? rework(qe) : m.Op__c == 'offPath' ? offPath(qe, orderedNow.contains(q)) : null;
                 if (hits == null || hits.isEmpty()) continue;
                 Integer n = hits.size();
                 String title = (m.Message__c == null ? m.Label : m.Message__c).replace('{n}', String.valueOf(n)).replace('{t}', m.Threshold__c == null ? '' : m.Threshold__c.stripTrailingZeros().toPlainString());
@@ -113,7 +117,9 @@ public with sharing class EsmProcessInsights {
      * The happy-path check. After the orders are created only order steps belong; a change of an earlier stage, or an approval
      * decided after the orders, is out of order. Offers added while the quote had no sites are out of order too.
      */
-    @TestVisible static List<String> offPath(List<Ev> evs) {
+    @TestVisible static List<String> offPath(List<Ev> evs) { return offPath(evs, true); }
+    /** stillOrdered: whether the quote has its orders now (orders that were removed do not make later steps out of order). */
+    static List<String> offPath(List<Ev> evs, Boolean stillOrdered) {
         List<String> out = new List<String>();
         Datetime ordered = null; Boolean sites = false;
         for (Ev e : evs) {
@@ -121,7 +127,7 @@ public with sharing class EsmProcessInsights {
             Integer s = EsmProcessLog.stageNo(e.stage);
             if (e.stage == 'Sites') sites = true;
             if (e.stage == 'Offers' && !sites && e.source == 'Harness') out.add(e.activity + ' before the quote had sites on ' + fmt(e.at()));
-            if (ordered != null && s != null && s < 6) out.add(e.activity + (e.detail == null || e.source == 'Harness' ? '' : ' (' + e.detail + ')') + ' after the orders were created on ' + fmt(e.at()));
+            if (stillOrdered && ordered != null && s != null && s < 6) out.add(e.activity + (e.detail == null || e.source == 'Harness' ? '' : ' (' + e.detail + ')') + ' after the orders were created on ' + fmt(e.at()));
             if (e.stage == 'Orders created' && ordered == null) ordered = e.at();
         }
         return out;
@@ -138,6 +144,7 @@ public with sharing class EsmProcessInsights {
         List<Decimal> toOrder = new List<Decimal>(), toFirstOffer = new List<Decimal>(), approvalWaits = new List<Decimal>();
         Integer ordered = 0, off = 0;
         List<Object> offRows = new List<Object>();
+        Set<Id> orderedNow = orderedQuotes(byQuote.keySet());
         for (Id q : byQuote.keySet()) {
             List<String> path = new List<String>(); Datetime start = null, firstOffer = null, orders = null, submitted = null;
             for (Ev e : byQuote.get(q)) {
@@ -153,7 +160,7 @@ public with sharing class EsmProcessInsights {
             if (String.isNotBlank(key)) routes.put(key, (routes.containsKey(key) ? routes.get(key) : 0) + 1);
             if (start != null && firstOffer != null) toFirstOffer.add(hours(start, firstOffer));
             if (start != null && orders != null) { toOrder.add(hours(start, orders)); ordered++; }
-            List<String> o = offPath(byQuote.get(q));
+            List<String> o = offPath(byQuote.get(q), orderedNow.contains(q));
             if (!o.isEmpty()) { off++; if (offRows.size() < 8) offRows.add(new Map<String, Object>{ 'name' => names.get(q), 'detail' => o[0] + (o.size() > 1 ? ' · and ' + (o.size() - 1) + ' more' : ''), 'quoteId' => q }); }
         }
         List<Object> routeRows = new List<Object>();
@@ -271,6 +278,14 @@ public with sharing class EsmProcessInsights {
             + '<string key="source" value="' + xml(e.source) + '"/>' + (e.outcome == null ? '' : '<string key="outcome" value="' + xml(e.outcome) + '"/>') + '</event>';
     }
 
+    /** The quotes that have their orders now. */
+    static Set<Id> orderedQuotes(Set<Id> quoteIds) {
+        Set<Id> out = new Set<Id>();
+        if (quoteIds.isEmpty()) return out;
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteId__c q FROM Order WHERE vlocity_cmt__QuoteId__c IN :quoteIds AND RecordType.DeveloperName = 'MasterOrder' WITH USER_MODE GROUP BY vlocity_cmt__QuoteId__c]) out.add((Id) ar.get('q'));
+        return out;
+    }
+
     /* ================================================================== helpers */
     static Decimal hours(Datetime a, Datetime b) { return a == null || b == null ? 0 : Decimal.valueOf(b.getTime() - a.getTime()) / 3600000; }
     @TestVisible static Decimal median(List<Decimal> xs) {
@@ -278,6 +293,7 @@ public with sharing class EsmProcessInsights {
         List<Decimal> s = xs.clone(); s.sort(); Integer n = s.size();
         return Math.mod(n, 2) == 1 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
     }
+    public static String durText(Decimal h) { return dur(h); }
     @TestVisible static String dur(Decimal h) {
         if (h == null) return null;
         if (h < 1) return Math.max(1, (h * 60).round(System.RoundingMode.HALF_UP).intValue()) + ' min';

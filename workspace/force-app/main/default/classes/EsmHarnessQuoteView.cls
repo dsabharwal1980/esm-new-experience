@@ -20,22 +20,47 @@ public with sharing class EsmHarnessQuoteView {
         Integer shown = lines.get('rows') instanceof List<Object> ? ((List<Object>) lines.get('rows')).size() : 0;
         if (shown > (Integer) ov.get('rootLines')) ov.put('rootLines', shown);
         Map<String, Object> facts = facts(ov, (List<Object>) disc.get('rows'), promotions);
+        Map<String, Object> can = availability(facts);
+        Map<String, Object> nextBtn = next(facts);
+        try { EsmWorkflows.knownMonthly((Id) quoteId, EsmHarness.toDecimal(ov.get('recurringTotal'))); } catch (Exception e) { }
+        Map<String, Object> wfs = workflows(quoteId);
+        Boolean isOrdered = facts.get('stage') == 'ordered';
+        put(can, 'Start_Workflow', true, null);
+        put(can, 'Cancel_Workflow', true, null);
+        put(can, 'Record_Access_Result', !isOrdered, 'The orders have been created, so the quote can no longer be changed.');
+        // bid governance: a large quote needs its sign-offs before the orders; the main button starts them, or the quote waits for them
+        Map<String, Object> gov = wfs == null ? null : (Map<String, Object>) wfs.get('governance');
+        if (gov != null && gov.get('ok') != true && !isOrdered) {
+            Map<String, Object> co = (Map<String, Object>) can.get('Create_Orders');
+            if (co.get('ok') == true) { put(can, 'Create_Orders', false, String.valueOf(gov.get('message'))); facts.put('stage', 'build'); }
+            if (String.valueOf(nextBtn?.get('capability')) == 'Create_Orders' || co.get('ok') == true)
+                nextBtn = gov.get('state') == 'Not started' || gov.get('state') == 'Declined'
+                    ? new Map<String, Object>{ 'label' => 'Start bid governance', 'capability' => 'Start_Workflow', 'inputs' => new Map<String, Object>{ 'blueprint' => 'Bid governance' } } : null;
+        }
         return new Map<String, Object>{
             'quote' => new Map<String, Object>{ 'id' => ov.get('quoteId'), 'name' => ov.get('quoteName'), 'account' => ov.get('account'), 'status' => ov.get('status') },
             'totals' => new Map<String, Object>{ 'monthly' => ov.get('recurringTotal'), 'oneTime' => ov.get('oneTimeTotal'), 'sites' => ov.get('sites'), 'groups' => ((List<Object>) ov.get('groups')).size(), 'discounts' => ov.get('discounts') },
-            'path' => EsmHarnessApi.path(ov), 'stage' => facts.get('stage'), 'next' => next(facts),
+            'path' => EsmHarnessApi.path(ov), 'stage' => facts.get('stage'), 'next' => nextBtn,
             'waiting' => waiting(quoteId),
             'lines' => lines.get('rows'), 'linesTotal' => lines.get('total'),
             'sites' => sites.get('rows'), 'sitesTotal' => sites.get('total'), 'groups' => ov.get('groups'),
             'siteFilters' => EsmHA_Quote.siteFilters(quoteId, (List<Object>) ov.get('groups')),
             'discounts' => disc.get('rows'),
             'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders'), 'subs' => subOrders(quoteId) },
-            'can' => availability(facts), 'facts' => facts, 'process' => processFindings(quoteId) };
+            'can' => can, 'facts' => facts, 'process' => processFindings(quoteId, ov.get('masterOrder') != null), 'workflows' => wfs };
+    }
+
+    /** The workflows around the quote (an escalation whose approval was decided closes itself first). */
+    static Map<String, Object> workflows(String quoteId) {
+        try {
+            EsmWorkflows.closeDecidedEscalations((Id) quoteId);
+            return new Map<String, Object>{ 'items' => EsmWorkflows.listFor((Id) quoteId), 'governance' => EsmWorkflows.governance((Id) quoteId), 'channel' => EsmHarnessSettings.get().workflowChannel };
+        } catch (Exception e) { return null; }
     }
 
     /** What the process monitors found on this quote (approvals waiting, rework, steps out of the usual order). */
-    static List<Object> processFindings(String quoteId) {
-        try { return EsmProcessInsights.findings((Id) quoteId); } catch (Exception e) { return new List<Object>(); }
+    static List<Object> processFindings(String quoteId, Boolean isOrdered) {
+        try { return EsmProcessInsights.findings((Id) quoteId, isOrdered); } catch (Exception e) { return new List<Object>(); }
     }
 
     /** The discounts whose ESM approval is assigned to this person, or to a queue they are in. */

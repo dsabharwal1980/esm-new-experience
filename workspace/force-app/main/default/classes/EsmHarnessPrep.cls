@@ -69,6 +69,8 @@ public with sharing class EsmHarnessPrep implements Schedulable {
         for (Quote q : quotes) {
             for (ESM_Harness_Prep__mdt rule : rules()) {
                 if (prepared.size() >= MAX_PREPARED) break;
+                // prepared work never risks the transaction's limits: the rest waits for the next run
+                if (Limits.getQueries() > Limits.getLimitQueries() - 25) break;
                 List<Object> found;
                 try {
                     EsmHarness.Adapter a = (EsmHarness.Adapter) Type.forName(rule.Target__c).newInstance();

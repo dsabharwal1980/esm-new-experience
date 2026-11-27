@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Record the access found by a survey</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">A site survey came back: prepares recording the access found on the sites.</value></values>
+    <values><field>Target__c</field><value xsi:type="xsd:string">EsmHA_Workflow</value></values>
+    <values><field>Op__c</field><value xsi:type="xsd:string">resultsSurvey</value></values>
+    <values><field>Capability__c</field><value xsi:type="xsd:string">Record_Access_Result</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">36</value></values>
+</CustomMetadata>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Cancel a workflow</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Cancels a workflow that is still open; the participants are told through Agentforce Operations. Nothing on the quote changes.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "workflow", "type": "text", "required": true, "description": "The workflow (for example WF-00012)"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "find", "input": {"workflow": "${inputs.workflow}"}, "output": "workflow", "label": "Find the workflow"}, {"stage": "try", "kind": "VALUE", "input": {"title": "Cancel ${workflow.title}", "facts": ["The participants are told it is no longer needed", "Nothing on the quote changes"]}, "output": "preview"}, {"stage": "apply", "kind": "ADAPTER", "target": "EsmHA_Workflow", "op": "cancel", "input": {"workflowId": "${workflow.id}"}, "output": "cancelled"}]</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">Person</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">41</value>
+    </values>
+</CustomMetadata>

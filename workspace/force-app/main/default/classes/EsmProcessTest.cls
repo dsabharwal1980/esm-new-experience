@@ -57,7 +57,7 @@ private class EsmProcessTest {
         System.assertEquals(1, off.size(), String.valueOf(off));
         System.assert(off[0].startsWith('Discount added (Loyalty) after the orders were created'), off[0]);
         Map<String, Object> data = EsmHA_Process.insights(q);
-        System.assertEquals(1, data.get('outOfOrder'));
+        System.assertEquals(0, data.get('outOfOrder'), 'the orders are not on the quote now, so later steps are not out of order');
         System.assertEquals(1, data.get('reachedOrders'));
         System.assert(!((List<Object>) data.get('rows')).isEmpty());
     }

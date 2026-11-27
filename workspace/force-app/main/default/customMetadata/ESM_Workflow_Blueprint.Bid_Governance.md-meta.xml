@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Bid governance</label>
+    <protected>false</protected>
+    <values><field>Kind__c</field><value xsi:type="xsd:string">bidGovernance</value></values>
+    <values><field>Description__c</field><value xsi:type="xsd:string">Large or non-standard deals: solution, commercial, legal and credit sign-offs collected in parallel before the orders can be created.</value></values>
+    <values><field>Tasks__c</field><value xsi:type="xsd:string">[{"role": "Solution", "title": "Solution sign-off"}, {"role": "Commercial", "title": "Commercial sign-off"}, {"role": "Legal", "title": "Legal sign-off"}, {"role": "Credit", "title": "Credit sign-off"}]</value></values>
+    <values><field>Result_Capability__c</field><value xsi:type="xsd:string"></value></values>
+    <values><field>External_Blueprint__c</field><value xsi:type="xsd:string">esm-bid-governance</value></values>
+    <values><field>Due_Days__c</field><value xsi:type="xsd:double">2</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">30</value></values>
+</CustomMetadata>

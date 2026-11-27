@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, Filter, Loader2, Search, X } from 'lucide-re
 import type { Answer, PriceStep, QuoteLineRow, QuoteView as View, SiteFilter } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { btn } from './ui';
+import Workflows from './Workflows';
+import type { WorkflowRow } from '@/api/harness';
 
 /**
  * The quote itself, always live: the header with the one main button for the quote's stage, the changes waiting for the person (each
@@ -22,6 +24,7 @@ type Props = {
   onSiteSearch: (text: string) => void;
   siteFilter?: SiteFilter; onSiteFilter?: (f: SiteFilter) => void; siteBusy?: boolean;
   onProcess?: () => void;
+  onWorkflowPrepare?: (w: WorkflowRow) => void; onReload?: () => void;
   /** the full card of a waiting change, with all its buttons (Apply, Change, Open in working cart, Prepare again, Discard, answers) */
   renderCard: (a: Answer) => React.ReactNode;
   onApply: (a: Answer) => void;
@@ -50,7 +53,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -89,7 +92,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
             <p className="text-sm text-gray-600">{[view.quote.account, view.quote.status].filter(Boolean).join(' · ')}</p>
           </div>
           {next && (
-            <button disabled={busy} className={btn.brand + ' shrink-0'} onClick={() => (next.capability === 'Add_Products' ? onAdd() : onPrepare(next.capability, {}, next.label))}>{next.label}</button>
+            <button disabled={busy} className={btn.brand + ' shrink-0'} onClick={() => (next.capability === 'Add_Products' ? onAdd() : onPrepare(next.capability, next.inputs ?? {}, next.label))}>{next.label}</button>
           )}
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -326,6 +329,11 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           </ul>
         )}
       </section>
+
+      {/* workflows around the quote (Agentforce Operations, or the stand-in until it is connected) */}
+      {view.workflows && <Workflows view={view} busy={busy} onStart={() => onForm('Start_Workflow', {})}
+        onCancel={(w) => onPrepare('Cancel_Workflow', { workflow: w.name }, `Cancel ${w.title}`)}
+        onPrepareResult={(w) => onWorkflowPrepare?.(w)} onChanged={() => onReload?.()} />}
 
       {/* orders, once created: the master order and each sub-order with its site, offers, prices and where it stands */}
       {view.orders && (() => {

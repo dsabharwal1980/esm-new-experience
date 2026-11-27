@@ -35,6 +35,14 @@ global with sharing class EsmHarnessApi {
             if (method == 'GET') {
                 if (a == 'quotes') return quotes(params.get('search'));
                 if (a == 'inbox') return inbox();
+                if (a == 'workflows') {
+                    Id q = String.isBlank(params.get('quoteId')) ? null : (Id) params.get('quoteId');
+                    if (q != null) EsmWorkflows.closeDecidedEscalations(q);
+                    List<Object> bs = new List<Object>();
+                    for (ESM_Workflow_Blueprint__mdt b : EsmWorkflows.blueprints()) bs.add(new Map<String, Object>{ 'name' => b.DeveloperName, 'label' => b.MasterLabel, 'description' => b.Description__c, 'kind' => b.Kind__c });
+                    return new Map<String, Object>{ 'workflows' => q == null ? new List<Object>() : EsmWorkflows.listFor(q), 'blueprints' => bs,
+                        'governance' => q == null ? null : EsmWorkflows.governance(q), 'channel' => EsmHarnessSettings.get().workflowChannel };
+                }
                 if (a == 'process') { Map<String, Object> o = EsmProcessInsights.overview(String.isBlank(params.get('quoteId')) ? null : (Id) params.get('quoteId')); return o; }
                 if (a == 'eventlog') return EsmProcessInsights.export(String.isBlank(params.get('quoteId')) ? null : (Id) params.get('quoteId'), params.get('format') == 'csv' ? 'csv' : 'xes',
                     String.isBlank(params.get('since')) ? null : Datetime.valueOfGmt(params.get('since') + ' 00:00:00'));
@@ -75,6 +83,17 @@ global with sharing class EsmHarnessApi {
                 }
                 if (a == 'chooseoption') return EsmHarnessOptions.choose(str(body.get('group')), (Id) str(body.get('runId')), new EsmHarness.Context(quoteId, 'IDE', SURFACE));
                 if (a == 'prep') return EsmHarnessPrep.run(String.isBlank(quoteId) ? null : (Id) quoteId);
+                if (a == 'workflowupdate') return EsmWorkflows.updateFrom(body);
+                if (a == 'workflowprepare') {
+                    ESM_Workflow__c w = EsmWorkflows.load((Id) str(body.get('workflowId')));
+                    Map<String, Object> next = EsmWorkflows.nextOf(w);
+                    if (next == null) throw new EsmHarness.HarnessException('This workflow has no result to turn into a change.');
+                    Map<String, Object> r = prepare(w.Quote__c, String.valueOf(next.get('capability')), new Map<String, Object>{ 'inputs' => next.get('inputs'), 'request' => ('From ' + w.Name + ': ' + next.get('label')).left(255) }, null);
+                    Object res = r.get('result');
+                    Object rid = res instanceof Map<String, Object> ? ((Map<String, Object>) res).get('runId') : null;
+                    if (rid != null) EsmWorkflows.linkResult(w.Id, (Id) String.valueOf(rid));
+                    return r;
+                }
                 if (a == 'processbackfill') return new Map<String, Object>{ 'jobId' => EsmProcessLog.startBackfill(String.isBlank(quoteId) ? null : (Id) quoteId) };
                 if (a == 'tidycarts') return EsmHarnessCarts.tidy(String.isBlank(quoteId) ? null : (Id) quoteId);
                 if (a == 'saveview') return EsmHarnessViews.save(quoteId, str(body.get('name')), str(body.get('capability')), body.get('inputs'), body.get('shareWith'), body.get('allQuotes') == true);
@@ -246,6 +265,20 @@ global with sharing class EsmHarnessApi {
             } catch (Exception e) { }
         }
         EsmHarnessEsm.skipProcess = false;
+        // workflows around the quotes: who has them, and results that are back
+        try {
+            for (ESM_Workflow__c w : [SELECT Id, Name, Quote__c, Title__c, Status__c, Due__c, CreatedDate, Result_Run__c, Blueprint__c FROM ESM_Workflow__c
+                                      WHERE Quote__c IN :quotes.keySet() AND (Status__c NOT IN ('Cancelled', 'Failed', 'Declined', 'Completed') OR (Status__c = 'Completed' AND Result_Run__c = null AND Completed__c = LAST_N_DAYS:7))
+                                      WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30]) {
+                Quote q = quotes.get(w.Quote__c);
+                Boolean overdue = w.Due__c != null && w.Due__c < System.now();
+                if (w.Status__c == 'Completed') {
+                    if (w.Blueprint__c != 'Missing_Site_Details' && w.Blueprint__c != 'Site_Survey') continue;
+                    items.add(item(q, 'attention', 'Results back: ' + w.Title__c, null, null, 'What came back from ' + w.Name + '?', w.CreatedDate));
+                } else items.add(item(q, 'working', w.Status__c + ': ' + w.Title__c, overdue ? 'overdue since ' + w.Due__c.format('d MMM') : (w.Due__c == null ? null : 'due ' + w.Due__c.format('d MMM')), null, 'Which workflows are on this quote?', w.CreatedDate));
+                count(things, q.Id);
+            }
+        } catch (Exception e) { }
         List<Object> mine = new List<Object>();
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
             'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0,

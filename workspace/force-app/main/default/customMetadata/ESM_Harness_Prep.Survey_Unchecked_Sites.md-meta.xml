@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Survey sites without an access check</label>
+    <protected>false</protected>
+    <values><field>Description__c</field><value xsi:type="xsd:string">A few sites with no access check or copper only: prepares a site survey.</value></values>
+    <values><field>Target__c</field><value xsi:type="xsd:string">EsmHA_Workflow</value></values>
+    <values><field>Op__c</field><value xsi:type="xsd:string">suggestSurvey</value></values>
+    <values><field>Capability__c</field><value xsi:type="xsd:string">Start_Workflow</value></values>
+    <values><field>Active__c</field><value xsi:type="xsd:boolean">true</value></values>
+    <values><field>Sort__c</field><value xsi:type="xsd:double">31</value></values>
+</CustomMetadata>

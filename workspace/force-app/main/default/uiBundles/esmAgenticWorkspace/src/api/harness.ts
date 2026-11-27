@@ -80,6 +80,10 @@ export const harness = {
   process: (quoteId?: string) => call<ProcessOverview>('GET', `/process?quoteId=${quoteId ?? ''}`),
   /** The event log for Apromore: XES (its import format) or CSV. */
   eventLog: (format: 'xes' | 'csv', quoteId?: string) => call<{ fileName: string; mime: string; content: string; events: number; cases?: number }>('GET', `/eventlog?format=${format}&quoteId=${quoteId ?? ''}`),
+  /** Progress and answers for a workflow (the stand-in's simulated participant, or the tenant's callback). */
+  workflowUpdate: (body: { workflowId: string; tasks: { taskId: string; status?: 'Done' | 'Declined'; answer?: unknown; by?: string }[] }) => call<WorkflowRow>('POST', '/workflowupdate', body),
+  /** The change a completed workflow's result becomes, prepared for the person to review and apply. */
+  workflowPrepare: (workflowId: string) => call<Answer>('POST', '/workflowprepare', { workflowId }),
   /** The promotions ESM applies to an offer (the same rule a prepared change is checked with). */
   promotionsFor: (offer: string) => call<{ rows: { name: string; description?: string }[] }>('GET', `/promotionsfor?offer=${encodeURIComponent(offer)}`).then((r) => r.rows),
   /** Where each step of a document plan stands, from the quote's change record (applied anywhere counts). */
@@ -139,6 +143,10 @@ export const harness = {
 /** Statuses where ESM is still working in the background: the screen follows them. */
 export const WORKING = new Set(['Preparing', 'Applying', 'Undoing']);
 
+export type WorkflowTask = { id: string; title: string; role: string; status: string; who?: string; item?: any; answer?: any; due?: string; completed?: string };
+export type WorkflowRow = { id: string; name: string; title: string; blueprint: string; blueprintLabel: string; kind?: string; status: string; channel: string; standIn: boolean; message?: string;
+  due?: string; overdue?: boolean; completed?: string; started?: string; by?: string; tasks: WorkflowTask[]; done: number; total: number; open: boolean;
+  next?: { capability: string; label: string; inputs: Record<string, unknown>; why?: string } | null; resultRunId?: string };
 export type ProcessFinding = { key: string; title: string; count: number; severity?: string; details?: string[] };
 export type ProcessOverview = { quotes: number; events: number; ordered: number; offPath: number; medianToOrder?: string | null; medianToFirstOffer?: string | null; medianApproval?: string | null;
   routes: { name: string; value: string }[]; slowest: { name: string; value: string }[]; offPathQuotes: { name: string; detail: string; quoteId: string }[];
@@ -165,7 +173,7 @@ export type QuoteView = {
   totals: { monthly?: number; oneTime?: number; sites?: number; groups?: number; discounts?: number };
   path?: { steps: { label: string; state: string; detail: string }[]; left: number };
   stage: 'build' | 'ready' | 'ordered';
-  next?: { label: string; capability: string } | null;
+  next?: { label: string; capability: string; inputs?: Record<string, unknown> } | null;
   waiting: Answer[];
   lines: QuoteLineRow[]; linesTotal?: number;
   sites: QuoteSiteRow[]; sitesTotal?: number; groups?: { id: string; name: string; sites?: number }[];
@@ -174,4 +182,5 @@ export type QuoteView = {
   orders?: { number: string; status?: string; subOrders?: number; subs?: { id: string; number: string; site?: string; group?: string; offers?: string; monthly?: number; oneTime?: number; status?: string; fulfilment?: string }[] } | null;
   can: Can;
   process?: ProcessFinding[];
+  workflows?: { items: WorkflowRow[]; governance?: { required: boolean; ok: boolean; state: string; message: string }; channel: string } | null;
 };
