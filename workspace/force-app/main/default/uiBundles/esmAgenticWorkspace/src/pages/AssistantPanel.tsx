@@ -7,7 +7,7 @@ import type { Answer, RunRow } from '@/api/harness';
  * rules), the thread of questions with their answers, the activity record, and the one place to type. A change asked for here is prepared
  * and waits on the quote, under Changes waiting; an answer to a question is shown here in full.
  */
-export type ThreadEntry = { q: string; a: string; at: number; runId?: string; answer?: Answer };
+export type ThreadEntry = { q: string; a: string; at: number; runId?: string; answer?: Answer; /** a job's parts together (Get ready): one briefing */ group?: Answer[] };
 export type PathStep = { label: string; state: 'done' | 'current' | 'todo'; detail: string };
 export type Policy = { mode: string; agentMay: boolean; limits: string[]; always: string[]; authorityPercent?: number };
 
@@ -44,6 +44,26 @@ function summaryOf(a: Answer): { title: string; lines: string[] } {
   if (lines.length === 0 && c.hasCallout && c.calloutText) lines.push(c.calloutText);
   return { title: c.title, lines: lines.filter(Boolean) };
 }
+/** A Get ready job as one briefing: each part in a few lines, and the whole of it in full or kept as one artifact. */
+function Briefing({ title, parts, onOpen, onSave }: { title: string; parts: Answer[]; onOpen?: () => void; onSave?: (name: string) => Promise<void> }) {
+  const [saved, setSaved] = useState('');
+  return (
+    <div className="grid gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm">
+      <p className="font-semibold text-gray-900">{title}</p>
+      {parts.map((a, i) => { const { title: t, lines } = summaryOf(a); return (
+        <div key={i} className="grid gap-0.5 border-t border-gray-100 pt-1.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t}</p>
+          {lines.length ? lines.slice(0, 4).map((l, k) => <p key={k} className="break-words text-gray-700">{l}</p>) : <p className="text-gray-500">Nothing found.</p>}
+        </div>
+      ); })}
+      <span className="flex flex-wrap gap-3 border-t border-gray-100 pt-1.5 text-xs">
+        {onOpen && <button className="font-medium text-brand hover:underline" onClick={onOpen}>Open in full</button>}
+        {onSave && (saved ? <span className="text-green-800">{saved}</span> : <button className="font-medium text-brand hover:underline" onClick={async () => { await onSave(title); setSaved(`Saved as "${title}" under Your artifacts`); }}>Save as one artifact</button>)}
+      </span>
+    </div>
+  );
+}
+
 function AnswerSummary({ a, onOpen, save }: { a: Answer; onOpen: () => void; save?: () => React.ReactNode }) {
   const [saving, setSaving] = useState(false);
   const { title, lines } = summaryOf(a);
@@ -163,7 +183,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
                   <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
-                  {t.answer && t.answer.kind === 'read' && onOpenFull ? <AnswerSummary a={t.answer} onOpen={() => onOpenFull([t.answer!], t.q)} save={renderAnswer ? () => renderAnswer(t.answer!, t.q) : undefined} /> : t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
+                  {t.group && t.group.length ? <Briefing title={t.q} parts={t.group} onOpen={onOpenFull ? () => onOpenFull(t.group!, t.q) : undefined} onSave={onSaveAll ? (name) => onSaveAll(t.group!, name, false) : undefined} /> : t.answer && t.answer.kind === 'read' && onOpenFull ? <AnswerSummary a={t.answer} onOpen={() => onOpenFull([t.answer!], t.q)} save={renderAnswer ? () => renderAnswer(t.answer!, t.q) : undefined} /> : t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
                 </li>
               ))}
               <div ref={end} />

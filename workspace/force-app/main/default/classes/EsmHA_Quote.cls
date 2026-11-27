@@ -137,7 +137,9 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
                 'price' => price, 'sites' => n, 'monthly' => mo, 'oneTime' => ot, 'monthlyEach' => perR, 'oneTimeEach' => perO,
                 // exactly where the line is, so an action on the row needs no choosing: its site or its quote group
                 'memberIds' => v.get('memberIds'), 'groupId' => v.get('groupId'), 'quantity' => v.get('quantity'),
-                'settings' => String.join(settings, ' · '), 'action' => v.get('action'), 'added' => v.get('createdDate') });
+                'settings' => String.join(settings, ' · '), 'action' => v.get('action'), 'added' => v.get('createdDate'),
+                // how the price per site is built (list price, promotions, discounts, manual adjustments), from ESM's own price trail
+                'monthlySteps' => v.get('recurringTrail'), 'oneTimeSteps' => v.get('oneTimeTrail') });
         }
         return new Map<String, Object>{ 'total' => s.get('total'), 'rows' => rows, 'recurringTotal' => s.get('recurringTotal'), 'oneTimeTotal' => s.get('oneTimeTotal') };
     }

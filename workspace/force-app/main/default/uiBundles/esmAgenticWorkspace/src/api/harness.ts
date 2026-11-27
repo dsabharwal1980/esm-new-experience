@@ -143,7 +143,8 @@ export type Job = { name: string; label: string; description?: string; icon?: st
 
 /* ---------- the live quote ---------- */
 export type Can = Record<string, { ok: boolean; why?: string | null }>;
-export type QuoteLineRow = { lineId: string; offer: string; appliesTo?: string; price?: string; sites?: number; monthly?: number; oneTime?: number; monthlyEach?: number; settings?: string; memberIds?: string[]; groupId?: string | null; quantity?: number; action?: string };
+export type PriceStep = { label: string; amount: number; running?: number; kind?: string; how?: string };
+export type QuoteLineRow = { monthlySteps?: PriceStep[]; oneTimeSteps?: PriceStep[]; lineId: string; offer: string; appliesTo?: string; price?: string; sites?: number; monthly?: number; oneTime?: number; monthlyEach?: number; settings?: string; memberIds?: string[]; groupId?: string | null; quantity?: number; action?: string };
 export type QuoteSiteRow = { id: string; site: string; street?: string; city?: string; postcode?: string; access?: string; group?: string | null };
 export type QuoteDiscountRow = { id: string; name: string; amount?: string; appliesTo?: string; status?: string; approver?: string };
 export type QuoteView = {

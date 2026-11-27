@@ -133,7 +133,20 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     if (initialDesign) open();
     return () => window.removeEventListener('esm-design', open);
   }, []);
+  // a job's parts (Get ready) are kept together and given as one briefing in the thread
+  const jobGroup = useRef<{ label: string; answers: Answer[] } | null>(null);
+  const flushJob = () => {
+    const g = jobGroup.current; jobGroup.current = null;
+    if (!g || g.answers.length === 0) return;
+    setThread((t) => [...t, { q: g.label, a: `${g.answers.length} part${g.answers.length === 1 ? '' : 's'}`, at: Date.now(), group: g.answers }]);
+    setOpenRight((n) => n + 1);
+  };
   const toCanvas = async (fn: () => Promise<Answer>, label: string) => {
+    if (!design && jobGroup.current) {
+      setBusy(true); setError('');
+      try { const a = await fn(); if (a?.card) jobGroup.current?.answers.push(a); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
+      return;
+    }
     if (!design) return run(fn, label);
     setBusy(true); setError('');
     try { const a = await fn(); if (a.card) setDesign((d) => (d ? { ...d, widgets: [...d.widgets, a] } : d)); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
@@ -294,7 +307,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   /** A widget from the catalog: read it now (or ask for its inputs first) and show it on the canvas. */
   const addWidget = (c: Capability) => { if ((c.inputs ?? []).some((d) => d.required)) setForm(c); else toCanvas(() => harness.read(quoteId, c.name, {}), c.label); };
   /** A job: its steps in order, each an ordinary read, or the document or options flow. */
-  const startJob = (j: Job) => runSteps(j.steps);
+  const startJob = (j: Job) => { if (!design) jobGroup.current = { label: j.label, answers: [] }; runSteps(j.steps); };
   // chosen on My day before the quote was open: carry it out here once, when the catalog is loaded
   const carried = useRef(false);
   useEffect(() => {
@@ -309,8 +322,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const runSteps = async (steps: Job['steps'], carry: Record<string, unknown> = {}) => {
     for (let i = 0; i < steps.length; i++) {
       const st = steps[i];
-      if (st.step === 'document') { setFromDoc(true); return; }
-      if (st.step === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } return; }
+      if (st.step === 'document') { flushJob(); setFromDoc(true); return; }
+      if (st.step === 'options') { flushJob(); const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } return; }
       if (st.read) {
         const c = catalog.find((x) => x.name === st.read);
         if (c && (c.inputs ?? []).some((d) => d.required)) { setJobRest(steps.slice(i + 1)); setForm(c); return; }
@@ -318,6 +331,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
         await toCanvas(() => harness.read(quoteId, st.read!, given), c?.label ?? st.read!);
       }
     }
+    flushJob();
   };
   const left = (
     <RailPanel firstLabel="This quote" focusArtifacts={!!design} first={
@@ -452,7 +466,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { refreshBriefing(); refreshRuns(); }} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (
-        <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} initialLabels={formLabels} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); setChanging(null); setFormLabels(undefined); }}
+        <CapabilityForm key={form.name + JSON.stringify(formInitial ?? {})} capability={form} quoteId={quoteId} initial={formInitial} initialLabels={formLabels} busy={busy} compareDefault={compareForm} onClose={() => { setForm(null); setFormInitial(undefined); setCompareForm(false); setJobRest(null); setChanging(null); setFormLabels(undefined); flushJob(); }}
           onOptions={async (inputs, vary, values) => { setForm(null); setCompareForm(false); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
           onRun={async (inputs) => { const c = form; const replaces = changing; setForm(null); setChanging(null); setFormInitial(undefined); setFormLabels(undefined);
             if (replaces) { await run(() => harness.prepareAgain(quoteId, replaces, inputs), `Change: ${c.label}`); return; }
