@@ -1039,9 +1039,10 @@ private class EsmHarnessTest {
             Map<String, Object> r = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id, ms[1].Id } } }, c);
             System.assertEquals(1, ((List<String>) r.get('already')).size(), '' + r);
             Boolean stopped = false;
-            try { new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id } } }, c); } catch (EsmHarness.HarnessException e) { stopped = e.getMessage().contains('Nothing to add'); }
+            Map<String, Object> again = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id } } }, c);
+            stopped = again.get('nothingToDo') == true && String.valueOf(again.get('title')).contains('Nothing to add');
             Test.stopTest();
-            System.assert(stopped, 'adding it only where it already is stops with the reason');
+            System.assert(stopped, 'adding it only where it already is: nothing to do, with the reason (not a failure)');
         }
     }
 

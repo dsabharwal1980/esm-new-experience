@@ -31,6 +31,8 @@ type Props = {
   hideRun?: string;
   /** a document plan is guiding the person: its next step is the main one, so the header has none */
   guided?: boolean;
+  /** steps the document plan still has (the quote is not complete until they are done or skipped) */
+  planLeft?: number;
   /** two or three offers priced side by side for some sites */
   onCompare?: () => void;
 };
@@ -39,7 +41,7 @@ type Props = {
 const shortSettings = (s: string | undefined, all: boolean) => { if (!s) return ''; const p = s.split(' · '); return ' · ' + (all || p.length <= 4 ? p : p.slice(0, 4)).join(' · ') + (!all && p.length > 4 ? ' …' : ''); };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -90,7 +92,8 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
         {view.stage === 'build' && view.lines.length > 0 && createOrders && !createOrders.ok && createOrders.why && (
           <p className="text-xs text-gray-600"><span className="font-semibold">Ready to order?</span> {createOrders.why}</p>
         )}
-        {view.stage === 'ready' && <p className="text-xs text-green-800">Everything is in place: create the orders when the customer has agreed.</p>}
+        {view.stage === 'ready' && (planLeft ?? 0) > 0 && <p className="text-xs text-gray-700"><span className="font-semibold">Not yet:</span> the plan from the document has {planLeft} step{planLeft === 1 ? '' : 's'} left; do or skip {planLeft === 1 ? 'it' : 'them'} first.</p>}
+        {view.stage === 'ready' && !((planLeft ?? 0) > 0) && <p className="text-xs text-green-800">Everything is in place: create the orders when the customer has agreed.</p>}
       </header>
 
       {/* changes waiting: each once, with the same choices every time */}

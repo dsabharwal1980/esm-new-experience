@@ -59,7 +59,8 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
   /** the step's prepared change, changed in its form or in the working cart: it leaves the plan and waits under Changes on the quote */
   onChangeStep?: (a: Answer) => void; onOpenInCart?: (a: Answer) => void; /** how many steps are still to do */ onRemaining?: (n: number) => void; /** the kinds of change still waiting on the quote */ waitingCaps?: string[] }) {
   // a step left half-way (page reloaded) is offered again; its earlier run stays in the activity
-  const [state, setState] = useState<SavedPlan>({ ...saved, current: undefined });
+  // the latest state of the plan (it is kept per quote): coming back from the working cart it carries on where it was
+  const [state, setState] = useState<SavedPlan>(() => ({ ...(loadPlan(quoteId) ?? saved), current: undefined }));
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   useEffect(() => { onShowing?.(answer?.result?.runId); }, [answer?.result?.runId]);
@@ -88,6 +89,7 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
       found.forEach((f, i) => {
         if (!f) return;
         if ((f.status === 'Verified' || f.status === 'Mismatch') && done[i] !== f.runId) { done[i] = f.runId; changed = true; }
+        else if ((f.status === 'Present' || f.status === 'No change') && !done[i]) { done[i] = 'present'; changed = true; }   // already on the quote, however it got there
         else if (!done[i] && waitingAt === null && ['Previewed', 'Question', 'Preparing', 'Applying'].includes(f.status)) { waitingAt = i; waitingRun = f.runId; }
       });
       if (changed) { keep({ ...state, done, current: undefined }); onChanged?.(); }
@@ -96,6 +98,10 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
     }).catch(() => undefined);
   }, [quoteId, seen]);
 
+  // a step whose change turns out to be there already (nothing to do): done, and said so
+  useEffect(() => {
+    if (answer?.result?.status === 'No change' && state.current != null && !state.done[state.current]) { keep({ ...state, done: { ...state.done, [state.current]: 'present' }, current: undefined }); setAnswer(null); onChanged?.(); }
+  }, [answer]);
   const finished = (a: Answer) => {
     const i = state.current!;
     const s = { ...state, done: { ...state.done, [i]: a.result.runId! }, current: undefined };
@@ -128,7 +134,7 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
           return (
             <li key={i} className={`flex items-start gap-3 rounded-lg border px-3 py-2 ${now ? 'border-brand bg-blue-50/40' : 'border-gray-200'}`}>
               {d ? <CheckCircle2 className={`mt-0.5 size-4 shrink-0 ${d === 'skipped' ? 'text-gray-400' : 'text-green-600'}`} /> : now && busy ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-brand" /> : <Circle className="mt-0.5 size-4 shrink-0 text-gray-300" />}
-              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{d === 'moved' && (waitingCaps ?? []).includes(s.capability) ? <span className="block text-xs text-gray-500">Being changed: finish it under Changes on the quote.</span> : s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
+              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{d === 'present' ? <span className="block text-xs text-gray-500">Already on the quote.</span> : d === 'moved' && (waitingCaps ?? []).includes(s.capability) ? <span className="block text-xs text-gray-500">Being changed: finish it under Changes on the quote.</span> : s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
               {!d && i === next && !now && <span className="flex shrink-0 gap-1.5">{steps[i].capability !== 'Start_Deal' && <button className={btn.neutral} onClick={() => skip(i)}>Skip</button>}<button className={btn.brand} disabled={busy} onClick={() => prepare(i)}>Prepare</button></span>}
             </li>
           );

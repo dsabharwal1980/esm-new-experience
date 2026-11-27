@@ -282,7 +282,7 @@ global with sharing class EsmHarnessApi {
      */
     public static Map<String, Object> planStatus(String quoteId, List<Object> steps) {
         List<ESM_Harness_Run__c> runs = String.isBlank(quoteId) ? new List<ESM_Harness_Run__c>()
-            : [SELECT Id, Capability__c, Status__c, Inputs__c FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Verified', 'Mismatch', 'Previewed', 'Question', 'Preparing', 'Applying')
+            : [SELECT Id, Capability__c, Status__c, Inputs__c FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Verified', 'Mismatch', 'Previewed', 'Question', 'Preparing', 'Applying', 'No change')
                WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 200];
         List<Object> out = new List<Object>();
         for (Object o : steps) {
@@ -294,9 +294,39 @@ global with sharing class EsmHarnessApi {
                 if (r.Capability__c != cap || String.isBlank(r.Inputs__c)) continue;
                 if (planSig(JSON.deserializeUntyped(r.Inputs__c)) == want) { hit = new Map<String, Object>{ 'runId' => r.Id, 'status' => r.Status__c }; break; }
             }
+            // not found in the record: what the step asks for may already be on the quote (added another way, in the working cart for example)
+            if (hit == null || hit.get('status') == 'No change') { if (onQuote(quoteId, cap, st.get('inputs'))) hit = new Map<String, Object>{ 'runId' => null, 'status' => 'Present' }; }
             out.add(hit);
         }
         return new Map<String, Object>{ 'steps' => out };
+    }
+    /** Whether what a plan step asks for is on the quote already: its sites (by name, or street and postcode), or its offer on its quote group. */
+    @TestVisible static Boolean onQuote(String quoteId, String cap, Object inputs) {
+        if (String.isBlank(quoteId) || !(inputs instanceof Map<String, Object>)) return false;
+        Map<String, Object> m = (Map<String, Object>) inputs;
+        try {
+            if (cap == 'Start_Deal') return true;   // the plan is on the quote the deal made
+            if (cap == 'Add_Sites' && m.get('rows') instanceof List<Object>) {
+                Set<String> have = new Set<String>();
+                for (vlocity_cmt__QuoteMember__c q : [SELECT Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__PostalCode__c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 5000]) {
+                    if (q.vlocity_cmt__Title__c != null) have.add(q.vlocity_cmt__Title__c.trim().toLowerCase());
+                    if (q.Name != null) have.add(q.Name.trim().toLowerCase());
+                    if (q.vlocity_cmt__PostalCode__c != null) have.add(q.vlocity_cmt__PostalCode__c.deleteWhitespace().toLowerCase());
+                }
+                Integer n = 0;
+                for (Object o : (List<Object>) m.get('rows')) {
+                    Map<String, Object> r = (Map<String, Object>) o; n++;
+                    String site = r.get('site') == null ? '' : String.valueOf(r.get('site')).trim().toLowerCase(), pc = r.get('postcode') == null ? '' : String.valueOf(r.get('postcode')).deleteWhitespace().toLowerCase();
+                    if (!have.contains(site) && !(pc != '' && have.contains(pc))) return false;
+                }
+                return n > 0;
+            }
+            if (cap == 'Add_Offer_To_Sites' && m.get('offer') != null && String.valueOf(m.get('sites')).startsWith('group:')) {
+                String g = String.valueOf(m.get('sites')).substringAfter('group:').trim(), offer = String.valueOf(m.get('offer')).trim();
+                return [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2.Name = :offer AND vlocity_cmt__QuoteGroupId__r.Name = :g WITH USER_MODE] > 0;
+            }
+        } catch (Exception e) { }
+        return false;
     }
     /** What makes two requests the same: the document rows they come from (by sheet and row), or their offer, sites and settings. */
     @TestVisible static String planSig(Object inputs) {

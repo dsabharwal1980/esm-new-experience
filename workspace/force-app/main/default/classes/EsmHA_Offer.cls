@@ -52,8 +52,10 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
                     else keepMembers.add(m.Id);
                 }
                 memberIds = keepMembers; groupIds = keepGroups;
+                // every site has it already: nothing to do, which is not a failure (it is said as it is, and nothing is built)
                 if (memberIds.isEmpty() && groupIds.isEmpty())
-                    throw new EsmHarness.HarnessException((already.size() == 1 ? already[0] + ' already has ' : 'All ' + already.size() + ' sites already have ') + offer.get('name') + '. Nothing to add.');
+                    return new Map<String, Object>{ 'nothingToDo' => true, 'already' => already,
+                        'title' => (already.size() == 1 ? already[0] + ' already has ' : 'All ' + already.size() + ' sites already have ') + offer.get('name') + '. Nothing to add.' };
             }
         }
         Map<String, Object> el = E.eligible(quoteId, memberIds, groupIds, String.valueOf(offer.get('code')));
@@ -65,6 +67,7 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
 
     Map<String, Object> prepare(String quoteId, Map<String, Object> input) {
         Map<String, Object> offer = mapOf(input.get('offer')), elig = mapOf(input.get('eligible')), setting = mapOf(input.get('settings')), promo = mapOf(input.get('promotion'));
+        if (elig.get('nothingToDo') == true) return elig;
         if (strs(elig.get('memberIds')).isEmpty() && strs(elig.get('groupIds')).isEmpty()) throw new EsmHarness.HarnessException('None of the sites can take ' + offer.get('name') + ': ' + elig.get('reasons') + '.');
         Id productId = (Id) String.valueOf(offer.get('id'));
         Map<String, Object> chosen = mapOf(setting.get('chosen')), labels = mapOf(setting.get('labels'));

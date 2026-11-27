@@ -402,7 +402,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && !editing && (
-        <QuoteView view={view} busy={busy} money={money} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc}
+        <QuoteView view={view} busy={busy} money={money} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}
