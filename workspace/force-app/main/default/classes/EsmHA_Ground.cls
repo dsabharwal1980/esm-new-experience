@@ -216,11 +216,15 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
         if (promo != null) return new Map<String, Object>{ 'id' => promo.get('id'), 'name' => promo.get('name'), 'label' => String.valueOf(promo.get('name')) };
         List<Map<String, Object>> hits = (List<Map<String, Object>>) m.get('matches');
         List<Map<String, Object>> avail = (List<Map<String, Object>>) m.get('available');
+        Boolean none = (hits == null || hits.isEmpty());
+        // ESM has no promotion for this offer at all: nothing to choose, so it goes ahead without one and says so (no dead-end question)
+        if (none && (avail == null || avail.isEmpty()))
+            return new Map<String, Object>{ 'id' => null, 'label' => 'No promotion', 'note' => '"' + words + '" does not apply to ' + offerName + ', and ESM has no promotion for it, so none is added.' };
         List<Object> opts = new List<Object>();
         for (Map<String, Object> x : (hits != null && hits.size() > 1 ? hits : avail == null ? new List<Map<String, Object>>() : avail)) opts.add(new Map<String, Object>{ 'label' => x.get('name'), 'value' => x.get('name') });
         opts.add(new Map<String, Object>{ 'label' => 'No promotion', 'value' => '' });
         return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'promotion',
-            'prompt' => 'Which promotion do you mean by "' + words + '"?', 'options' => opts, 'suggested' => ((Map<String, Object>) opts[0]).get('value'),
+            'prompt' => none ? '"' + words + '" does not apply to ' + offerName + '. Choose a promotion that does, or none.' : 'Which promotion do you mean by "' + words + '"?', 'options' => opts, 'suggested' => ((Map<String, Object>) opts[0]).get('value'),
             'learn' => new Map<String, Object>{ 'kind' => 'promotion', 'phrase' => words, 'context' => offerName } } } };
     }
 

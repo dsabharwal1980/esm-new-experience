@@ -149,7 +149,7 @@ function UserCard() {
   );
 }
 
-export function ThreePanels({ left, center, right, wide, openRight }: { left: ReactNode; center: ReactNode; right: ReactNode; wide?: boolean; openRight?: number }) {
+export function ThreePanels({ left, center, right, wide, openRight, ownScroll }: { left: ReactNode; center: ReactNode; right: ReactNode; wide?: boolean; openRight?: number; /** the middle scrolls itself (the design canvas); otherwise the middle scrolls */ ownScroll?: boolean }) {
   // the assistant panel can be folded away so the centre has the room; the choice is kept, and it starts folded on a smaller screen
   const [rightOpen, setRightOpen] = useState<boolean>(() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('esm.assistantOpen') : null;
@@ -169,7 +169,7 @@ export function ThreePanels({ left, center, right, wide, openRight }: { left: Re
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [&_*]:min-w-0">{left}</div>
         <UserCard />
       </aside>
-      <section data-full={!wide && !rightOpen ? 'true' : 'false'} className={`group/center min-h-0 min-w-0 bg-canvas p-5 ${wide ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
+      <section data-full={!wide && !rightOpen ? 'true' : 'false'} className={`group/center min-h-0 min-w-0 bg-canvas p-5 ${ownScroll ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'}`}>{center}</section>
       {!wide && rightOpen && (
         <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white [&_*]:min-w-0">
           <button aria-label="Hide the assistant" title="Hide the assistant: the quote gets the full width" onClick={() => setOpen(false)}

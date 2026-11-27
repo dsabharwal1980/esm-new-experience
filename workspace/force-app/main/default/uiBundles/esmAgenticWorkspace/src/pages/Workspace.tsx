@@ -436,7 +436,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   );
   return (
     <>
-      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding || !!editing} openRight={openRight} />
+      <ThreePanels left={left} center={canvas ?? center} right={right} wide={!!design || !!adding || !!editing} ownScroll={!!design} openRight={openRight} />
       <DiscountsPanel mode="quote" quoteId={quoteId} open={discOpen} onClose={() => setDiscOpen(false)} onChanged={() => { refreshBriefing(); refreshRuns(); }} />
       {sharing && <ShareDialog view={sharing} onClose={() => setSharing(null)} onChanged={refreshViews} />}
       {form && (

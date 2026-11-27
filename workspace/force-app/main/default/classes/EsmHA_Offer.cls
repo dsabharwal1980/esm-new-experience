@@ -97,6 +97,7 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         // the prices are in the card's figures; the facts say what and where
         List<Object> facts = new List<Object>{ offer.get('name') + (settingsText.isEmpty() ? '' : ' · ' + String.join(settingsText, ', ')) + (promo.get('name') == null ? '' : ' · ' + promo.get('name'))
             + ' on ' + String.valueOf(mapOf(input.get('sites')).get('label')) };
+        if (promo.get('note') != null) facts.add(String.valueOf(promo.get('note')));
         Integer left = elig.get('ineligible') == null ? 0 : Integer.valueOf(String.valueOf(elig.get('ineligible')));
         if (left > 0) facts.add('Left out: ' + left + ' cannot take it (' + elig.get('reasons') + ')');
         List<String> had = strs(elig.get('already'));

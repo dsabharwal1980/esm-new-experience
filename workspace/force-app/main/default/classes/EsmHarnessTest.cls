@@ -247,6 +247,32 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void promotionsAndDiscountTemplatesAreNotMixedUp() {
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> r = EsmHarnessApi.handle('GET', 'catalogue', new Map<String, String>{ 'quoteId' => quote().Id, 'kind' => 'promotions' }, null);
+            for (Object o : (List<Object>) r.get('rows')) {
+                String n = String.valueOf(((Map<String, Object>) o).get('name'));
+                System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__Promotion__c WHERE Name = :n AND RecordType.DeveloperName = 'Promotion'], n + ' is listed as a promotion but is a discount template');
+            }
+        }
+    }
+
+    @IsTest static void aPlanStepIsTheSameRequestWhereverItWasApplied() {
+        Map<String, Object> sitesStep = new Map<String, Object>{ 'rows' => new List<Object>{ new Map<String, Object>{ 'source' => 'Sites sheet, row 4', 'site' => 'A' }, new Map<String, Object>{ 'source' => 'Sites sheet, row 5', 'site' => 'B' } } };
+        Map<String, Object> answered = new Map<String, Object>{ 'skipIncomplete' => false, 'group' => 'Depot', 'rows' => new List<Object>{ new Map<String, Object>{ 'source' => 'Sites sheet, row 5' }, new Map<String, Object>{ 'source' => 'Sites sheet, row 4' } } };
+        System.assertEquals(EsmHarnessApi.planSig(sitesStep), EsmHarnessApi.planSig(answered), 'the same rows of the document, in any order');
+        System.assertEquals(EsmHarnessApi.planSig(new Map<String, Object>{ 'offer' => 'BT Net 1G', 'sites' => 'group:Depot', 'settings' => '1 Gbps; Dual' }),
+            EsmHarnessApi.planSig(new Map<String, Object>{ 'offer' => 'BT Net 1G ', 'sites' => 'group:Depot', 'settings' => '1 Gbps; Dual', 'promotion' => '' }));
+        System.assertNotEquals(EsmHarnessApi.planSig(new Map<String, Object>{ 'offer' => 'BT Net 1G', 'sites' => 'group:Depot' }), EsmHarnessApi.planSig(new Map<String, Object>{ 'offer' => 'BT Net 1G', 'sites' => 'group:Site office' }));
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> r = EsmHarness.prepare('Change_Quantity', new Map<String, Object>{ 'item' => 'BT Net Access', 'quantity' => 2 }, ctx());
+            List<Object> st = (List<Object>) EsmHarnessApi.planStatus(quote().Id, new List<Object>{ new Map<String, Object>{ 'capability' => 'Change_Quantity', 'inputs' => new Map<String, Object>{ 'item' => 'x' } } }).get('steps');
+            System.assertEquals(1, st.size());
+        }
+    }
+
     @IsTest static void undoGoesBackOneStepAtATime() {
         System.runAs(me()) {
             fakes();

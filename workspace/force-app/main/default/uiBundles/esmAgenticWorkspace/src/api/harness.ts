@@ -76,6 +76,10 @@ export type SiteRowLite = { id: string; name: string; street?: string; city?: st
 
 /* ---------- calls ---------- */
 export const harness = {
+  /** The promotions ESM applies to an offer (the same rule a prepared change is checked with). */
+  promotionsFor: (offer: string) => call<{ rows: { name: string; description?: string }[] }>('GET', `/promotionsfor?offer=${encodeURIComponent(offer)}`).then((r) => r.rows),
+  /** Where each step of a document plan stands, from the quote's change record (applied anywhere counts). */
+  planStatus: (quoteId: string, steps: { capability: string; inputs: Record<string, unknown> }[]) => call<{ steps: ({ runId: string; status: string } | null)[] }>('POST', '/planstatus', { quoteId, steps }).then((r) => r.steps),
   catalogue: (quoteId: string | undefined, kind: string) => call<{ kind: string; rows: CatalogueRow[]; count: number }>('GET', `/catalogue?quoteId=${quoteId ?? ''}&kind=${kind}`),
   settingsOf: (offer: string) => call<{ settings: { label: string; values: string[]; default?: string }[] }>('GET', `/settingsof?offer=${encodeURIComponent(offer)}`),
   wc: (body: Record<string, unknown>) => call<WorkingCartState>('POST', '/wc', body),

@@ -79,16 +79,22 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
     return () => clearTimeout(t);
   }, [answer]);
 
-  // the step's change as it stands (page reloaded, or applied or discarded under Changes on the quote): shown here, marked done, or offered again
+  // where every step stands, from the quote's own change record: a step applied anywhere (here, under Changes, after a reload,
+  // in another session) is done; one waiting is shown here; one discarded is offered again
   useEffect(() => {
-    if (next < 0 || answer || busy) return;
-    const id = state.tried?.[next]; if (!id) return;
-    harness.run(id).then((a) => {
-      const st = a.result?.status ?? '';
-      if (st === 'Verified' || st === 'Mismatch') { const s = { ...state, done: { ...state.done, [next]: id }, current: undefined }; keep(s); onChanged?.(); }
-      else if (st === 'Previewed' || st === 'Question' || WORKING.has(st)) { setState((x) => ({ ...x, current: next })); setAnswer(a); }
+    if (!quoteId || answer || busy) return;
+    harness.planStatus(quoteId, steps.map((st) => ({ capability: st.capability, inputs: st.inputs }))).then(async (found) => {
+      const done = { ...state.done }; let changed = false; let waitingAt: number | null = null; let waitingRun: string | null = null;
+      found.forEach((f, i) => {
+        if (!f) return;
+        if ((f.status === 'Verified' || f.status === 'Mismatch') && done[i] !== f.runId) { done[i] = f.runId; changed = true; }
+        else if (!done[i] && waitingAt === null && ['Previewed', 'Question', 'Preparing', 'Applying'].includes(f.status)) { waitingAt = i; waitingRun = f.runId; }
+      });
+      if (changed) { keep({ ...state, done, current: undefined }); onChanged?.(); }
+      const nextOpen = steps.findIndex((_, i) => !done[i]);
+      if (waitingRun && waitingAt === nextOpen) { const a = await harness.run(waitingRun); setState((x) => ({ ...x, done, current: nextOpen })); setAnswer(a); }
     }).catch(() => undefined);
-  }, [next, seen]);
+  }, [quoteId, seen]);
 
   const finished = (a: Answer) => {
     const i = state.current!;
@@ -103,10 +109,11 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
     go(async () => { const a = await harness.prepare(quoteId ?? '', steps[i].capability, steps[i].inputs, undefined, undefined, state.tried?.[i]); remember(i, a); return a; });
   };
   const remember = (i: number, a: Answer) => { if (a.result.runId) keep({ ...state, current: i, tried: { ...(state.tried ?? {}), [i]: a.result.runId } }); };
-  const reply = (input: string, o: Option, remember: boolean) => {
+  const reply = (input: string, o: Option, keepAnswer: boolean) => {
     const q = answer!.result.questions?.[0];
-    const rem = remember && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
-    go(() => harness.prepare(quoteId ?? '', steps[state.current!].capability, (answer!.result.inputs as Record<string, unknown>) ?? steps[state.current!].inputs, { [input]: o.value }, rem, answer!.result.runId));
+    const rem = keepAnswer && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
+    const i = state.current!;
+    go(async () => { const a = await harness.prepare(quoteId ?? '', steps[i].capability, (answer!.result.inputs as Record<string, unknown>) ?? steps[i].inputs, { [input]: o.value }, rem, answer!.result.runId); remember(i, a); return a; });
   };
   // changed outside the plan: the step is done here, and its change is finished under Changes on the quote
   const moved = () => { const i = state.current!; keep({ ...state, done: { ...state.done, [i]: 'moved' }, current: undefined }); setAnswer(null); };

@@ -108,15 +108,22 @@ export function SettingsPicker({ offer, value, onChange }: { offer: string; valu
   );
 }
 
-/** The promotions that apply to the chosen offer (from the catalogue), to choose one or none. */
-export function PromotionPicker({ quoteId, offer, value, onChange }: { quoteId?: string; offer: string; value: string; onChange: (v: string) => void }) {
-  const [promos, setPromos] = useState<{ name: string; offers?: string[]; description?: string }[] | null>(null);
-  useEffect(() => { harness.catalogue(quoteId, 'promotions').then((r) => setPromos(r.rows)).catch(() => setPromos([])); }, [quoteId]);
-  const fits = (promos ?? []).filter((p) => !offer.trim() || !(p.offers ?? []).length || (p.offers ?? []).some((o) => o.toLowerCase() === offer.trim().toLowerCase()));
+/** The promotions ESM applies to the chosen offer (ESM's own rule, the one the change is checked with), to choose one or none. */
+export function PromotionPicker({ offer, value, onChange }: { quoteId?: string; offer: string; value: string; onChange: (v: string) => void }) {
+  const [promos, setPromos] = useState<{ name: string; description?: string }[] | null>(null);
+  const o = offer.trim();
+  useEffect(() => {
+    if (!o) { setPromos([]); return; }
+    setPromos(null);
+    const t = setTimeout(() => harness.promotionsFor(o).then(setPromos).catch(() => setPromos([])), 300);
+    return () => clearTimeout(t);
+  }, [o]);
+  // a promotion chosen earlier that does not apply to this offer is not kept
+  useEffect(() => { if (promos && value && !promos.some((p) => p.name === value)) onChange(''); }, [promos]);
   return (
-    <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{promos === null ? 'Reading the promotions…' : fits.length === 0 ? 'No promotion for this offer' : 'No promotion'}</option>
-      {fits.map((p) => <option key={p.name} value={p.name} title={p.description}>{p.name}{(p.offers ?? []).length ? '' : ' (any offer)'}</option>)}
+    <select className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" value={value} disabled={!o || promos === null} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{!o ? 'Choose the offer first' : promos === null ? 'Reading the promotions…' : promos.length === 0 ? 'No promotion applies to this offer' : 'No promotion'}</option>
+      {(promos ?? []).map((p) => <option key={p.name} value={p.name} title={p.description}>{p.name}</option>)}
     </select>
   );
 }

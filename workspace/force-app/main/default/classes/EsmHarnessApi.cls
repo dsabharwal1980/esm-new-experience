@@ -45,6 +45,13 @@ global with sharing class EsmHarnessApi {
                 if (a == 'sites') return sites(params.get('quoteId'), params.get('search'));
                 if (a == 'choices') return choices(params.get('quoteId'));
                 if (a == 'catalogue') return catalogue(params.get('quoteId'), params.get('kind'));
+                // the promotions ESM applies to one offer (the same rule a prepared change is checked with)
+                if (a == 'promotionsfor') {
+                    List<Object> rows = new List<Object>();
+                    Object av = EsmHarnessEsm.svc.matchPromotion('', params.get('offer')).get('available');
+                    if (av instanceof List<Object>) for (Object o : (List<Object>) av) { Map<String, Object> p = (Map<String, Object>) o; rows.add(new Map<String, Object>{ 'name' => p.get('name'), 'description' => p.get('description') }); }
+                    return new Map<String, Object>{ 'rows' => rows };
+                }
                 if (a == 'settingsof') return settingsOf(params.get('offer'));
                 if (a == 'offersearch') return new Map<String, Object>{ 'offers' => String.isBlank(params.get('q')) || params.get('q').trim().length() < 2 ? new List<Object>() : (List<Object>) EsmHarnessEsm.svc.catalogSearch(params.get('quoteId'), params.get('q').trim(), 15) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
@@ -57,6 +64,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'read') return read(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), body.get('selection'), str(body.get('request')));
                 if (a == 'prepare') return prepare(quoteId, str(body.get('capability')), body, body.get('selection'));
                 if (a == 'plan') return EsmHarnessDocument.plan(quoteId, body);
+                if (a == 'planstatus') return planStatus(quoteId, body.get('steps') instanceof List<Object> ? (List<Object>) body.get('steps') : new List<Object>());
                 if (a == 'options') {
                     List<Object> vals = body.get('values') instanceof List<Object> ? (List<Object>) body.get('values') : new List<Object>();
                     return EsmHarnessOptions.prepare(quoteId, str(body.get('capability')), mapOf(body.get('inputs')), str(body.get('vary')), vals, context(quoteId, body.get('selection'), str(body.get('request'))));
@@ -267,6 +275,43 @@ global with sharing class EsmHarnessApi {
         return new Map<String, Object>{ 'quoteId' => q.Id, 'quoteName' => q.Name, 'account' => q.Opportunity?.Account?.Name, 'kind' => kind, 'title' => title,
             'detail' => detail, 'runId' => runId, 'ask' => ask, 'when' => whenAt };
     }
+    /**
+     * Where each step of a document plan stands, from the quote's own change record (not from the browser): the newest change with the
+     * same request, applied anywhere (the plan, Changes on the quote, another session). A step is the same request when it is the same kind
+     * of change, for the same rows of the document (sites) or with the same offer, sites and settings.
+     */
+    public static Map<String, Object> planStatus(String quoteId, List<Object> steps) {
+        List<ESM_Harness_Run__c> runs = String.isBlank(quoteId) ? new List<ESM_Harness_Run__c>()
+            : [SELECT Id, Capability__c, Status__c, Inputs__c FROM ESM_Harness_Run__c WHERE Quote__c = :quoteId AND Status__c IN ('Verified', 'Mismatch', 'Previewed', 'Question', 'Preparing', 'Applying')
+               WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 200];
+        List<Object> out = new List<Object>();
+        for (Object o : steps) {
+            Map<String, Object> st = o instanceof Map<String, Object> ? (Map<String, Object>) o : new Map<String, Object>();
+            String cap = String.valueOf(st.get('capability'));
+            String want = planSig(st.get('inputs'));
+            Map<String, Object> hit = null;
+            for (ESM_Harness_Run__c r : runs) {
+                if (r.Capability__c != cap || String.isBlank(r.Inputs__c)) continue;
+                if (planSig(JSON.deserializeUntyped(r.Inputs__c)) == want) { hit = new Map<String, Object>{ 'runId' => r.Id, 'status' => r.Status__c }; break; }
+            }
+            out.add(hit);
+        }
+        return new Map<String, Object>{ 'steps' => out };
+    }
+    /** What makes two requests the same: the document rows they come from (by sheet and row), or their offer, sites and settings. */
+    @TestVisible static String planSig(Object inputs) {
+        if (!(inputs instanceof Map<String, Object>)) return '';
+        Map<String, Object> m = (Map<String, Object>) inputs;
+        List<String> parts = new List<String>();
+        if (m.get('rows') instanceof List<Object>) {
+            for (Object r : (List<Object>) m.get('rows')) if (r instanceof Map<String, Object>) { Map<String, Object> x = (Map<String, Object>) r; parts.add(String.valueOf(x.get('source') != null ? x.get('source') : x.get('site'))); }
+        } else {
+            for (String k : new List<String>{ 'offer', 'sites', 'settings', 'customer', 'template', 'name' }) if (m.get(k) != null && String.isNotBlank(String.valueOf(m.get(k)))) parts.add(k + '=' + String.valueOf(m.get(k)).trim().toLowerCase());
+        }
+        parts.sort();
+        return String.join(parts, '|');
+    }
+
     static void count(Map<Id, Integer> m, Id k) { m.put(k, (m.containsKey(k) ? m.get(k) : 0) + 1); }
     /** The signed-in person, for the corner of the workspace: name, job (or profile), initials, and what the assistant may do for them. */
     public static Map<String, Object> me() {
@@ -418,12 +463,14 @@ global with sharing class EsmHarnessApi {
                     'filters' => p.get('id') == null ? null : filtersOf.get((Id) String.valueOf(p.get('id'))) });
             }
         } else if (k == 'promotions') {
+            Datetime promoNow = Datetime.now();
+            // promotions only, in date: ESM keeps quote discount templates in the same object, as the Discount record type; those are discounts, not promotions
             Map<Id, List<String>> offersOf = new Map<Id, List<String>>();
-            for (vlocity_cmt__PromotionItem__c i : [SELECT vlocity_cmt__PromotionId__c, vlocity_cmt__ProductId__r.Name FROM vlocity_cmt__PromotionItem__c WHERE vlocity_cmt__PromotionId__r.vlocity_cmt__IsActive__c = true WITH USER_MODE LIMIT 1000]) {
+            for (vlocity_cmt__PromotionItem__c i : [SELECT vlocity_cmt__PromotionId__c, vlocity_cmt__ProductId__r.Name FROM vlocity_cmt__PromotionItem__c WHERE vlocity_cmt__PromotionId__r.vlocity_cmt__IsActive__c = true AND vlocity_cmt__PromotionId__r.RecordType.DeveloperName = 'Promotion' WITH USER_MODE LIMIT 1000]) {
                 if (!offersOf.containsKey(i.vlocity_cmt__PromotionId__c)) offersOf.put(i.vlocity_cmt__PromotionId__c, new List<String>());
                 if (i.vlocity_cmt__ProductId__r.Name != null) offersOf.get(i.vlocity_cmt__PromotionId__c).add(i.vlocity_cmt__ProductId__r.Name);
             }
-            for (vlocity_cmt__Promotion__c p : [SELECT Id, Name, vlocity_cmt__Code__c, vlocity_cmt__Description__c, vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__EffectiveEndDate__c FROM vlocity_cmt__Promotion__c WHERE vlocity_cmt__IsActive__c = true WITH USER_MODE ORDER BY Name LIMIT 200]) {
+            for (vlocity_cmt__Promotion__c p : [SELECT Id, Name, vlocity_cmt__Code__c, vlocity_cmt__Description__c, vlocity_cmt__EffectiveStartDate__c, vlocity_cmt__EffectiveEndDate__c FROM vlocity_cmt__Promotion__c WHERE vlocity_cmt__IsActive__c = true AND RecordType.DeveloperName = 'Promotion' AND (vlocity_cmt__EffectiveStartDate__c = null OR vlocity_cmt__EffectiveStartDate__c <= :promoNow) AND (vlocity_cmt__EffectiveEndDate__c = null OR vlocity_cmt__EffectiveEndDate__c >= :promoNow) WITH USER_MODE ORDER BY Name LIMIT 200]) {
                 List<String> offers = offersOf.containsKey(p.Id) ? offersOf.get(p.Id) : new List<String>();
                 Boolean fits = false; for (String o : offers) if (onQuote.contains(o)) fits = true;
                 rows.add(new Map<String, Object>{ 'name' => p.Name, 'code' => p.vlocity_cmt__Code__c, 'description' => p.vlocity_cmt__Description__c, 'offers' => offers, 'from' => p.vlocity_cmt__EffectiveStartDate__c == null ? null : p.vlocity_cmt__EffectiveStartDate__c.date(),
