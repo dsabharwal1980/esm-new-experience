@@ -198,6 +198,25 @@ global with sharing class EsmHarnessApi {
             items.add(item(q, 'approval', d.Name, rejected ? 'rejected: change it or send it again' : 'waiting for approval', null, 'What discounts are on the quote?', d.CreatedDate));
             if (rejected) count(things, q.Id);
         }
+        // discounts on anyone's quote waiting for this person (or a queue they are in) to approve: the approver's own list
+        try {
+            Set<Id> actors = new Set<Id>{ me };
+            for (GroupMember gm : [SELECT GroupId FROM GroupMember WHERE UserOrGroupId = :me AND Group.Type = 'Queue' LIMIT 50]) actors.add(gm.GroupId);
+            Set<Id> targets = new Set<Id>();
+            for (ProcessInstanceWorkitem w : [SELECT ProcessInstance.TargetObjectId FROM ProcessInstanceWorkitem WHERE ActorId IN :actors LIMIT 50])
+                if (w.ProcessInstance.TargetObjectId.getSObjectType() == vlocity_cmt__QuoteDiscount__c.SObjectType) targets.add(w.ProcessInstance.TargetObjectId);
+            if (!targets.isEmpty())
+                for (vlocity_cmt__QuoteDiscount__c d : [SELECT Name, vlocity_cmt__QuoteId__c, vlocity_cmt__QuoteId__r.Name, vlocity_cmt__QuoteId__r.Opportunity.Account.Name, vlocity_cmt__QuoteId__r.Owner.Name, CreatedDate
+                                                        FROM vlocity_cmt__QuoteDiscount__c WHERE Id IN :targets WITH USER_MODE LIMIT 20]) {
+                    if (quotes.containsKey(d.vlocity_cmt__QuoteId__c)) {   // on the person's own quote: already listed above, now it says it is theirs to decide
+                        for (Object o : items) { Map<String, Object> m = (Map<String, Object>) o; if (m.get('kind') == 'approval' && m.get('title') == d.Name && m.get('quoteId') == d.vlocity_cmt__QuoteId__c) m.put('detail', 'waiting for your approval'); }
+                        continue;
+                    }
+                    Quote q = d.vlocity_cmt__QuoteId__r;
+                    items.add(item(q, 'approval', d.Name, 'waiting for your approval (' + d.vlocity_cmt__QuoteId__r.Owner.Name + '\'s quote)', null, 'What discounts are on the quote?', d.CreatedDate));
+                }
+        } catch (Exception e) { }   // approvals are an extra: My day still opens without them
+
         // the defined quote checks that flag something
         for (Quote q : quotes.values()) {
             try {

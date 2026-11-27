@@ -219,10 +219,10 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
                 <span className="min-w-0 flex-1 basis-56"><span className="block font-medium break-words">{d.name}</span><span className="text-xs text-gray-500">{[d.amount, d.appliesTo, d.status].filter(Boolean).join(' · ')}</span></span>
                 <span className="flex shrink-0 flex-wrap gap-x-3 text-xs">
-                  {d.status === 'Waiting for approval' && ok('Decide_Discount') && <>
+                  {d.status === 'Waiting for approval' && ((d as any).mine ?? ok('Decide_Discount')) && <>
                     <button className="text-brand hover:underline" disabled={busy} onClick={() => onPrepare('Decide_Discount', { discount: d.name, decision: 'Approve' }, `Approve ${d.name}`)}>Approve</button>
                     <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onForm('Decide_Discount', { discount: d.name, decision: 'Reject' })}>Reject</button></>}
-                  {d.status === 'Waiting for approval' && !ok('Decide_Discount') && <span className="text-gray-500">Waiting for {d.approver ?? 'approval'}</span>}
+                  {d.status === 'Waiting for approval' && !((d as any).mine ?? ok('Decide_Discount')) && <span className="text-gray-500">Waiting for {d.approver ?? 'approval'}</span>}
                   {d.status === 'Rejected' && ok('Resubmit_Discount') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onForm('Resubmit_Discount', { discount: d.name })}>Resubmit</button>}
                   {d.status === 'Approved, not applied yet' && ok('Apply_Approved_Discount') && <button className="text-brand hover:underline" disabled={busy} onClick={() => onPrepare('Apply_Approved_Discount', { discount: d.name }, `Apply ${d.name}`)}>Apply to the price</button>}
                   {ok('Remove_Discount') && <button className="text-red-700 hover:underline" disabled={busy} onClick={() => onPrepare('Remove_Discount', { discount: d.name }, `Remove ${d.name}`)}>Remove</button>}

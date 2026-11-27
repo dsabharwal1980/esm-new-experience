@@ -62,6 +62,7 @@ function changeLine(a: Answer): string {
   if (st === 'Previewed') return a.result?.stale ? `${t}: ${a.result.stale}` : `${t}${money} is prepared and waits under Changes on the quote. Nothing changes until you apply it.`;
   if (st === 'Question') return a.result?.questions?.[0]?.prompt ?? 'One question first, under Changes on the quote.';
   if (WORKING.has(st)) return `${t}: ESM is working on it; it is under Changes on the quote.`;
+  if (st === 'Verified' && a.result?.capability === 'Decide_Discount') return `Done: ${t}. It is recorded in the discount's approval history.`;
   if (st === 'Verified' && (a.result?.summary as any)?.needsApproval) return `Sent for approval: ${t}. Prices change once it is approved.`;
   if (st === 'Verified') return `Applied: ${t}${money}. Undo is under Changes on the quote.`;
   if (st === 'Mismatch') return `Applied, but the quote does not read back as expected: ${t}. See it under Changes.`;
@@ -217,7 +218,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       // not prepared (and why) is said in the thread, which opens so it is seen; the rest is on the quote, under Changes
       if (!['Previewed', 'Question', 'Preparing', 'Applying', 'Undoing', 'Verified', 'Mismatch'].includes(a.result?.status ?? '')) { if (['Blocked', 'Failed'].includes(a.result?.status ?? '')) setOpenRight((n) => n + 1); return; }
       setTimeout(() => toInCentre('q-waiting'), 300);
-      setTimeout(() => loadView(), 4000);   // ESM may still be finishing in the background
+      setTimeout(() => loadView(), 4000); setTimeout(() => loadView(), 12000);   // ESM may still be finishing in the background
       return;
     }
     const q = question ?? a.card?.title ?? 'Answer';
@@ -253,6 +254,13 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   }, [view]);
 
   const ask = (q: string) => run(() => harness.ask(quoteId, q), q);
+  /** An approver's decision: the click is the decision, so it is prepared and applied in one go (the harness still checks and records it). */
+  const decide = (inputs: Record<string, unknown>, label: string) => run(async () => {
+    let a = await harness.prepare(quoteId, 'Decide_Discount', inputs);
+    // ESM prepares it in the background: wait for it (up to a minute), then apply
+    for (let i = 0; i < 20 && a.result?.runId && a.result.status === 'Preparing'; i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); }
+    return a.result?.status === 'Previewed' && a.result.runId && !a.result.stale ? harness.apply(quoteId, a.result.runId) : a;
+  }, label);
   const answerQuestion = (a: Answer, input: string, o: Option, remember: boolean) => {
     const q = a.result?.questions?.[0];
     const rem = remember && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
@@ -387,7 +395,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}
           onEditLine={(r: QuoteLineRow) => setEditing({ lineId: r.lineId, offer: r.offer, appliesTo: r.appliesTo })}
-          onPrepare={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
+          onPrepare={(cap, inputs, label) => (cap === 'Decide_Discount' ? decide(inputs, label) : run(() => harness.prepare(quoteId, cap, inputs), label))}
           onForm={formFor}
           onManageDiscounts={() => setDiscOpen(true)}
           onSiteSearch={(t) => setSiteSearch(t)}
@@ -424,6 +432,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onOptions={async (inputs, vary, values) => { setForm(null); setCompareForm(false); setBusy(true); setError(''); try { const o = await harness.options(quoteId, form.name, inputs, vary, values); setOptionGroup(o.group); } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); } }}
           onRun={async (inputs) => { const c = form; const replaces = changing; setForm(null); setChanging(null); setFormInitial(undefined); setFormLabels(undefined);
             if (replaces) { await run(() => harness.prepareAgain(quoteId, replaces, inputs), `Change: ${c.label}`); return; }
+            if (c.name === 'Decide_Discount') { await decide(inputs, c.label); return; }
             await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
             if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />
       )}

@@ -100,7 +100,7 @@ export default function CapabilityForm({ capability, quoteId, initial, initialLa
           {missing && <p className="text-right text-xs text-amber-800">To prepare: fill in {need.join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={btn.neutral} onClick={onClose}>Cancel</button>
-            <button type="submit" className={btn.brand} disabled={busy || missing}>{capability.kind === 'Read' ? 'Show' : compare ? 'Prepare the options' : 'Prepare'}</button>
+            <button type="submit" className={btn.brand} disabled={busy || missing}>{capability.kind === 'Read' ? 'Show' : compare ? 'Prepare the options' : capability.name === 'Decide_Discount' ? (/^rej/i.test(values.decision ?? '') ? 'Reject' : 'Approve') : 'Prepare'}</button>
           </div>
         </form>
       </div>

@@ -30,13 +30,29 @@ public with sharing class EsmHarnessQuoteView {
             'can' => availability(facts), 'facts' => facts };
     }
 
+    /** The discounts whose ESM approval is assigned to this person, or to a queue they are in. */
+    static Set<Id> assignedToMe(List<Object> discounts) {
+        Set<Id> ids = new Set<Id>(), out = new Set<Id>();
+        for (Object o : discounts == null ? new List<Object>() : discounts) { Object i = ((Map<String, Object>) o).get('id'); if (i != null) ids.add((Id) String.valueOf(i)); }
+        if (ids.isEmpty()) return out;
+        try {
+            Set<Id> actors = new Set<Id>{ UserInfo.getUserId() };
+            for (GroupMember gm : [SELECT GroupId FROM GroupMember WHERE UserOrGroupId = :UserInfo.getUserId() AND Group.Type = 'Queue' LIMIT 50]) actors.add(gm.GroupId);
+            for (ProcessInstanceWorkitem w : [SELECT ProcessInstance.TargetObjectId FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId IN :ids AND ActorId IN :actors]) out.add(w.ProcessInstance.TargetObjectId);
+        } catch (Exception e) { }
+        return out;
+    }
+
     /** What the rules look at, read once. */
     @TestVisible static Map<String, Object> facts(Map<String, Object> ov, List<Object> discounts, Integer promotions) {
         Integer pending = 0, rejected = 0, approvedNotApplied = 0, mineToDecide = 0;
         String me = UserInfo.getName();
+        Set<Id> mine = assignedToMe(discounts);
         for (Object o : discounts == null ? new List<Object>() : discounts) {
             Map<String, Object> d = (Map<String, Object>) o; String st = String.valueOf(d.get('status'));
-            if (st == 'Waiting for approval') { pending++; if (String.valueOf(d.get('approver')) == me || FeatureManagement.checkPermission('ESM_Harness_Approve_Discounts')) mineToDecide++; }
+            if (st == 'Waiting for approval') { pending++;
+                Boolean isMine = mine.contains(String.valueOf(d.get('id'))) || String.valueOf(d.get('approver')) == me || FeatureManagement.checkPermission('ESM_Harness_Approve_Discounts');
+                d.put('mine', isMine); if (isMine) mineToDecide++; }
             else if (st == 'Rejected') rejected++;
             else if (st == 'Approved, not applied yet') approvedNotApplied++;
         }
