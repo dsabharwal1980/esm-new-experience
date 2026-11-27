@@ -296,7 +296,7 @@ global with sharing class EsmHarnessApi {
                 if (planSig(JSON.deserializeUntyped(r.Inputs__c)) == want) { hit = new Map<String, Object>{ 'runId' => r.Id, 'status' => r.Status__c }; break; }
             }
             // not found in the record: what the step asks for may already be on the quote (added another way, in the working cart for example)
-            if (hit == null || hit.get('status') == 'No change') { if (onQuote(quoteId, cap, st.get('inputs'))) hit = new Map<String, Object>{ 'runId' => null, 'status' => 'Present' }; }
+            if (hit == null || hit.get('status') == 'No change') { if (onQuote(quoteId, cap, st.get('inputs'))) hit = new Map<String, Object>{ 'runId' => null, 'status' => 'Present', 'detail' => differsFrom(quoteId, cap, st.get('inputs')) }; }
             out.add(hit);
         }
         return new Map<String, Object>{ 'steps' => out };
@@ -328,6 +328,24 @@ global with sharing class EsmHarnessApi {
             }
         } catch (Exception e) { }
         return false;
+    }
+    /** When an offer the step asks for is on the quote with other settings than the document asked for: what it has (said as the quote shows it), else null. */
+    @TestVisible static String differsFrom(String quoteId, String cap, Object inputs) {
+        if (cap != 'Add_Offer_To_Sites' || !(inputs instanceof Map<String, Object>)) return null;
+        Map<String, Object> m = (Map<String, Object>) inputs;
+        String asked = m.get('settings') == null ? '' : String.valueOf(m.get('settings')).trim();
+        if (String.isBlank(asked) || !String.valueOf(m.get('sites')).startsWith('group:')) return null;
+        String g = String.valueOf(m.get('sites')).substringAfter('group:').trim(), offer = String.valueOf(m.get('offer')).trim();
+        try {
+            for (Object o : (List<Object>) EsmHA_Quote.lines(quoteId, null, 100).get('rows')) {
+                Map<String, Object> r = (Map<String, Object>) o;
+                if (String.valueOf(r.get('offer')) != offer || !String.valueOf(r.get('appliesTo')).startsWith(g)) continue;
+                String has = String.valueOf(r.get('settings')), low = has.toLowerCase();
+                for (String t : asked.split(';')) if (String.isNotBlank(t) && !low.contains(t.trim().toLowerCase())) return 'with ' + has + ' (the document asked for ' + asked + ')';
+                return null;
+            }
+        } catch (Exception e) { }
+        return null;
     }
     /** What makes two requests the same: the document rows they come from (by sheet and row), or their offer, sites and settings. */
     @TestVisible static String planSig(Object inputs) {
@@ -388,8 +406,11 @@ global with sharing class EsmHarnessApi {
             new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },
             new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' change' + (carts == 1 ? '' : 's') + ' waiting for you to apply' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
             new Object[]{ 'Approvals', lines > 0 && pending == 0, pending > 0 ? pending + ' discount' + (pending == 1 ? '' : 's') + ' waiting' : 'Nothing waiting' },
-            new Object[]{ 'Orders', ov.get('masterOrder') != null, ov.get('masterOrder') == null ? 'Create final orders'
-                : 'Orders ' + ov.get('masterOrder') + ' · ' + ov.get('subOrders') + ' sub-order' + (int(ov.get('subOrders')) == 1 ? '' : 's') + (ov.get('orderStatus') == null ? '' : ' (' + ov.get('orderStatus') + ')') } };
+            // the orders step is done once the orders are submitted; created (still Draft) they are the next step: submit them
+            new Object[]{ 'Orders', ov.get('masterOrder') != null && String.valueOf(ov.get('orderStatus')) != 'Draft', ov.get('masterOrder') == null ? 'Create final orders'
+                : String.valueOf(ov.get('orderStatus')) == 'Draft'
+                    ? 'Submit the orders: ' + ov.get('masterOrder') + ' with ' + ov.get('subOrders') + ' sub-order' + (int(ov.get('subOrders')) == 1 ? '' : 's') + ' (created, not submitted yet)'
+                    : 'Orders ' + ov.get('masterOrder') + ' · ' + ov.get('subOrders') + ' sub-order' + (int(ov.get('subOrders')) == 1 ? '' : 's') + (ov.get('orderStatus') == null ? '' : ' (' + ov.get('orderStatus') + ')') } };
         List<Object> out = new List<Object>();
         Boolean currentSet = false;
         Integer left = 0;

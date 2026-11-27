@@ -433,6 +433,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
       renderAnswer={(a, q) => renderCard(a, true, q)}
+      onOpenFull={(answers, name) => setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length })}
       onSaveAll={async (answers, name, all) => {
         await harness.saveArtifact(quoteId, undefined, name, answers.map((a) => ({ capability: a.result.capability!, inputs: (a.result.inputs ?? {}) as Record<string, unknown> })), all);
         refreshViews();

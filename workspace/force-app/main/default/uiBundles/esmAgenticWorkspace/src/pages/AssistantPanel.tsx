@@ -26,7 +26,39 @@ type Props = {
   renderAnswer?: (a: Answer, question?: string) => React.ReactNode;
   /** keeps the answers of the thread together, as one artifact (each answer a widget, read live) */
   onSaveAll?: (answers: Answer[], name: string, allQuotes: boolean) => Promise<void>;
+  /** opens answers in full, as cards on the canvas (where they can be saved as an artifact) */
+  onOpenFull?: (answers: Answer[], name?: string) => void;
 };
+
+/** An answer in a few lines for the narrow panel: what it is, its key figures, the first items; in full on the canvas. */
+function summaryOf(a: Answer): { title: string; lines: string[] } {
+  const c = a.card; const lines: string[] = [];
+  if (c.hasComparison) lines.push(`Now ${c.nowRecurring} → after ${c.afterRecurring}`);
+  if (c.hasStats) lines.push((c.stats ?? []).slice(0, 3).map((x) => `${x.label} ${x.value}`).join(' · '));
+  if (c.hasItems && (c.items ?? []).length) {
+    const items = c.items ?? [];
+    lines.push(...items.slice(0, 3).map((it) => `${it.title}${it.value?.trim() ? `: ${it.value}` : it.subtitle?.trim() ? ` (${it.subtitle})` : ''}`));
+    if (items.length > 3) lines.push(`and ${items.length - 3} more`);
+  }
+  if (lines.length === 0 && c.hasNote && c.note) lines.push(c.note);
+  if (lines.length === 0 && c.hasCallout && c.calloutText) lines.push(c.calloutText);
+  return { title: c.title, lines: lines.filter(Boolean) };
+}
+function AnswerSummary({ a, onOpen, save }: { a: Answer; onOpen: () => void; save?: () => React.ReactNode }) {
+  const [saving, setSaving] = useState(false);
+  const { title, lines } = summaryOf(a);
+  if (saving && save) return <div className="grid gap-1">{save()}<button className="justify-self-end text-xs text-gray-500 hover:underline" onClick={() => setSaving(false)}>Back to the summary</button></div>;
+  return (
+    <div className="grid gap-1 rounded-lg border border-gray-200 bg-white p-3 text-sm">
+      <p className="font-semibold text-gray-900">{title}</p>
+      {lines.length > 0 ? <ul className="grid gap-0.5 text-gray-700">{lines.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul> : <p className="text-gray-500">Nothing found.</p>}
+      <span className="mt-1 flex flex-wrap gap-3 text-xs">
+        <button className="font-medium text-brand hover:underline" onClick={onOpen}>Open in full</button>
+        {save && <button className="font-medium text-brand hover:underline" onClick={() => setSaving(true)}>Save to artifact</button>}
+      </span>
+    </div>
+  );
+}
 
 /** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
 function shown(rows: RunRow[]) {
@@ -44,7 +76,7 @@ function when(iso?: string) {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
 }
 
-export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun, renderAnswer, onSaveAll }: Props) {
+export default function AssistantPanel({ status, path, policy, thread, activity, suggestions, busy, placeholder, onAsk, onOpenRun, renderAnswer, onSaveAll, onOpenFull }: Props) {
   const [tab, setTab] = useState<'thread' | 'activity'>('thread');
   const tabs = ['thread', 'activity'] as const;
   const [showPolicy, setShowPolicy] = useState(false);
@@ -72,7 +104,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
 
         {path && (
           <div className="rounded-md border border-gray-200 p-3">
-            <div className="flex items-center justify-between gap-2 text-xs"><span className="shrink-0 text-gray-600">Path to order</span><span className="font-semibold text-brand">{path.left === 0 ? 'Ordered' : `${path.left} step${path.left === 1 ? '' : 's'} to order`}</span></div>
+            <div className="flex items-center justify-between gap-2 text-xs"><span className="shrink-0 text-gray-600">Path to order</span><span className="font-semibold text-brand">{path.left === 0 ? 'Orders submitted' : `${path.left} step${path.left === 1 ? '' : 's'} to order`}</span></div>
             <div className="mt-2 grid grid-cols-5 gap-1">
               {path.steps.map((s) => <span key={s.label} className={`h-1.5 rounded-full ${s.state === 'done' ? 'bg-brand' : s.state === 'current' ? 'bg-amber-400' : 'bg-gray-200'}`} />)}
             </div>
@@ -121,14 +153,17 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
                 </div>
               </form>
             ) : (
-              <button className="mb-3 inline-flex w-full items-center justify-center gap-1 rounded border border-dashed border-brand px-2 py-1.5 text-xs font-medium text-brand hover:bg-blue-50" onClick={() => { setGroupNote(''); setGroup({ name: `${keepable[0].card?.title ?? 'Answers'} and ${keepable.length - 1} more`, all: false }); }}>Save these {keepable.length} answers as one artifact</button>
+              <span className="mb-3 grid grid-cols-2 gap-2">
+                {onOpenFull && <button className="rounded border border-brand px-2 py-1.5 text-xs font-medium text-brand hover:bg-blue-50" onClick={() => onOpenFull(keepable, `${keepable[0].card?.title ?? 'Answers'} and ${keepable.length - 1} more`)}>Open these {keepable.length} together</button>}
+                <button className={`rounded border border-dashed border-brand px-2 py-1.5 text-xs font-medium text-brand hover:bg-blue-50 ${onOpenFull ? '' : 'col-span-2'}`} onClick={() => { setGroupNote(''); setGroup({ name: `${keepable[0].card?.title ?? 'Answers'} and ${keepable.length - 1} more`, all: false }); }}>Save them as one artifact</button>
+              </span>
             ))}
             {groupNote && <p className="mb-3 text-xs text-green-800">{groupNote}</p>}
             <ul className="grid gap-3">
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
                   <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
-                  {t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
+                  {t.answer && t.answer.kind === 'read' && onOpenFull ? <AnswerSummary a={t.answer} onOpen={() => onOpenFull([t.answer!], t.q)} save={renderAnswer ? () => renderAnswer(t.answer!, t.q) : undefined} /> : t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
                 </li>
               ))}
               <div ref={end} />

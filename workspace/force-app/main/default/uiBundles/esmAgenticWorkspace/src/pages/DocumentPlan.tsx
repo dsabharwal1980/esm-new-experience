@@ -63,6 +63,8 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
   const [state, setState] = useState<SavedPlan>(() => ({ ...(loadPlan(quoteId) ?? saved), current: undefined }));
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  // a step on the quote with other settings than the document asked for: said on the step
+  const [diff, setDiff] = useState<Record<number, string>>({});
   useEffect(() => { onShowing?.(answer?.result?.runId); }, [answer?.result?.runId]);
   useEffect(() => () => onShowing?.(undefined), []);
   const steps = state.plan.steps;
@@ -85,13 +87,15 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
   useEffect(() => {
     if (!quoteId || answer || busy) return;
     harness.planStatus(quoteId, steps.map((st) => ({ capability: st.capability, inputs: st.inputs }))).then(async (found) => {
-      const done = { ...state.done }; let changed = false; let waitingAt: number | null = null; let waitingRun: string | null = null;
+      const done = { ...state.done }; let changed = false; const differs: Record<number, string> = {}; let waitingAt: number | null = null; let waitingRun: string | null = null;
       found.forEach((f, i) => {
         if (!f) return;
         if ((f.status === 'Verified' || f.status === 'Mismatch') && done[i] !== f.runId) { done[i] = f.runId; changed = true; }
         else if ((f.status === 'Present' || f.status === 'No change') && !done[i]) { done[i] = 'present'; changed = true; }   // already on the quote, however it got there
+        if (f.status === 'Present' && f.detail) differs[i] = f.detail;
         else if (!done[i] && waitingAt === null && ['Previewed', 'Question', 'Preparing', 'Applying'].includes(f.status)) { waitingAt = i; waitingRun = f.runId; }
       });
+      setDiff(differs);
       if (changed) { keep({ ...state, done, current: undefined }); onChanged?.(); }
       const nextOpen = steps.findIndex((_, i) => !done[i]);
       if (waitingRun && waitingAt === nextOpen) { const a = await harness.run(waitingRun); setState((x) => ({ ...x, done, current: nextOpen })); setAnswer(a); }
@@ -134,7 +138,7 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
           return (
             <li key={i} className={`flex items-start gap-3 rounded-lg border px-3 py-2 ${now ? 'border-brand bg-blue-50/40' : 'border-gray-200'}`}>
               {d ? <CheckCircle2 className={`mt-0.5 size-4 shrink-0 ${d === 'skipped' ? 'text-gray-400' : 'text-green-600'}`} /> : now && busy ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-brand" /> : <Circle className="mt-0.5 size-4 shrink-0 text-gray-300" />}
-              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{d === 'present' ? <span className="block text-xs text-gray-500">Already on the quote.</span> : d === 'moved' && (waitingCaps ?? []).includes(s.capability) ? <span className="block text-xs text-gray-500">Being changed: finish it under Changes on the quote.</span> : s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
+              <span className="min-w-0 flex-1"><span className={`block font-medium ${d === 'skipped' ? 'text-gray-400 line-through' : ''}`}>{i + 1}. {s.label}</span>{d === 'present' ? <span className={`block text-xs ${diff[i] ? 'text-amber-800' : 'text-gray-500'}`}>{diff[i] ? `On the quote ${diff[i]}.` : 'Already on the quote.'}</span> : d === 'moved' && (waitingCaps ?? []).includes(s.capability) ? <span className="block text-xs text-gray-500">Being changed: finish it under Changes on the quote.</span> : s.why && <span className="block text-xs text-gray-500">{s.why}</span>}</span>
               {!d && i === next && !now && <span className="flex shrink-0 gap-1.5">{steps[i].capability !== 'Start_Deal' && <button className={btn.neutral} onClick={() => skip(i)}>Skip</button>}<button className={btn.brand} disabled={busy} onClick={() => prepare(i)}>Prepare</button></span>}
             </li>
           );
@@ -142,7 +146,9 @@ export function PlanSteps({ quoteId, saved, onQuoteCreated, onChanged, onClose, 
       </ol>
       {next === -1 && (steps.some((st, i) => state.done[i] === 'moved' && (waitingCaps ?? []).includes(st.capability))
         ? <p className="text-sm text-gray-700">Every step is prepared. Finish the step being changed under Changes on the quote.</p>
-        : <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done: the sites and services from the document are on the quote.</p>)}
+        : Object.keys(diff).length > 0
+          ? <p className="text-sm text-amber-900">Every step is done, but {Object.keys(diff).length === 1 ? 'one is' : `${Object.keys(diff).length} are`} on the quote with other settings than the document asked for (see the step{Object.keys(diff).length === 1 ? '' : 's'} above).</p>
+          : <p className="flex items-center gap-2 font-medium text-green-700"><CheckCircle2 className="size-4" />Every step is done: the sites and services from the document are on the quote.</p>)}
       {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-red-800">{error}</p>}
       {answer && (
         <HarnessCard answer={answer} busy={busy} onAnswer={reply}

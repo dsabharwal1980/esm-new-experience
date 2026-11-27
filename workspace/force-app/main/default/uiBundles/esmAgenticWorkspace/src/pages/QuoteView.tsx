@@ -54,6 +54,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
   const [search, setSearch] = useState('');
   const [allSet, setAllSet] = useState<Record<string, boolean>>({});
+  const [breakdown, setBreakdown] = useState<'monthly' | 'oneTime' | null>(null);
   useEffect(() => { const t = setTimeout(() => onSiteSearch(search.trim()), 350); return () => clearTimeout(t); }, [search]);
   const can = view?.can ?? {};
   const ok = (k: string) => can[k]?.ok === true;
@@ -89,13 +90,34 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           )}
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <span><span className="text-gray-500">Monthly</span> <span className="font-semibold tabular-nums">{money(view.totals.monthly)}</span></span>
-          <span><span className="text-gray-500">One-time</span> <span className="font-semibold tabular-nums">{money(view.totals.oneTime)}</span></span>
+          <button type="button" aria-expanded={breakdown === 'monthly'} onClick={() => setBreakdown((b) => (b === 'monthly' ? null : 'monthly'))} className="hover:underline"><span className="text-gray-500">Monthly</span> <span className="font-semibold tabular-nums">{money(view.totals.monthly)}</span></button>
+          <button type="button" aria-expanded={breakdown === 'oneTime'} onClick={() => setBreakdown((b) => (b === 'oneTime' ? null : 'oneTime'))} className="hover:underline"><span className="text-gray-500">One-time</span> <span className="font-semibold tabular-nums">{money(view.totals.oneTime)}</span></button>
           <button type="button" onClick={() => jump('q-sites')} className="hover:underline"><span className="text-gray-500">Sites</span> <span className="font-semibold">{view.totals.sites ?? 0}</span></button>
           <button type="button" onClick={() => jump('q-offers')} className="hover:underline"><span className="text-gray-500">Offers</span> <span className="font-semibold">{view.lines.length}</span></button>
           <button type="button" onClick={() => jump('q-discounts')} className="hover:underline"><span className="text-gray-500">Discounts</span> <span className="font-semibold">{view.totals.discounts ?? 0}</span></button>
           {view.orders && <button type="button" onClick={() => jump('q-orders')} className="hover:underline"><span className="text-gray-500">Order</span> <span className="font-semibold">{view.orders.number}</span></button>}
         </div>
+        {breakdown && (() => {
+          const key = breakdown === 'monthly' ? 'monthly' : 'oneTime';
+          const total = (breakdown === 'monthly' ? view.totals.monthly : view.totals.oneTime) ?? 0;
+          const rows = view.lines.map((r) => ({ r, v: Number((r as any)[key] ?? 0) })).filter((x) => x.v !== 0);
+          const sum = rows.reduce((t, x) => t + x.v, 0), rest = Math.round((total - sum) * 100) / 100;
+          const disc = view.discounts.filter((d) => /price|approved/i.test(d.status ?? ''));
+          return (
+            <div className="grid gap-1 rounded-lg border border-gray-200 bg-white p-3 text-sm">
+              <p className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-gray-500"><span>How the {breakdown === 'monthly' ? 'monthly' : 'one-time'} total is made up</span><button className="font-normal normal-case text-gray-500 hover:underline" onClick={() => setBreakdown(null)}>Close</button></p>
+              {rows.length === 0 ? <p className="text-gray-600">Nothing on the quote is charged {breakdown === 'monthly' ? 'monthly' : 'one-time'}.</p> : rows.map(({ r, v }) => (
+                <button key={r.lineId} type="button" onClick={() => jump('q-offers')} className="flex items-baseline justify-between gap-3 rounded px-1 py-0.5 text-left hover:bg-gray-50">
+                  <span className="min-w-0"><span className="font-medium">{r.offer}</span> <span className="text-xs text-gray-500">{r.appliesTo}{(r.sites ?? 1) > 1 ? ` · ${r.sites} sites` : ''}</span></span>
+                  <span className="shrink-0 tabular-nums">{money(v)}</span>
+                </button>
+              ))}
+              {Math.abs(rest) > 0.009 && <p className="flex justify-between gap-3 px-1 text-gray-700"><span>Quote-level adjustments</span><span className="tabular-nums">{money(rest)}</span></p>}
+              {disc.length > 0 && <p className="px-1 text-xs text-gray-500">Included in these prices: {disc.map((d) => `${d.name} (${d.amount ?? ''})`).join('; ')}.</p>}
+              <p className="flex justify-between gap-3 border-t border-gray-100 px-1 pt-1 font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></p>
+            </div>
+          );
+        })()}
         {view.stage === 'build' && view.lines.length > 0 && createOrders && !createOrders.ok && createOrders.why && (
           <p className="text-xs text-gray-600"><span className="font-semibold">Ready to order?</span> {createOrders.why}</p>
         )}

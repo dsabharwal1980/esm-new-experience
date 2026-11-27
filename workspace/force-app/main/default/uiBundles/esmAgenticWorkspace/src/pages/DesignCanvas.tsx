@@ -13,7 +13,7 @@ const move = <T,>(list: T[], from: number, to: number) => { if (to < 0 || to >= 
  * It keeps each widget's recipe, so a saved artifact is rebuilt from the live quote every time it is opened. Artifacts hold views only;
  * changes stay in the quote view, where they are previewed and applied.
  */
-export type Design = { id?: string; name: string; widgets: Answer[]; mode: 'design' | 'preview'; shared?: boolean };
+export type Design = { id?: string; name: string; widgets: Answer[]; mode: 'design' | 'preview'; shared?: boolean; /** opened from answers in the thread: they are still there, so leaving loses nothing */ fromThread?: number };
 
 type Props = {
   quoteId: string; quoteName?: string; account?: string; me?: string;
@@ -50,7 +50,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
   const shape = (d: Design) => JSON.stringify({ n: d.name, w: d.widgets.map((w) => [w.result.capability, w.result.inputs]) });
   const [savedShape, setSavedShape] = useState<string | null>(design.id ? shape(design) : null);
   useEffect(() => { if (design.id && savedShape === null) setSavedShape(shape(design)); }, [design.id]);
-  const unsaved = design.mode !== 'preview' && design.widgets.length > 0 && (!design.id || (savedShape !== null && savedShape !== shape(design)));
+  const unsaved = design.mode !== 'preview' && design.widgets.length > 0 && !(design.fromThread && !design.id && design.widgets.length === design.fromThread) && (!design.id || (savedShape !== null && savedShape !== shape(design)));
   const leave = () => { if (unsaved && !window.confirm(design.id ? 'Leave without saving your changes to this artifact?' : 'Leave without saving this artifact? Its widgets will be lost.')) return; onExit(); };
   const onSave = () => (design.id && !untitled ? save() : setNaming({ name: untitled ? suggested() : design.name, all: false }));
   return (
