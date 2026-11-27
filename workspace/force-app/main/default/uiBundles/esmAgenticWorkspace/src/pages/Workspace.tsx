@@ -143,8 +143,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     setBusy(true); setError('');
     try {
       const r = await harness.openArtifact(quoteId, v.id);
-      if (r.kind === 'artifact' && r.widgets) setDesign({ id: v.owner ? undefined : v.id, name: v.name, widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: v.shared });
-      else show(r as Answer);
+      if (r.kind === 'artifact' && r.widgets) setDesign({ id: v.owner ? undefined : v.id, name: v.name, widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: !!v.owner });   // read-only only when someone else owns it (sharing your own keeps it yours)
+      else show(r as Answer, v.name);   // labelled with the name it was saved under
     } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   };
   const refreshBriefing = () => { loadView(); return harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined); };
@@ -155,6 +155,16 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     return () => document.removeEventListener('visibilitychange', back);
   }, [quoteId]);
 
+  /** Removing your own artifact or view; when it is shared, the people who have it are named first (they lose it too, and it cannot be undone). */
+  const removeSaved = async (v: SavedView) => {
+    try {
+      if (v.shared) {
+        const who = (await harness.shares(v.id).catch(() => ({ with: [] as { name: string }[] }))).with.map((p) => p.name);
+        if (!window.confirm(`Remove "${v.name}"? ${who.length ? who.join(', ') + (who.length === 1 ? ' has' : ' have') + ' it and will lose it too.' : 'It is shared, and the people who have it will lose it too.'} This cannot be undone.`)) return;
+      }
+      await harness.removeView(v.id); refreshViews();
+    } catch (e: any) { setError(String(e.message ?? e)); }
+  };
   const refreshViews = () => harness.views(quoteId).then(setSaved).catch(() => undefined);
   /* one prepared change, the same three ways forward: Apply; Change (the same request, other values, prepared again); Open in working cart */
   const prepareAgain = (a: Answer, changes?: Record<string, unknown>) => a.result?.runId && run(() => harness.prepareAgain(quoteId, a.result!.runId!, changes), a.card?.title ? `Prepare again: ${a.card.title}` : undefined);
@@ -196,7 +206,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       // a link to a saved artifact opens it on the canvas (every widget read again); a single saved view opens as an answer
       setBusy(true);
       harness.openArtifact(quoteId, initialView).then((r) => {
-        if (r.kind === 'artifact' && r.widgets) setDesign({ id: (r.view as any)?.owner ? undefined : initialView, name: r.view?.name ?? 'Artifact', widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: (r.view as any)?.shared ?? !!(r.view as any)?.owner });
+        if (r.kind === 'artifact' && r.widgets) setDesign({ id: (r.view as any)?.owner ? undefined : initialView, name: r.view?.name ?? 'Artifact', widgets: r.widgets.filter((w) => w.card), mode: 'preview', shared: !!(r.view as any)?.owner });
         else if ((r as Answer).result) show(r as Answer);
       }).catch((e) => setError(String(e.message ?? e))).finally(() => setBusy(false));
     }
@@ -293,7 +303,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     else if (initialCompare) { carried.current = true; const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } }
   }, [catalog, design]);
   // a step that needs input opens its form; the rest of the job carries on after it
-  const runSteps = async (steps: Job['steps']) => {
+  // what the person chose for one step (an offer, say) carries on to the next steps that take the same input
+  const runSteps = async (steps: Job['steps'], carry: Record<string, unknown> = {}) => {
     for (let i = 0; i < steps.length; i++) {
       const st = steps[i];
       if (st.step === 'document') { setFromDoc(true); return; }
@@ -301,7 +312,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       if (st.read) {
         const c = catalog.find((x) => x.name === st.read);
         if (c && (c.inputs ?? []).some((d) => d.required)) { setJobRest(steps.slice(i + 1)); setForm(c); return; }
-        await toCanvas(() => harness.read(quoteId, st.read!, {}), c?.label ?? st.read!);
+        const given = Object.fromEntries(Object.entries(carry).filter(([k]) => (c?.inputs ?? []).some((d) => d.name === k)));
+        await toCanvas(() => harness.read(quoteId, st.read!, given), c?.label ?? st.read!);
       }
     }
   };
@@ -312,19 +324,19 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       onHome={() => { setError(''); window.scrollTo({ top: 0 }); }}
       onOpen={openSaved}
       onShare={(v) => setSharing(v)}
-      onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))} /></div>
+      onRemove={removeSaved} /></div>
     } artifacts={
       <ArtifactsPanel quoteId={quoteId} mine={saved.mine} shared={saved.shared} designing={!!design}
         onOpenView={openSaved} onShare={(v) => setSharing(v)}
-        onRemove={(v) => harness.removeView(v.id).then(refreshViews).catch((e) => setError(String(e.message ?? e)))}
+        onRemove={removeSaved}
         onWidget={addWidget} onJob={startJob}
         onNew={(k) => { if (k === 'view') setDesign((d) => d ?? { name: 'Untitled artifact', widgets: [], mode: 'design' }); if (k === 'document') setFromDoc(true); if (k === 'options') { const c = catalog.find((x) => x.name === 'Add_Offer_To_Sites') ?? changes[0]; if (c) { setCompareForm(true); setForm(c); } } }} />
     } />
   );
 
   /* the full card of a change, with every choice it has */
-  const renderCard = (a: Answer, compact = false) => (
-    <HarnessCard answer={a} busy={busy} compact={compact}
+  const renderCard = (a: Answer, compact = false, saveAs?: string) => (
+    <HarnessCard answer={a} busy={busy} compact={compact} saveAs={saveAs}
       onAnswer={(input, o, remember) => answerQuestion(a, input, o, remember)}
       onApply={() => a.result?.runId && run(() => harness.apply(quoteId, a.result?.runId!))}
       onDiscard={() => a.result?.runId && run(() => harness.discard(quoteId, a.result?.runId!))}
@@ -413,7 +425,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const right = (
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
-      renderAnswer={(a) => renderCard(a, true)} />
+      renderAnswer={(a, q) => renderCard(a, true, q)} />
   );
 
   const canvas = design && (
@@ -434,7 +446,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
             if (replaces) { await run(() => harness.prepareAgain(quoteId, replaces, inputs), `Change: ${c.label}`); return; }
             if (c.name === 'Decide_Discount') { await decide(inputs, c.label); return; }
             await (c.kind === 'Read' ? toCanvas(() => harness.read(quoteId, c.name, inputs), c.label) : run(() => harness.prepare(quoteId, c.name, inputs), c.label));
-            if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest); } }} />
+            if (jobRest) { const rest = jobRest; setJobRest(null); runSteps(rest, inputs); } }} />
       )}
     </>
   );

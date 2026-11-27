@@ -23,7 +23,7 @@ type Props = {
   onAsk: (q: string) => void;
   onOpenRun?: (runId: string) => void;
   /** an answer shown in full in the thread (the same card the quote uses) */
-  renderAnswer?: (a: Answer) => React.ReactNode;
+  renderAnswer?: (a: Answer, question?: string) => React.ReactNode;
 };
 
 /** Activity without the noise: an attempt that was discarded or answered and then done again (same title, later) is left out. */
@@ -108,7 +108,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
                   <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
-                  {t.answer && renderAnswer ? renderAnswer(t.answer) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
+                  {t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
                 </li>
               ))}
               <div ref={end} />

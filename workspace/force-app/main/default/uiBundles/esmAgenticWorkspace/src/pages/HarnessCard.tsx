@@ -11,6 +11,8 @@ import { Card, btn } from './ui';
 type Props = {
   /** in the assistant's thread: the answer only (the quote it is about is already open) */
   compact?: boolean;
+  /** the name offered when saving it as a view (the question that was asked) */
+  saveAs?: string;
   answer: Answer;
   busy?: boolean;
   onAnswer?: (input: string, option: Option, remember: boolean) => void;
@@ -50,12 +52,12 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact, saveAs }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveName, setSaveName] = useState(card.title);
+  const [saveName, setSaveName] = useState(saveAs?.trim() || card.title);
   const [saveAll, setSaveAll] = useState(false);
   const [saved, setSaved] = useState(false);
   const [typed, setTyped] = useState('');

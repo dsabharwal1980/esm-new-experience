@@ -72,7 +72,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
             return (
               <div key={w.name} className={`flex items-start gap-2 rounded px-1 py-1.5 ${lock ? 'opacity-60' : 'hover:bg-gray-50'}`}>
                 <LayoutGrid className="mt-0.5 size-4 shrink-0 text-gray-500" />
-                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="block text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
+                <span className="min-w-0 flex-1"><span className="block">{w.label}</span><span className="line-clamp-2 block text-[11px] leading-snug text-gray-500" title={w.description}>{lock ?? w.description}</span></span>
                 {lock ? <Lock className="mt-0.5 size-3.5 shrink-0 text-gray-400" /> : <button aria-label={`Add ${w.label}`} title={pick ? 'Choose the quote, then it is added to a new canvas' : 'Add to the canvas'} className="rounded p-0.5 text-brand hover:bg-blue-50" onClick={() => (pick ? onPickQuote!({ widget: w.name }) : onWidget(w))}><Plus className="size-4" /></button>}
               </div>
             );
@@ -81,7 +81,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
       </div>
       )}
       <Section id="mine" icon={Bookmark} title="Your artifacts" count={views.length}>
-        {views.length === 0 ? <p className="py-1 text-xs text-gray-500">Nothing saved yet. Build one and save it here.</p> : views.map((v) => (
+        {views.length === 0 ? <p className="py-1 text-xs text-gray-500">{mine.length > 0 && q.trim() ? `None of your ${mine.length} artifacts matches "${q.trim()}".` : 'Nothing saved yet. Build one and save it here.'}</p> : views.map((v) => (
           <div key={v.id} className="group flex items-center gap-1 rounded px-1 py-1 hover:bg-gray-50">
             <button className="min-w-0 flex-1 text-left" onClick={() => onOpenView(v)}><span className="block truncate">{v.name}</span>
               <span className="text-[11px] text-gray-500">{v.allQuotes ? 'All my quotes' : v.quoteName}{v.shared ? ' · shared' : ''}</span></button>

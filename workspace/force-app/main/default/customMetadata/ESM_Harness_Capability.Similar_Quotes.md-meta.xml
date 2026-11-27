@@ -12,11 +12,11 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[]</value>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "description": "An offer on the quote, to see its price per site on the other quotes"}]</value>
     </values>
     <values>
         <field>Steps__c</field>
-        <value xsi:type="xsd:string">[{"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Quote", "op": "similar", "input": {}, "output": "data"}]</value>
+        <value xsi:type="xsd:string">[{"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Quote", "op": "similar", "input": {"offer": "${inputs.offer}"}, "output": "data"}]</value>
     </values>
     <values>
         <field>Widget__c</field>

@@ -82,6 +82,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const first = (g: InboxItem[]): Open => ({ quoteId: g[0].quoteId, runId: g[0].runId, ask: g[0].runId ? undefined : g[0].ask });
 
   /** "What needs attention on Northgate?": find the quote named in the question and open it with the question. */
+  // asking from the middle when the assistant is hidden opens it, so the answer is seen in the Thread
+  const [openRight, setOpenRight] = useState(0);
   const ask = async (q: string) => {
     if (!q.trim()) return;
     const words = q.toLowerCase();
@@ -187,7 +189,7 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
         ))}
       </ol>
       </>)}
-      <AskBox placeholder={docView ? 'Ask about a quote' : 'Ask about a quote, for example "What needs attention on Northgate?"'} onAsk={ask}
+      <AskBox hideWhenPanelOpen placeholder={docView ? 'Ask about a quote' : 'Ask about a quote, for example "What needs attention on Northgate?"'} onAsk={(q) => { setOpenRight((n) => n + 1); ask(q); }}
         suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []} />
     </div>
   );
@@ -224,6 +226,6 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
       </div>
     </div>
   );
-  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} />
+  return <>{picker}<ThreePanels left={<RailPanel firstLabel="My day" first={left} artifacts={artifacts} />} center={center} right={right} openRight={openRight} />
 </>;
 }

@@ -46,6 +46,8 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
   const onSave = () => (design.id && !untitled ? save() : setNaming({ name: untitled ? suggested() : design.name, all: false }));
   return (
     <div className="grid h-full min-h-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0">
+      {/* the header row holds the naming form too, so the form is never squeezed out by the widgets below */}
+      <div>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
         <span className="flex items-center gap-3">
           <button onClick={onExit} className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900"><ArrowLeft className="size-4" />{exitLabel ?? 'Exit'}</button>
@@ -71,6 +73,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
           </div>
         </form>
       )}
+      </div>
       <div className="overflow-y-auto rounded-xl bg-canvas bg-[radial-gradient(var(--color-gray-200)_1px,transparent_1px)] bg-[size:22px_22px] px-4 py-10">
         <div className="mx-auto grid max-w-4xl content-start gap-6">
           <p className="text-xs text-gray-500">{editing ? 'Designing as' : 'Viewing as'} {me ?? 'you'}{account ? ` · ${account}` : ''}{quoteName ? ` · ${quoteName}` : ''}</p>

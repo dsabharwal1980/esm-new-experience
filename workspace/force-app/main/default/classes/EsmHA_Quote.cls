@@ -16,7 +16,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         if (op == 'discounts') return discounts(quoteId);
         if (op == 'eligibility') return eligibility(quoteId, str(input.get('offer')), input.get('sites'), ctx);
         if (op == 'readiness') return readiness(quoteId);
-        if (op == 'similar') return similar(quoteId);
+        if (op == 'similar') return similar(quoteId, input == null || input.get('offer') == null ? null : String.valueOf(input.get('offer')));
         if (op == 'history') return history(quoteId, intOr(input.get('size'), 20));
         if (op == 'asyncCheck') { Boolean running = false; try { running = EsmHarnessEsm.svc.asyncRunning(quoteId); } catch (Exception e) { running = false; }
             return new Map<String, Object>{ 'ok' => !running, 'message' => running ? 'ESM is still processing a background job on this quote; try again in a few minutes.' : 'No ESM background job running' }; }
@@ -225,16 +225,36 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
     }
 
     /* ---------------------------------------------------------------- similar quotes */
-    public static Map<String, Object> similar(String quoteId) {
+    public static Map<String, Object> similar(String quoteId) { return similar(quoteId, null); }
+    /**
+     * The customer's other quotes that have offers on them: each with its monthly total, its discounts, and (when an offer is named)
+     * that offer's price per site on it, so the seller sees what was sold before. Read in three queries, whatever the number of quotes.
+     */
+    public static Map<String, Object> similar(String quoteId, String offer) {
         Quote q = [SELECT AccountId FROM Quote WHERE Id = :quoteId WITH USER_MODE];
-        List<Object> rows = new List<Object>();
-        for (Quote o : [SELECT Id, Name, CreatedDate, Status, (SELECT Name, vlocity_cmt__ApprovalStatus__c, vlocity_cmt__Status__c FROM vlocity_cmt__QuoteDiscounts__r LIMIT 5)
-                        FROM Quote WHERE AccountId = :q.AccountId AND Id != :quoteId AND RecordType.DeveloperName = 'EnterpriseQuote' WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 10]) {
+        Map<Id, Quote> qs = new Map<Id, Quote>([SELECT Id, Name, CreatedDate, Status, vlocity_cmt__EffectiveRecurringTotal__c, (SELECT Name, vlocity_cmt__ApprovalStatus__c FROM vlocity_cmt__QuoteDiscounts__r LIMIT 5)
+                        FROM Quote WHERE AccountId = :q.AccountId AND Id != :quoteId AND RecordType.DeveloperName = 'EnterpriseQuote' WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 30]);
+        Map<Id, Integer> lines = new Map<Id, Integer>();
+        for (AggregateResult ar : [SELECT QuoteId qid, COUNT(Id) n FROM QuoteLineItem WHERE QuoteId IN :qs.keySet() AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE GROUP BY QuoteId])
+            lines.put((Id) ar.get('qid'), (Integer) ar.get('n'));
+        Map<Id, Decimal> each = new Map<Id, Decimal>();
+        if (String.isNotBlank(offer))
+            for (QuoteLineItem l : [SELECT QuoteId, Quantity, vlocity_cmt__EffectiveRecurringTotal__c FROM QuoteLineItem WHERE QuoteId IN :qs.keySet() AND vlocity_cmt__ParentItemId__c = null AND Product2.Name = :offer WITH USER_MODE LIMIT 500])
+                if (!each.containsKey(l.QuoteId) && l.vlocity_cmt__EffectiveRecurringTotal__c != null) each.put(l.QuoteId, l.vlocity_cmt__EffectiveRecurringTotal__c / (l.Quantity == null || l.Quantity == 0 ? 1 : l.Quantity));
+        List<Object> rows = new List<Object>(), withOffer = new List<Object>();
+        for (Quote o : qs.values()) {
+            if (!lines.containsKey(o.Id)) continue;   // a quote with nothing on it says nothing about prices
             List<String> ds = new List<String>();
             for (vlocity_cmt__QuoteDiscount__c d : o.vlocity_cmt__QuoteDiscounts__r) ds.add(d.Name + (d.vlocity_cmt__ApprovalStatus__c == null ? '' : ' (' + d.vlocity_cmt__ApprovalStatus__c + ')'));
-            Integer lines = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :o.Id AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE];
-            rows.add(new Map<String, Object>{ 'id' => o.Id, 'quote' => o.Name, 'created' => o.CreatedDate.date(), 'status' => o.Status, 'lines' => lines, 'discounts' => ds.isEmpty() ? 'None' : String.join(ds, '; ') });
+            Map<String, Object> r = new Map<String, Object>{ 'id' => o.Id, 'name' => o.Name, 'created' => o.CreatedDate.date(), 'status' => o.Status, 'offers' => lines.get(o.Id),
+                'monthly' => EsmHarnessSettings.money(o.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : o.vlocity_cmt__EffectiveRecurringTotal__c) + ' a month', 'discounts' => ds.isEmpty() ? 'None' : String.join(ds, '; ') };
+            // with an offer named, the row leads with that offer's price per site; the quote's total goes beside its status
+            if (each.containsKey(o.Id)) { r.put('status', o.Status + ' · ' + r.get('monthly') + ' in total'); r.put('monthly', offer + ' ' + EsmHarnessSettings.money(each.get(o.Id).setScale(2)) + ' a site'); }
+            if (each.containsKey(o.Id)) withOffer.add(r); else rows.add(r);
         }
+        withOffer.addAll(rows);
+        rows = new List<Object>();
+        for (Object r : withOffer) { if (rows.size() == 10) break; rows.add(r); }
         return new Map<String, Object>{ 'rows' => rows, 'total' => rows.size() };
     }
 

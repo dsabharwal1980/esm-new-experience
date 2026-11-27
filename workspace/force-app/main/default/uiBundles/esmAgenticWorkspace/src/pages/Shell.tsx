@@ -84,7 +84,7 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
             <p className="font-semibold">Design an artifact</p>
             <p className="text-xs text-gray-500">An artifact is built on a quote. Which quote is it for?</p>
             <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 px-2 py-1.5" />
-            <ul className="grid max-h-64 gap-0.5 overflow-y-auto">
+            <ul className="grid max-h-64 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overflow-x-hidden">
               {quotes === null && <li className="px-2 py-1 text-xs text-gray-500">Loading…</li>}
               {quotes?.length === 0 && <li className="px-2 py-1 text-xs text-gray-500">No quote found.</li>}
               {(quotes ?? []).slice(0, 12).map((q) => (
