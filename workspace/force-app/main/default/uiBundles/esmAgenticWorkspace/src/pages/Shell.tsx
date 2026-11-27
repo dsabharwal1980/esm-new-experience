@@ -65,6 +65,10 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [picking]);
+  // buttons that cannot do anything are not shown: on the design canvas (already designing; it has its own box) and on full-width
+  // screens such as Add products, where the assistant panel stays closed
+  const [layout, setLayout] = useState<{ wide: boolean; designing: boolean }>({ wide: false, designing: false });
+  useEffect(() => { const h = (e: Event) => setLayout((e as CustomEvent<{ wide: boolean; designing: boolean }>).detail); window.addEventListener('esm-layout', h); return () => window.removeEventListener('esm-layout', h); }, []);
   const click = () => { if (onAssistant) onAssistant(); else if (onPickQuote) setPicking(!picking); };
   return (
     <header className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2.5">
@@ -74,11 +78,11 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-brand">Preview</span>
       </div>
       <div ref={box} className="relative flex items-center gap-2">
-        <AssistantToggle />
-        <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
+        {!layout.wide && <AssistantToggle />}
+        {!layout.designing && <button onClick={click} disabled={!onAssistant && !onPickQuote} title={onAssistant ? 'Open the design canvas' : 'Design an artifact: choose the quote first'}
           className="hidden cursor-pointer items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-brand sm:inline-flex">
           <Sparkles className="size-3.5 text-brand" />Design an artifact
-        </button>
+        </button>}
         {picking && (
           <div className="absolute right-0 top-9 z-50 grid w-80 gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
             <p className="font-semibold">Design an artifact</p>
@@ -160,6 +164,7 @@ export function ThreePanels({ left, center, right, wide, openRight, ownScroll }:
   const rightOpenRef = useRef(rightOpen); rightOpenRef.current = rightOpen;
   useEffect(() => { const t = () => setOpen(!rightOpenRef.current); window.addEventListener('esm-assistant-toggle', t); return () => window.removeEventListener('esm-assistant-toggle', t); }, []);
   useEffect(() => { window.dispatchEvent(new CustomEvent('esm-assistant-state', { detail: !wide && rightOpen })); }, [rightOpen, wide]);
+  useEffect(() => { window.dispatchEvent(new CustomEvent('esm-layout', { detail: { wide: !!wide, designing: !!ownScroll } })); return () => { window.dispatchEvent(new CustomEvent('esm-layout', { detail: { wide: false, designing: false } })); }; }, [wide, ownScroll]);
   // it opens again only when the person asks for it (openRight changes when they choose to ask the assistant)
   useEffect(() => { if (openRight) setRightOpen(true); }, [openRight]);
   const cols = wide || !rightOpen ? 'lg:grid-cols-[270px_minmax(0,1fr)]' : 'lg:grid-cols-[270px_minmax(0,1fr)_340px]';

@@ -10,7 +10,7 @@ public with sharing class EsmHarnessView {
     /** Rows a list card shows: three for other assistants (they show a short card); the workspace raises it, as it has the room. */
     public static Integer listLimit = TOP;
     public static Boolean inWorkspace = false;
-    static final Set<String> MONEY = new Set<String>{ 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
+    static final Set<String> MONEY = new Set<String>{ 'reductionsmonthly', 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
     static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid', 'found' };
     static final List<String> NAME_KEYS = new List<String>{ 'name', 'title', 'label', 'site', 'offer', 'product', 'number', 'key', 'setting', 'component' };
@@ -344,7 +344,7 @@ public with sharing class EsmHarnessView {
             if (!(o instanceof Map<String, Object>)) continue;
             if (n == listLimit) break;
             Map<String, Object> m = (Map<String, Object>) o;
-            String name = first(m, NAME_KEYS), detail = first(m, DETAIL_KEYS), val = null;
+            String name = first(m, NAME_KEYS), detail = firstLine(m, DETAIL_KEYS), val = null;
             for (String k : m.keySet()) if (MONEY.contains(k.toLowerCase()) && m.get(k) != null) { val = value(k, m.get(k)); break; }
             if (val == null && m.get('count') != null) val = value('count', m.get('count'));
             if (val == null && m.get('sites') != null && scalar(m.get('sites'))) val = value('sites', m.get('sites')) + (String.valueOf(m.get('sites')) == '1' ? ' site' : ' sites');
@@ -443,13 +443,18 @@ public with sharing class EsmHarnessView {
         List<Quote> qs = [SELECT Name FROM Quote WHERE Id = :quoteId WITH USER_MODE LIMIT 1];
         return qs.isEmpty() ? null : qs[0].Name;
     }
+    /** a row's second line may be longer (a price waterfall, a list of settings), within reason */
+    static String firstLine(Map<String, Object> m, List<String> keys) {
+        for (String k : keys) { Object v = m.get(k); if (v != null && !(v instanceof Map<String, Object>) && !(v instanceof List<Object>) && String.isNotBlank(String.valueOf(v))) return String.valueOf(v).abbreviate(200); }
+        return null;
+    }
     static String first(Map<String, Object> m, List<String> keys) {
         for (String k : keys) if (m.get(k) != null && scalar(m.get(k))) return str(m.get(k));
         return null;
     }
     /** "oneTimeTotal" -> "One time total" */
     // field names said the way a seller says them
-    static final Map<String, String> SAID = new Map<String, String>{ 'rootlines' => 'Offers', 'recurringtotal' => 'Monthly', 'onetimetotal' => 'One-time', 'notchecked' => 'Not checked' };
+    static final Map<String, String> SAID = new Map<String, String>{ 'rootlines' => 'Offers', 'recurringtotal' => 'Monthly', 'onetimetotal' => 'One-time', 'notchecked' => 'Not checked', 'reductionsmonthly' => 'Taken off a month' };
     @TestVisible static String words(String key) {
         if (String.isBlank(key)) return '';
         if (SAID.containsKey(key.toLowerCase())) return SAID.get(key.toLowerCase());

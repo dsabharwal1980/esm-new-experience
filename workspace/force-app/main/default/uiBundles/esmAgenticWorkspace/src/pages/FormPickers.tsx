@@ -3,6 +3,22 @@ import { X } from 'lucide-react';
 import { harness, selection, type Choices } from '@/api/harness';
 
 /** An offer (or a component) to choose: the ones on the quote first, then the catalogue as you type. Typing a name still works. */
+/** Several offers on the quote, ticked as chips (comma-separated value); none ticked means all of them. */
+export function OffersPicker({ choices, value, onChange }: { choices: Choices | null; value: string; onChange: (v: string) => void }) {
+  const picked = value.split(',').map((x) => x.trim()).filter(Boolean);
+  const offers = choices?.offers ?? [];
+  const toggle = (n: string) => onChange((picked.includes(n) ? picked.filter((x) => x !== n) : [...picked, n]).join(', '));
+  return (
+    <div className="mt-1 flex flex-wrap gap-1.5">
+      <button type="button" onClick={() => onChange('')} className={`rounded-full border px-2.5 py-1 text-xs ${picked.length === 0 ? 'border-brand bg-blue-50 font-semibold text-brand' : 'border-gray-200 text-gray-700 hover:border-brand'}`}>All offers</button>
+      {offers.map((o) => (
+        <button type="button" key={o.name} onClick={() => toggle(o.name)} className={`rounded-full border px-2.5 py-1 text-xs ${picked.includes(o.name) ? 'border-brand bg-blue-50 font-semibold text-brand' : 'border-gray-200 text-gray-700 hover:border-brand'}`}>{o.name}</button>
+      ))}
+      {offers.length === 0 && <span className="text-xs text-gray-500">Reading the offers on the quote…</span>}
+    </div>
+  );
+}
+
 export function OfferPicker({ quoteId, choices, withComponents, value, onChange, placeholder }: { quoteId: string; choices: Choices | null; withComponents?: boolean; value: string; onChange: (v: string) => void; placeholder?: string }) {
   const [found, setFound] = useState<{ name: string; family?: string }[]>([]);
   useEffect(() => {

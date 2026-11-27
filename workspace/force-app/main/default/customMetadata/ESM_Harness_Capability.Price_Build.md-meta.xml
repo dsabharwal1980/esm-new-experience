@@ -12,7 +12,7 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "required": true, "description": "Offer name"}]</value>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "multiple": true, "description": "One or more offers on the quote (comma-separated); empty for every offer"}]</value>
     </values>
     <values>
         <field>Steps__c</field>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { btn } from './ui';
 import { harness, type Capability, type Choices } from '@/api/harness';
-import { OfferPicker, PromotionPicker, SettingsPicker, SitesPicker } from './FormPickers';
+import { OfferPicker, OffersPicker, PromotionPicker, SettingsPicker, SitesPicker } from './FormPickers';
 
 /**
  * A form built from the capability's definition: one field per declared input, in plain words. Nothing here is specific to a
@@ -79,7 +79,9 @@ export default function CapabilityForm({ capability, quoteId, initial, initialLa
           {inputs.filter((d) => !(compare && d.name === vary) && !(compare && vary === 'offer' && (d.name === 'settings' || d.name === 'promotion'))).map((d) => (
             <div key={d.name} className="block">
               <span className="text-sm font-medium text-slate-800">{label(d.name)}{d.required ? ' *' : ''}</span>
-              {quoteId && OFFER_INPUTS.has(d.name) ? (
+              {quoteId && d.multiple && d.name === 'offer' ? (
+                <OffersPicker choices={choices} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
+              ) : quoteId && OFFER_INPUTS.has(d.name) ? (
                 <OfferPicker quoteId={quoteId} choices={choices} withComponents={d.name !== 'offer'} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />
               ) : d.name === 'settings' && inputs.some((x) => x.name === 'offer') ? (
                 <SettingsPicker offer={values.offer ?? ''} value={values[d.name] ?? ''} onChange={(v) => set(d.name, v)} />

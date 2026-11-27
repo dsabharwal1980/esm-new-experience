@@ -144,14 +144,59 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         return new Map<String, Object>{ 'total' => s.get('total'), 'rows' => rows, 'recurringTotal' => s.get('recurringTotal'), 'oneTimeTotal' => s.get('oneTimeTotal') };
     }
 
+    /**
+     * How prices are built, for one offer, several (comma-separated) or every offer on the quote (empty or "all"): each line the offers
+     * have (a site or a quote group), its steps per site from ESM's price trail (list price, promotions, discounts, manual adjustments)
+     * and its total for every site it covers; and the whole of it added up by kind of step.
+     */
     public static Map<String, Object> priceBuild(String quoteId, String offer) {
-        Map<String, Object> s = EsmCartApi.getSummaryLines(quoteId, '1', '5', offer);
-        List<Object> rows = (List<Object>) s.get('rows');
-        if (rows.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => (String.isBlank(offer) ? 'No lines' : 'No line for ' + offer) + ' on this quote.' };
-        Map<String, Object> r = (Map<String, Object>) rows[0];
-        Map<String, Object> v = (Map<String, Object>) ((List<Object>) r.get('variants'))[0];
-        return new Map<String, Object>{ 'found' => true, 'offer' => r.get('name'), 'appliesTo' => v.get('member') != null ? v.get('member') : v.get('site'),
-            'monthly' => v.get('recurringNet'), 'oneTime' => v.get('oneTimeNet'), 'monthlySteps' => v.get('recurringTrail'), 'oneTimeSteps' => v.get('oneTimeTrail') };
+        Set<String> wanted = new Set<String>();
+        if (String.isNotBlank(offer) && offer.trim().toLowerCase() != 'all') for (String o : offer.split(',')) if (String.isNotBlank(o)) wanted.add(o.trim().toLowerCase());
+        List<Object> rows = new List<Object>();
+        Map<String, Decimal> monthlyBy = new Map<String, Decimal>(), oneTimeBy = new Map<String, Decimal>();
+        Decimal monthly = 0, oneTime = 0;
+        Map<String, Object> first = null;
+        for (Object o : (List<Object>) lines(quoteId, null, 100).get('rows')) {
+            Map<String, Object> r = (Map<String, Object>) o;
+            if (!wanted.isEmpty() && !wanted.contains(String.valueOf(r.get('offer')).toLowerCase())) continue;
+            Integer n = r.get('sites') == null ? 1 : Integer.valueOf(r.get('sites'));
+            List<Object> ms = r.get('monthlySteps') instanceof List<Object> ? (List<Object>) r.get('monthlySteps') : new List<Object>();
+            List<Object> os = r.get('oneTimeSteps') instanceof List<Object> ? (List<Object>) r.get('oneTimeSteps') : new List<Object>();
+            addBy(monthlyBy, ms, n); addBy(oneTimeBy, os, n);
+            monthly += EsmHarness.toDecimal(r.get('monthly')) == null ? 0 : EsmHarness.toDecimal(r.get('monthly'));
+            oneTime += EsmHarness.toDecimal(r.get('oneTime')) == null ? 0 : EsmHarness.toDecimal(r.get('oneTime'));
+            Decimal each = EsmHarness.toDecimal(r.get('monthlyEach'));
+            rows.add(new Map<String, Object>{ 'name' => r.get('offer') + ' · ' + r.get('appliesTo'),
+                'detail' => stepsText(ms),
+                'amount' => (each == null ? '' : EsmHarnessSettings.money(each) + ' a site') + (n > 1 ? ' × ' + n + ' = ' : (each == null ? '' : ' · ')) + EsmHarnessSettings.money(EsmHarness.toDecimal(r.get('monthly'))) + ' a month' });
+            if (first == null) first = new Map<String, Object>{ 'offer' => r.get('offer'), 'appliesTo' => r.get('appliesTo'), 'monthlySteps' => ms, 'oneTimeSteps' => os, 'monthly' => r.get('monthlyEach'), 'oneTime' => r.get('oneTimeEach') };
+        }
+        if (rows.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => (wanted.isEmpty() ? 'No lines' : 'No line for ' + offer) + ' on this quote.' };
+        // one line: the steps as before (list price, each step, the price per site)
+        if (rows.size() == 1) { first.put('found', true); return first; }
+        Decimal listTotal = monthlyBy.containsKey('list') ? monthlyBy.get('list') : 0, reduced = monthly - listTotal;
+        // the whole of it first: every step added up for every site, then each line
+        rows.add(0, new Map<String, Object>{ 'name' => 'All these offers together', 'detail' => byKindText(monthlyBy, oneTimeBy), 'amount' => EsmHarnessSettings.money(monthly) + ' a month' });
+        return new Map<String, Object>{ 'found' => true, 'monthly' => monthly, 'oneTime' => oneTime, 'reductionsMonthly' => reduced, 'lines' => rows };
+    }
+    static void addBy(Map<String, Decimal> sums, List<Object> steps, Integer n) {
+        for (Object o : steps) {
+            Map<String, Object> st = (Map<String, Object>) o;
+            String k = st.get('kind') == null ? 'other' : String.valueOf(st.get('kind'));
+            Decimal a = EsmHarness.toDecimal(st.get('amount')); if (a == null) continue;
+            sums.put(k, (sums.containsKey(k) ? sums.get(k) : 0) + a * n);
+        }
+    }
+    static String stepsText(List<Object> steps) {
+        List<String> out = new List<String>();
+        for (Object o : steps) { Map<String, Object> st = (Map<String, Object>) o; out.add(st.get('label') + ' ' + EsmHarnessSettings.money(EsmHarness.toDecimal(st.get('amount')))); }
+        return String.join(out, ' · ');
+    }
+    static String byKindText(Map<String, Decimal> m, Map<String, Decimal> o) {
+        Map<String, String> words = new Map<String, String>{ 'list' => 'List price', 'promotion' => 'Promotions', 'discount' => 'Discounts', 'adjustment' => 'Manual adjustments' };
+        List<String> out = new List<String>();
+        for (String k : new List<String>{ 'list', 'promotion', 'discount', 'adjustment' }) if (m.containsKey(k)) out.add(words.get(k) + ' ' + EsmHarnessSettings.money(m.get(k)) + ' a month' + (o.containsKey(k) && o.get(k) != 0 ? ', ' + EsmHarnessSettings.money(o.get(k)) + ' one-time' : ''));
+        return String.join(out, ' · ');
     }
 
     /** Where a discount stands, in business words (ESM's own status field stays "Not Activated" for custom discounts). */

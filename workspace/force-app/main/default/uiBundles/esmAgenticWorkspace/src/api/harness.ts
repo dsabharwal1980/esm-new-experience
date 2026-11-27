@@ -52,7 +52,7 @@ export type AddPrefill = { productIds: string[]; templates: { id: string; name: 
   existing?: { runId: string; cartId: string; title: string } };
 export type Answer = { kind?: 'read' | 'change' | 'addProducts'; prefill?: AddPrefill; result: Run; card: Card; understood?: { capability: string; label: string; kind: string; inputs: Record<string, unknown> }; reply?: string };
 export type Capability = { name: string; label: string; description: string; kind: 'Read' | 'Change' | 'Create'; inputs: InputDef[]; sort?: number };
-export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown };
+export type InputDef = { name: string; type?: string; required?: boolean; description?: string; options?: string[]; default?: unknown; /** several values, comma-separated */ multiple?: boolean };
 export type RunRow = { runId: string; title: string; status: string; statusWords: string; by: string; via: string; when: string; optionGroup?: string; optionLabel?: string };
 export type QuoteRow = { id: string; name: string; status?: string; account?: string; modified?: string };
 export type InboxItem = { quoteId: string; quoteName: string; account?: string; kind: 'waiting' | 'working' | 'approval' | 'attention'; title: string; detail?: string; runId?: string; ask?: string; when?: string; prepared?: boolean; why?: string };
