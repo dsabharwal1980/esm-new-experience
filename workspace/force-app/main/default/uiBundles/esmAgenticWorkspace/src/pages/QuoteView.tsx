@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react';
-import type { Answer, PriceStep, QuoteLineRow, QuoteView as View } from '@/api/harness';
+import { ChevronDown, ChevronRight, Filter, Loader2, Search, X } from 'lucide-react';
+import type { Answer, PriceStep, QuoteLineRow, QuoteView as View, SiteFilter } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { btn } from './ui';
 
@@ -20,6 +20,7 @@ type Props = {
   onForm: (capability: string, initial: Record<string, string>, labels?: Record<string, string>) => void;
   onManageDiscounts: () => void;
   onSiteSearch: (text: string) => void;
+  siteFilter?: SiteFilter; onSiteFilter?: (f: SiteFilter) => void;
   /** the full card of a waiting change, with all its buttons (Apply, Change, Open in working cart, Prepare again, Discard, answers) */
   renderCard: (a: Answer) => React.ReactNode;
   onApply: (a: Answer) => void;
@@ -48,7 +49,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -205,7 +206,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="font-medium break-words">{r.offer}</p>
-                    <p className="text-xs text-gray-500 break-words">{r.appliesTo}{shortSettings(r.settings, !!allSet[r.lineId])}
+                    <p className="text-xs text-gray-500 break-words"><button className="text-brand hover:underline" title="Show the sites this offer is on" onClick={() => { onSiteFilter({ line: r.lineId, lineLabel: `${r.offer} at ${r.appliesTo}` }); jump('q-sites'); }}>{r.appliesTo}{(r.sites ?? 1) > 1 ? ` · ${r.sites} sites` : ''}</button>{shortSettings(r.settings, !!allSet[r.lineId])}
                       {(r.settings ?? '').split(' · ').length > 4 && <button className="ml-1 text-brand hover:underline" onClick={() => setAllSet((m) => ({ ...m, [r.lineId]: !m[r.lineId] }))}>{allSet[r.lineId] ? 'fewer' : `all ${(r.settings ?? '').split(' · ').length} settings`}</button>}</p>
                   </div>
                   <p className="shrink-0 text-right text-sm tabular-nums">{r.price}</p>
@@ -233,10 +234,29 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
       {/* sites: tick them, then act on them */}
       <section id="q-sites" className="grid scroll-mt-4 gap-2" aria-label="Sites">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold">Sites <span className="font-normal text-gray-500">({view.sitesTotal ?? view.sites.length})</span></h2>
+          <h2 className="text-base font-bold">Sites <span className="font-normal text-gray-500">({Object.values(siteFilter).some(Boolean) || search ? `${view.sitesTotal ?? view.sites.length} of ${view.totals.sites ?? '—'}` : view.sitesTotal ?? view.sites.length})</span></h2>
           <label className="relative"><Search className="pointer-events-none absolute left-2 top-2 size-4 text-gray-400" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a site: name, street, town, postcode" className="w-72 max-w-full rounded border border-gray-300 py-1.5 pl-8 pr-2 text-sm" /></label>
         </div>
+        {(() => {
+          const sf = view.siteFilters;
+          const FIELDS: { key: 'group' | 'town' | 'access' | 'offer'; label: string }[] = [{ key: 'group', label: 'Group' }, { key: 'offer', label: 'Offer' }, { key: 'town', label: 'Town' }, { key: 'access', label: 'Access' }];
+          const active = Object.entries(siteFilter).filter(([k, v]) => v && k !== 'lineLabel');
+          return (
+            <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Filter the sites">
+              <span className="inline-flex items-center gap-1 text-gray-500"><Filter className="size-3.5" />Show</span>
+              {FIELDS.filter((f) => (sf?.[f.key]?.length ?? 0) > 0).map((f) => (
+                <select key={f.key} aria-label={`${f.label} filter`} value={siteFilter[f.key] ?? ''} onChange={(e) => onSiteFilter({ ...siteFilter, line: undefined, lineLabel: undefined, [f.key]: e.target.value || undefined })}
+                  className={'max-w-56 rounded border px-2 py-1 ' + (siteFilter[f.key] ? 'border-brand bg-blue-50 font-medium' : 'border-gray-300 bg-white')}>
+                  <option value="">{`Any ${f.label.toLowerCase()}`}</option>
+                  {sf![f.key].map((c) => <option key={c.value} value={c.value}>{`${c.value} (${c.count})`}</option>)}
+                </select>
+              ))}
+              {siteFilter.line && <span className="inline-flex items-center gap-1 rounded-full border border-brand bg-blue-50 px-2 py-0.5 font-medium">Sites of {siteFilter.lineLabel}<button aria-label="Show all sites" onClick={() => onSiteFilter({})}><X className="size-3" /></button></span>}
+              {active.length > 0 && <button className="text-brand hover:underline" onClick={() => { onSiteFilter({}); setSearch(''); }}>Show all sites</button>}
+            </div>
+          );
+        })()}
         {pickedIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm">
             <span className="font-medium">{pickedIds.length} selected</span>
@@ -246,23 +266,25 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
             <button className="ml-auto inline-flex items-center gap-1 text-xs text-gray-600 hover:underline" onClick={() => setPicked({})}><X className="size-3" />Clear</button>
           </div>
         )}
-        {view.sites.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">{search ? 'No site matches.' : 'No sites yet.'} {ok('Add_Sites') && !search && <button className="text-brand hover:underline" onClick={onAddFromDocument}>Add sites from a document or list</button>}</p> : (
+        {view.sites.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">{search || Object.values(siteFilter).some(Boolean) ? 'No site matches.' : 'No sites yet.'} {ok('Add_Sites') && !search && <button className="text-brand hover:underline" onClick={onAddFromDocument}>Add sites from a document or list</button>}</p> : (
           <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs text-gray-500"><tr>
                 {siteActs && <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all shown" checked={view.sites.every((s) => picked[s.id])} onChange={(e) => setPicked(e.target.checked ? { ...picked, ...Object.fromEntries(view.sites.map((s) => [s.id, s.site])) } : {})} /></th>}
-                <th className="px-2 py-2">Site</th><th className="px-2 py-2">Street</th><th className="px-2 py-2">Town</th><th className="px-2 py-2">Group</th><th className="px-2 py-2">Access</th></tr></thead>
+                <th className="px-2 py-2">Site</th><th className="px-2 py-2">Street</th><th className="px-2 py-2">Town</th><th className="px-2 py-2">Group</th><th className="px-2 py-2">Offers</th><th className="px-2 py-2">Access</th></tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {view.sites.map((s) => (
                   <tr key={s.id} className={picked[s.id] ? 'bg-blue-50/50' : ''}>
                     {siteActs && <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Select ${s.site}`} checked={!!picked[s.id]} onChange={(e) => setPicked((p) => { const n = { ...p }; if (e.target.checked) n[s.id] = s.site; else delete n[s.id]; return n; })} /></td>}
                     <td className="px-2 py-1.5 font-medium">{s.site}</td><td className="px-2 py-1.5 text-gray-600">{s.street}</td><td className="px-2 py-1.5 text-gray-600">{s.city}</td>
-                    <td className="px-2 py-1.5 text-gray-600">{s.group ?? '—'}</td><td className="px-2 py-1.5 text-gray-600">{s.access}</td>
+                    <td className="px-2 py-1.5 text-gray-600">{s.group ? <button className="hover:text-brand hover:underline" title={`Show the sites in ${s.group}`} onClick={() => onSiteFilter({ group: s.group! })}>{s.group}</button> : '—'}</td>
+                    <td className="px-2 py-1.5 text-gray-600">{(s.offers ?? []).length ? s.offers!.join(', ') : <span className="text-amber-700">No offer yet</span>}</td>
+                    <td className="px-2 py-1.5 text-gray-600">{s.access}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {(view.sitesTotal ?? 0) > view.sites.length && <p className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">Showing {view.sites.length} of {view.sitesTotal}. Find a site to narrow the list.</p>}
+            {(view.sitesTotal ?? 0) > view.sites.length && <p className="border-t border-gray-100 px-3 py-2 text-xs text-gray-500">Showing {view.sites.length} of {view.sitesTotal}. Pick a group, offer, town or access above, or find a site, to narrow the list.</p>}
           </div>
         )}
         {Object.keys(groupsById).length > 0 && <p className="text-xs text-gray-500">Quote groups: {(view.groups ?? []).map((g) => `${g.name} (${g.sites ?? 0})`).join(' · ')}</p>}

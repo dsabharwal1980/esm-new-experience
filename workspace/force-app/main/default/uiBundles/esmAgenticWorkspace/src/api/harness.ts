@@ -115,7 +115,8 @@ export const harness = {
   catalog: () => call<{ capabilities: Capability[] }>('GET', '/catalog').then((r) => r.capabilities.sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99))),
   briefing: (quoteId: string) => call<Briefing>('GET', `/briefing?quoteId=${quoteId}`),
   /** The live quote in one read: header, path, the stage's main button, changes waiting, lines, sites, discounts, orders, and what may be done */
-  quoteView: (quoteId: string, siteSearch = '') => call<QuoteView>('GET', `/quoteview?quoteId=${quoteId}&siteSearch=${encodeURIComponent(siteSearch)}`),
+  quoteView: (quoteId: string, siteSearch = '', f: SiteFilter = {}) => call<QuoteView>('GET', `/quoteview?quoteId=${quoteId}&siteSearch=${encodeURIComponent(siteSearch)}`
+    + (['group', 'town', 'access', 'offer', 'line'] as const).map((k) => (f[k] ? `&site${k[0].toUpperCase()}${k.slice(1)}=${encodeURIComponent(f[k]!)}` : '')).join('')),
   runs: (quoteId: string) => call<{ runs: RunRow[] }>('GET', `/runs?quoteId=${quoteId}`).then((r) => r.runs),
   run: (runId: string) => call<Answer>('GET', `/run?id=${runId}`),
   ask: (quoteId: string, text: string) => call<Answer>('POST', '/ask', { quoteId, text, selection: selected }),
@@ -145,7 +146,10 @@ export type Job = { name: string; label: string; description?: string; icon?: st
 export type Can = Record<string, { ok: boolean; why?: string | null }>;
 export type PriceStep = { label: string; amount: number; running?: number; kind?: string; how?: string };
 export type QuoteLineRow = { monthlySteps?: PriceStep[]; oneTimeSteps?: PriceStep[]; lineId: string; offer: string; appliesTo?: string; price?: string; sites?: number; monthly?: number; oneTime?: number; monthlyEach?: number; settings?: string; memberIds?: string[]; groupId?: string | null; quantity?: number; action?: string };
-export type QuoteSiteRow = { id: string; site: string; street?: string; city?: string; postcode?: string; access?: string; group?: string | null };
+export type QuoteSiteRow = { id: string; site: string; street?: string; city?: string; postcode?: string; access?: string; group?: string | null; offers?: string[] };
+/** What the quote's sites are narrowed by; line is one offer line (shown by lineLabel). */
+export type SiteFilter = { group?: string; town?: string; access?: string; offer?: string; line?: string; lineLabel?: string };
+export type FilterChoice = { value: string; count: number };
 export type QuoteDiscountRow = { id: string; name: string; amount?: string; appliesTo?: string; status?: string; approver?: string };
 export type QuoteView = {
   quote: { id: string; name: string; account?: string; status?: string };
@@ -156,6 +160,7 @@ export type QuoteView = {
   waiting: Answer[];
   lines: QuoteLineRow[]; linesTotal?: number;
   sites: QuoteSiteRow[]; sitesTotal?: number; groups?: { id: string; name: string; sites?: number }[];
+  siteFilters?: { group: FilterChoice[]; town: FilterChoice[]; access: FilterChoice[]; offer: FilterChoice[] };
   discounts: QuoteDiscountRow[];
   orders?: { number: string; status?: string; subOrders?: number; subs?: { id: string; number: string; site?: string; group?: string; offers?: string; monthly?: number; oneTime?: number; status?: string; fulfilment?: string }[] } | null;
   can: Can;

@@ -21,7 +21,7 @@ import { RailPanel, ThreePanels, TopBar } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
 import SitePicker from './SitePicker';
 import { Card, btn } from './ui';
-import type { Answer, Briefing, Capability, Job, Option, QuoteLineRow, QuoteView as QView, RunRow, SavedView } from '@/api/harness';
+import type { Answer, Briefing, Capability, Job, Option, QuoteLineRow, QuoteView as QView, RunRow, SavedView, SiteFilter } from '@/api/harness';
 import { harness, selection, WORKING } from '@/api/harness';
 import { MapPin, X } from 'lucide-react';
 
@@ -90,8 +90,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const [view, setView] = useState<QView | null>(null);
   const [siteSearch, setSiteSearch] = useState('');
   const viewSeq = useRef(0);
-  const loadView = (search = siteSearch) => { const n = ++viewSeq.current; return harness.quoteView(quoteId, search).then((v) => { if (n === viewSeq.current) setView(v); }).catch((e) => setError(String(e.message ?? e))); };
-  useEffect(() => { loadView(siteSearch); }, [siteSearch]);
+  const [siteFilter, setSiteFilter] = useState<SiteFilter>({});
+  const filterRef = useRef<SiteFilter>({}); filterRef.current = siteFilter;
+  const loadView = (search = siteSearch) => { const n = ++viewSeq.current; return harness.quoteView(quoteId, search, filterRef.current).then((v) => { if (n === viewSeq.current) setView(v); }).catch((e) => setError(String(e.message ?? e))); };
+  useEffect(() => { loadView(siteSearch); }, [siteSearch, siteFilter]);
   // asking from the quote when the assistant is hidden opens it, so the answer is seen where the conversation is
   const [openRight, setOpenRight] = useState(0);
   const [runs, setRuns] = useState<RunRow[]>([]);
@@ -432,6 +434,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onForm={formFor}
           onManageDiscounts={openDiscounts}
           onSiteSearch={(t) => setSiteSearch(t)}
+          siteFilter={siteFilter} onSiteFilter={setSiteFilter}
           renderCard={(a) => renderCard(a)}
           onApply={(a) => run(() => harness.apply(quoteId, a.result.runId!))}
           onDiscard={(a) => run(() => harness.discard(quoteId, a.result.runId!))}

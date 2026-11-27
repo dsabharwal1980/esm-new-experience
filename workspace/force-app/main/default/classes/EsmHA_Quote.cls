@@ -79,7 +79,23 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         Map<String, Object> b = new Map<String, Object>{ 'quoteId' => quoteId };
         String city = str(input.get('city')), grp = str(input.get('group')), acc = str(input.get('access')), search = str(input.get('search'));
         if (String.isNotBlank(city)) { w += ' AND vlocity_cmt__City__c = :city'; b.put('city', city); }
-        if (String.isNotBlank(grp)) { w += ' AND vlocity_cmt__QuoteGroupId__r.Name = :grp'; b.put('grp', grp); }
+        if (grp == NO_GROUP) w += ' AND vlocity_cmt__QuoteGroupId__c = null';
+        else if (String.isNotBlank(grp)) { w += ' AND vlocity_cmt__QuoteGroupId__r.Name = :grp'; b.put('grp', grp); }
+        // the offers on the quote's sites: a root line is on one site or on a quote group (all its sites)
+        List<QuoteLineItem> roots = rootPlaces(quoteId);
+        String offer = str(input.get('offer')), line = str(input.get('line'));
+        if (String.isNotBlank(offer) || String.isNotBlank(line)) {
+            Set<Id> mids = new Set<Id>(), gids = new Set<Id>();
+            for (QuoteLineItem q : roots) {
+                if (offer == NO_OFFER || (String.isNotBlank(line) ? String.valueOf(q.Id) == line : q.Product2.Name == offer)) {
+                    if (q.vlocity_cmt__QuoteMemberId__c != null) mids.add(q.vlocity_cmt__QuoteMemberId__c);
+                    if (q.vlocity_cmt__QuoteGroupId__c != null) gids.add(q.vlocity_cmt__QuoteGroupId__c);
+                }
+            }
+            b.put('mids', mids); b.put('gids', gids);
+            w += offer == NO_OFFER && String.isBlank(line) ? ' AND Id NOT IN :mids AND (vlocity_cmt__QuoteGroupId__c = null OR vlocity_cmt__QuoteGroupId__c NOT IN :gids)'
+                : ' AND (Id IN :mids OR vlocity_cmt__QuoteGroupId__c IN :gids)';
+        }
         if (String.isNotBlank(acc)) {
             if (acc.equalsIgnoreCase('Not checked')) w += ' AND vlocity_cmt__BroadbandConnectionType__c = null';
             else { w += ' AND vlocity_cmt__BroadbandConnectionType__c = :acc'; b.put('acc', EsmHarnessSettings.accessValue(acc) == null ? acc : EsmHarnessSettings.accessValue(acc)); }
@@ -90,14 +106,76 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         b.put('lim', lim);
         List<Object> rows = new List<Object>();
         for (SObject s : Database.queryWithBinds('SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__Address1__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, ' +
-                'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c' + w + ' ORDER BY vlocity_cmt__City__c, Name LIMIT :lim', b, AccessLevel.USER_MODE)) {
+                'vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__MaxDownloadSpeed__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name FROM vlocity_cmt__QuoteMember__c' + w + ' ORDER BY vlocity_cmt__City__c, Name LIMIT :lim', b, AccessLevel.USER_MODE)) {
             vlocity_cmt__QuoteMember__c m = (vlocity_cmt__QuoteMember__c) s;
             rows.add(new Map<String, Object>{ 'id' => m.Id, 'site' => m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c,
                 'street' => String.join(new List<String>{ nzs(m.vlocity_cmt__Address1__c), nzs(m.vlocity_cmt__StreetAddress__c == null ? m.Name : m.vlocity_cmt__StreetAddress__c) }, ' ').trim(),
                 'city' => m.vlocity_cmt__City__c, 'postcode' => m.vlocity_cmt__PostalCode__c, 'access' => m.vlocity_cmt__BroadbandConnectionType__c == null ? 'Not checked' : m.vlocity_cmt__BroadbandConnectionType__c,
-                'speed' => m.vlocity_cmt__MaxDownloadSpeed__c, 'group' => m.vlocity_cmt__QuoteGroupId__r == null ? null : m.vlocity_cmt__QuoteGroupId__r.Name });
+                'speed' => m.vlocity_cmt__MaxDownloadSpeed__c, 'group' => m.vlocity_cmt__QuoteGroupId__r == null ? null : m.vlocity_cmt__QuoteGroupId__r.Name,
+                'offers' => offersAt(roots, m.Id, m.vlocity_cmt__QuoteGroupId__c) });
         }
         return new Map<String, Object>{ 'total' => total, 'rows' => rows, 'shown' => rows.size() };
+    }
+
+    public static final String NO_GROUP = 'Not in a group', NO_OFFER = 'No offer yet';
+
+    /** The quote's root lines with where they are: one site (quote member) or a quote group. */
+    public static List<QuoteLineItem> rootPlaces(String quoteId) {
+        return [SELECT Id, Product2.Name, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteGroupId__c FROM QuoteLineItem
+                WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND (vlocity_cmt__QuoteMemberId__c != null OR vlocity_cmt__QuoteGroupId__c != null) WITH USER_MODE ORDER BY Product2.Name LIMIT 2000];
+    }
+
+    /** The offers a site has: those on the site itself and those on its quote group. */
+    public static List<String> offersAt(List<QuoteLineItem> roots, Id memberId, Id groupId) {
+        List<String> out = new List<String>();
+        for (QuoteLineItem q : roots)
+            if ((q.vlocity_cmt__QuoteMemberId__c != null && q.vlocity_cmt__QuoteMemberId__c == memberId) || (groupId != null && q.vlocity_cmt__QuoteGroupId__c == groupId))
+                if (!out.contains(q.Product2.Name)) out.add(q.Product2.Name);
+        return out;
+    }
+
+    /** What the quote's sites can be narrowed by, each choice with how many sites it leaves. */
+    public static Map<String, Object> siteFilters(String quoteId, List<Object> groups) {
+        Integer all = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE];
+        Map<Id, Integer> groupSize = new Map<Id, Integer>();
+        for (AggregateResult ar : [SELECT vlocity_cmt__QuoteGroupId__c g, COUNT(Id) n FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__QuoteGroupId__c != null WITH USER_MODE GROUP BY vlocity_cmt__QuoteGroupId__c])
+            groupSize.put((Id) ar.get('g'), (Integer) ar.get('n'));
+        List<Object> grp = new List<Object>();
+        Integer inGroups = 0;
+        for (Object o : groups == null ? new List<Object>() : groups) {
+            Map<String, Object> g = (Map<String, Object>) o; Id gid = (Id) String.valueOf(g.get('id'));
+            Integer n = groupSize.containsKey(gid) ? groupSize.get(gid) : 0; inGroups += n;
+            grp.add(new Map<String, Object>{ 'value' => g.get('name'), 'count' => n });
+        }
+        if (!grp.isEmpty() && all > inGroups) grp.add(new Map<String, Object>{ 'value' => NO_GROUP, 'count' => all - inGroups });
+        List<Object> towns = new List<Object>(), access = new List<Object>();
+        for (Object o : (List<Object>) breakdown(quoteId, 'city', new Map<String, Object>{ 'top' => 50 }).get('rows')) { Map<String, Object> r = (Map<String, Object>) o; towns.add(new Map<String, Object>{ 'value' => r.get('label'), 'count' => r.get('value') }); }
+        for (Object o : (List<Object>) breakdown(quoteId, 'access', new Map<String, Object>()).get('rows')) { Map<String, Object> r = (Map<String, Object>) o; access.add(new Map<String, Object>{ 'value' => r.get('label'), 'count' => r.get('value') }); }
+        // sites per offer: the sites of its groups plus its single sites (a site counted once)
+        Map<String, Set<Id>> gOf = new Map<String, Set<Id>>(), mOf = new Map<String, Set<Id>>();
+        Set<Id> coveredG = new Set<Id>(), coveredM = new Set<Id>();
+        List<QuoteLineItem> roots = rootPlaces(quoteId);
+        for (QuoteLineItem q : roots) {
+            String k = q.Product2.Name;
+            if (!gOf.containsKey(k)) { gOf.put(k, new Set<Id>()); mOf.put(k, new Set<Id>()); }
+            if (q.vlocity_cmt__QuoteGroupId__c != null) { gOf.get(k).add(q.vlocity_cmt__QuoteGroupId__c); coveredG.add(q.vlocity_cmt__QuoteGroupId__c); }
+            if (q.vlocity_cmt__QuoteMemberId__c != null) { mOf.get(k).add(q.vlocity_cmt__QuoteMemberId__c); coveredM.add(q.vlocity_cmt__QuoteMemberId__c); }
+        }
+        Map<Id, Id> groupOfMember = new Map<Id, Id>();
+        Set<Id> singles = new Set<Id>(coveredM);
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c WHERE Id IN :singles WITH USER_MODE]) groupOfMember.put(m.Id, m.vlocity_cmt__QuoteGroupId__c);
+        List<Object> offers = new List<Object>();
+        for (String k : gOf.keySet()) {
+            Integer n = 0;
+            for (Id g : gOf.get(k)) n += groupSize.containsKey(g) ? groupSize.get(g) : 0;
+            for (Id m : mOf.get(k)) if (!gOf.get(k).contains(groupOfMember.get(m))) n++;
+            offers.add(new Map<String, Object>{ 'value' => k, 'count' => n });
+        }
+        Integer covered = 0;
+        for (Id g : coveredG) covered += groupSize.containsKey(g) ? groupSize.get(g) : 0;
+        for (Id m : coveredM) if (!coveredG.contains(groupOfMember.get(m))) covered++;
+        if (!offers.isEmpty() && all > covered) offers.add(new Map<String, Object>{ 'value' => NO_OFFER, 'count' => all - covered });
+        return new Map<String, Object>{ 'group' => grp, 'town' => towns, 'access' => access, 'offer' => offers };
     }
 
     public static Map<String, Object> breakdown(String quoteId, String byWhat, Map<String, Object> input) {

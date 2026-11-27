@@ -9,7 +9,9 @@ public with sharing class EsmHarnessQuoteView {
     public static Map<String, Object> build(String quoteId, Map<String, Object> params) {
         Map<String, Object> ov = EsmHA_Quote.overview(quoteId);
         Map<String, Object> lines = EsmHA_Quote.lines(quoteId, null, 100);
-        Map<String, Object> sites = EsmHA_Quote.sites(quoteId, new Map<String, Object>{ 'search' => params == null ? null : params.get('siteSearch'), 'size' => 50 });
+        if (params == null) params = new Map<String, Object>();
+        Map<String, Object> sites = EsmHA_Quote.sites(quoteId, new Map<String, Object>{ 'search' => params.get('siteSearch'), 'size' => 50,
+            'group' => params.get('siteGroup'), 'city' => params.get('siteTown'), 'access' => params.get('siteAccess'), 'offer' => params.get('siteOffer'), 'line' => params.get('siteLine') });
         Map<String, Object> disc = new Map<String, Object>{ 'rows' => new List<Object>() };
         try { disc = EsmHA_Quote.discounts(quoteId); } catch (Exception e) { }
         Integer promotions = 0;
@@ -25,6 +27,7 @@ public with sharing class EsmHarnessQuoteView {
             'waiting' => waiting(quoteId),
             'lines' => lines.get('rows'), 'linesTotal' => lines.get('total'),
             'sites' => sites.get('rows'), 'sitesTotal' => sites.get('total'), 'groups' => ov.get('groups'),
+            'siteFilters' => EsmHA_Quote.siteFilters(quoteId, (List<Object>) ov.get('groups')),
             'discounts' => disc.get('rows'),
             'orders' => ov.get('masterOrder') == null ? null : new Map<String, Object>{ 'number' => ov.get('masterOrder'), 'status' => ov.get('orderStatus'), 'subOrders' => ov.get('subOrders'), 'subs' => subOrders(quoteId) },
             'can' => availability(facts), 'facts' => facts };
