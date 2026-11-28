@@ -177,6 +177,21 @@
     </customMetadataTypeAccesses>
     <fieldPermissions>
         <editable>true</editable>
+        <field>vlocity_cmt__QuoteMember__c.ESM_Survey_Access__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>vlocity_cmt__QuoteMember__c.ESM_Surveyed_On__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>vlocity_cmt__QuoteMember__c.ESM_Survey_Ref__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>ESM_Workflow__c.Quote__c</field>
         <readable>true</readable>
     </fieldPermissions>

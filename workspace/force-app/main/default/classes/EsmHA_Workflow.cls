@@ -4,7 +4,8 @@
  *   status                                      the quote's workflows, read
  *   governanceCheck                             the check on Create orders: a large quote needs bid governance signed off first
  *   suggest*  /  results*                       prepared work: workflows worth starting, and results ready to become a change
- *   accessPreview / recordAccess / restoreAccess / verifyAccess   Record access results (from a site survey)
+ *   accessPreview / recordAccess / restoreAccess / verifyAccess   Record access results (from a site survey): kept as the sites' survey,
+ *                                               applied by the same rule as the step in ESM's site check (EsmSiteSurvey)
  */
 public with sharing class EsmHA_Workflow implements EsmHarness.Adapter {
 
@@ -133,32 +134,47 @@ public with sharing class EsmHA_Workflow implements EsmHarness.Adapter {
             if (!ACCESS.contains(v)) throw new EsmHarness.HarnessException('Access must be Fiber, Copper or None, not "' + a + '".');
             want.put(String.valueOf(m.get('id')), v);
         }
+        String wf = input.get('workflow') == null ? '' : String.valueOf(input.get('workflow'));
         List<String> facts = new List<String>(); List<Object> rows = new List<Object>();
-        for (vlocity_cmt__QuoteMember__c s : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__BroadbandConnectionType__c FROM vlocity_cmt__QuoteMember__c WHERE Id IN :want.keySet() AND vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE]) {
+        for (vlocity_cmt__QuoteMember__c s : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__BroadbandConnectionType__c, ESM_Survey_Access__c, ESM_Surveyed_On__c, ESM_Survey_Ref__c
+                                              FROM vlocity_cmt__QuoteMember__c WHERE Id IN :want.keySet() AND vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE]) {
             String nm = String.isBlank(s.vlocity_cmt__Title__c) ? s.Name : s.vlocity_cmt__Title__c, before = s.vlocity_cmt__BroadbandConnectionType__c == null ? 'not checked' : s.vlocity_cmt__BroadbandConnectionType__c;
             facts.add(nm + ': ' + before + ' → ' + want.get(s.Id));
-            rows.add(new Map<String, Object>{ 'id' => s.Id, 'site' => nm, 'before' => s.vlocity_cmt__BroadbandConnectionType__c, 'after' => want.get(s.Id) });
+            rows.add(new Map<String, Object>{ 'id' => s.Id, 'site' => nm, 'before' => s.vlocity_cmt__BroadbandConnectionType__c, 'after' => want.get(s.Id),
+                'surveyBefore' => s.ESM_Survey_Access__c, 'surveyedOnBefore' => s.ESM_Surveyed_On__c, 'refBefore' => s.ESM_Survey_Ref__c });
         }
         if (rows.isEmpty()) throw new EsmHarness.HarnessException('None of those sites is on this quote.');
-        facts.add('Recorded as the sites\' access; offers can then be prepared for them (prices do not change)');
-        String wf = input.get('workflow') == null ? '' : ' from ' + input.get('workflow');
-        return new Map<String, Object>{ 'title' => 'Record the access found at ' + rows.size() + ' site' + (rows.size() == 1 ? '' : 's') + wf, 'facts' => facts, 'rows' => rows, 'count' => rows.size() };
+        facts.add('Kept as the sites\' survey result: ESM\'s site check keeps it over the supplier\'s answer for ' + EsmHarnessSettings.get().surveyValidDays + ' days');
+        facts.add('Offers can then be prepared for these sites (prices do not change)');
+        return new Map<String, Object>{ 'title' => 'Record the access found at ' + rows.size() + ' site' + (rows.size() == 1 ? '' : 's') + (wf == '' ? '' : ' from ' + wf), 'facts' => facts, 'rows' => rows, 'count' => rows.size(), 'workflow' => wf };
     }
     /**
-     * ESM-DEVIATION D-10: the survey result is written to the sites' access field (vlocity_cmt__BroadbandConnectionType__c) directly; ESM's own
-     * access check reads a supplier's availability service, not a survey. Undo writes the previous values back.
+     * The survey is kept on the sites, then the same rule ESM's site check runs (EsmSiteSurvey.keep) puts it into their access.
+     * Undo puts the previous survey and access back.
      */
     Map<String, Object> recordAccess(Map<String, Object> input) {
-        List<Object> rows = (List<Object>) ((Map<String, Object>) input.get('preview')).get('rows');
+        Map<String, Object> pv = (Map<String, Object>) input.get('preview');
+        List<Object> rows = (List<Object>) pv.get('rows');
+        String ref = (pv.get('workflow') == null || String.valueOf(pv.get('workflow')) == '' ? 'Site survey' : String.valueOf(pv.get('workflow'))) + ' · ' + UserInfo.getName();
         List<vlocity_cmt__QuoteMember__c> up = new List<vlocity_cmt__QuoteMember__c>();
-        for (Object o : rows) { Map<String, Object> m = (Map<String, Object>) o; up.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(m.get('id')), vlocity_cmt__BroadbandConnectionType__c = String.valueOf(m.get('after')))); }
+        Datetime now0 = Datetime.now();
+        for (Object o : rows) { Map<String, Object> m = (Map<String, Object>) o; up.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(m.get('id')), ESM_Survey_Access__c = String.valueOf(m.get('after')), ESM_Surveyed_On__c = now0, ESM_Survey_Ref__c = ref.left(120))); }
         update as user up;
-        return new Map<String, Object>{ 'rows' => rows, 'updated' => up.size() };
+        Set<Id> ids = new Set<Id>(); for (vlocity_cmt__QuoteMember__c m : up) ids.add(m.Id);
+        Integer kept = EsmSiteSurvey.keep(ids).size();
+        return new Map<String, Object>{ 'rows' => rows, 'updated' => up.size(), 'accessChanged' => kept };
     }
     Map<String, Object> restoreAccess(Map<String, Object> input) {
         List<Object> rows = (List<Object>) ((Map<String, Object>) input.get('recorded')).get('rows');
         List<vlocity_cmt__QuoteMember__c> up = new List<vlocity_cmt__QuoteMember__c>();
-        for (Object o : rows) { Map<String, Object> m = (Map<String, Object>) o; up.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(m.get('id')), vlocity_cmt__BroadbandConnectionType__c = m.get('before') == null ? null : String.valueOf(m.get('before')))); }
+        for (Object o : rows) {
+            Map<String, Object> m = (Map<String, Object>) o;
+            Object on0 = m.get('surveyedOnBefore');
+            up.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(m.get('id')), vlocity_cmt__BroadbandConnectionType__c = m.get('before') == null ? null : String.valueOf(m.get('before')),
+                ESM_Survey_Access__c = m.get('surveyBefore') == null ? null : String.valueOf(m.get('surveyBefore')),
+                ESM_Surveyed_On__c = on0 == null ? null : (on0 instanceof Datetime ? (Datetime) on0 : (Datetime) JSON.deserialize('"' + String.valueOf(on0) + '"', Datetime.class)),
+                ESM_Survey_Ref__c = m.get('refBefore') == null ? null : String.valueOf(m.get('refBefore'))));
+        }
         update as user up;
         return new Map<String, Object>{ 'restored' => up.size() };
     }

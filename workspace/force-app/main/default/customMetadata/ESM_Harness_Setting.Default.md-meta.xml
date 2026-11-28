@@ -12,4 +12,5 @@
     <values><field>Workspace_Url__c</field><value xsi:nil="true"/></values>
     <values><field>Workflow_Channel__c</field><value xsi:type="xsd:string">Stand-in</value></values>
     <values><field>Governance_Over__c</field><value xsi:type="xsd:double">10000</value></values>
+    <values><field>Survey_Valid_Days__c</field><value xsi:type="xsd:double">90</value></values>
 </CustomMetadata>

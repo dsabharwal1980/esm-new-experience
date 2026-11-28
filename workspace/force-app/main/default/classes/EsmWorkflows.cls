@@ -379,10 +379,12 @@ public with sharing class EsmWorkflows {
                                     FROM vlocity_cmt__QuoteMember__c WHERE Id IN :ids WITH USER_MODE ORDER BY vlocity_cmt__City__c, Name LIMIT 20];
         Set<String> surveyed = new Set<String>();
         for (ESM_Workflow__c w : of(quoteId)) if (w.Blueprint__c == 'Site_Survey' && w.Status__c != 'Cancelled') for (ESM_Workflow_Task__c k : w.Tasks__r) surveyed.add(k.Item_Key__c);
+        // a site with a survey in force is not surveyed again
+        Datetime surveyedSince = Datetime.now().addDays(-EsmHarnessSettings.get().surveyValidDays);
         List<vlocity_cmt__QuoteMember__c> out = new List<vlocity_cmt__QuoteMember__c>();
         for (vlocity_cmt__QuoteMember__c m : [SELECT Id, Name, vlocity_cmt__Title__c, vlocity_cmt__StreetAddress__c, vlocity_cmt__City__c, vlocity_cmt__PostalCode__c, vlocity_cmt__BroadbandConnectionType__c
                                               FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND (vlocity_cmt__BroadbandConnectionType__c = null OR vlocity_cmt__BroadbandConnectionType__c IN ('Copper', 'None'))
-                                              WITH USER_MODE ORDER BY vlocity_cmt__City__c, Name LIMIT 60])
+                                              AND (ESM_Surveyed_On__c = null OR ESM_Surveyed_On__c < :surveyedSince) WITH USER_MODE ORDER BY vlocity_cmt__City__c, Name LIMIT 60])
             if (!surveyed.contains(m.Id) && out.size() < 20) out.add(m);
         return out;
     }

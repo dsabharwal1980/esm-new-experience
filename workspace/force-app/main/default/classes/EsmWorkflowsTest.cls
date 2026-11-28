@@ -118,6 +118,57 @@ private class EsmWorkflowsTest {
         System.assertEquals(2, ((List<Object>) new EsmHA_Workflow().run('status', new Map<String, Object>(), new EsmHarness.Context(q, 'IDE', 'Test')).get('rows')).size() - 0);
     }
 
+    @IsTest static void aRecentSurveyWinsInEsmsSiteCheck() {
+        Id q = quoteId();
+        vlocity_cmt__QuoteMember__c hull = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Name = 'Hull Store'];
+        vlocity_cmt__QuoteMember__c york = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Name = 'York Store'];
+        // the field team found copper at Hull last week; York's survey is too old to count
+        hull.ESM_Survey_Access__c = 'Copper'; hull.ESM_Surveyed_On__c = Datetime.now().addDays(-7);
+        york.ESM_Survey_Access__c = 'None'; york.ESM_Surveyed_On__c = Datetime.now().addDays(-400);
+        update new List<vlocity_cmt__QuoteMember__c>{ hull, york };
+        // what ESM's writer returns after the supplier said Fiber everywhere
+        List<Object> members = new List<Object>{
+            new Map<String, Object>{ 'Id' => String.valueOf(hull.Id), 'vlocity_cmt__BroadbandConnectionType__c' => 'Fiber' },
+            new Map<String, Object>{ 'Id' => String.valueOf(york.Id), 'vlocity_cmt__BroadbandConnectionType__c' => 'Fiber' } };
+        Map<String, Object> out = new Map<String, Object>();
+        new EsmSiteSurvey().invokeMethod('keepSurveyed', new Map<String, Object>{ 'MemberIds' => new List<Object>{ String.valueOf(hull.Id), String.valueOf(york.Id) }, 'Members' => members }, out, new Map<String, Object>());
+        System.assertEquals(1, out.get('surveyedKept'));
+        List<Object> back = (List<Object>) out.get('members');
+        System.assertEquals('Copper', ((Map<String, Object>) back[0]).get('vlocity_cmt__BroadbandConnectionType__c'), 'the screen shows the survey');
+        System.assertEquals('Fiber', ((Map<String, Object>) back[1]).get('vlocity_cmt__BroadbandConnectionType__c'), 'an old survey does not count');
+        System.assertEquals('Copper', [SELECT vlocity_cmt__BroadbandConnectionType__c FROM vlocity_cmt__QuoteMember__c WHERE Id = :hull.Id].vlocity_cmt__BroadbandConnectionType__c);
+        // ESM's writer returns the site records themselves: corrected in place
+        List<Object> recs = new List<Object>{ new vlocity_cmt__QuoteMember__c(Id = hull.Id, vlocity_cmt__BroadbandConnectionType__c = 'Fiber') };
+        EsmSiteSurvey.keepSurveyed(new Map<String, Object>{ 'MemberIds' => new List<Object>{ String.valueOf(hull.Id) }, 'Members' => recs });
+        System.assertEquals('Copper', ((vlocity_cmt__QuoteMember__c) recs[0]).vlocity_cmt__BroadbandConnectionType__c);
+        // order members are left alone, the ids can come as text, and a bad input never fails ESM's check
+        Map<String, Object> o2 = (Map<String, Object>) new EsmSiteSurvey().call('keepSurveyed', new Map<String, Object>{ 'ObjectType' => 'Order', 'MemberIds' => String.valueOf(hull.Id) });
+        System.assertEquals(0, o2.get('surveyedKept'));
+        System.assertEquals(1, EsmSiteSurvey.idsOf(String.valueOf(hull.Id) + ', not-an-id').size());
+        System.assertEquals(0, EsmSiteSurvey.keepSurveyed(new Map<String, Object>{ 'MemberIds' => 42 }).get('surveyedKept'));
+        // a site with a survey in force is not suggested for another survey
+        for (vlocity_cmt__QuoteMember__c m : EsmWorkflows.surveySites(q, new Map<String, Object>())) System.assertNotEquals(hull.Id, m.Id);
+    }
+
+    @IsTest static void recordingASurveyKeepsItAndUndoPutsItBack() {
+        Id q = quoteId();
+        vlocity_cmt__QuoteMember__c york = [SELECT Id FROM vlocity_cmt__QuoteMember__c WHERE Name = 'York Store'];
+        EsmHA_Workflow a = new EsmHA_Workflow();
+        EsmHarness.Context ctx = new EsmHarness.Context(q, 'IDE', 'Test');
+        Map<String, Object> ap = a.run('accessPreview', new Map<String, Object>{ 'results' => JSON.serialize(new List<Object>{ new Map<String, Object>{ 'id' => york.Id, 'access' => 'fibre' } }), 'workflow' => 'WF-1' }, ctx);
+        System.assert(String.valueOf(ap.get('facts')).contains('supplier'), String.valueOf(ap.get('facts')));
+        Map<String, Object> rec = a.run('recordAccess', new Map<String, Object>{ 'preview' => JSON.deserializeUntyped(JSON.serialize(ap)) }, ctx);
+        vlocity_cmt__QuoteMember__c m = [SELECT vlocity_cmt__BroadbandConnectionType__c, ESM_Survey_Access__c, ESM_Survey_Ref__c, ESM_Surveyed_On__c FROM vlocity_cmt__QuoteMember__c WHERE Id = :york.Id];
+        System.assertEquals('Fiber', m.vlocity_cmt__BroadbandConnectionType__c);
+        System.assertEquals('Fiber', m.ESM_Survey_Access__c);
+        System.assert(m.ESM_Survey_Ref__c.startsWith('WF-1'), m.ESM_Survey_Ref__c);
+        a.run('restoreAccess', new Map<String, Object>{ 'recorded' => JSON.deserializeUntyped(JSON.serialize(rec)) }, ctx);
+        m = [SELECT vlocity_cmt__BroadbandConnectionType__c, ESM_Survey_Access__c, ESM_Surveyed_On__c FROM vlocity_cmt__QuoteMember__c WHERE Id = :york.Id];
+        System.assertEquals('Copper', m.vlocity_cmt__BroadbandConnectionType__c);
+        System.assertEquals(null, m.ESM_Survey_Access__c);
+        System.assertEquals(null, m.ESM_Surveyed_On__c);
+    }
+
     class Tenant implements HttpCalloutMock {
         public HttpResponse respond(HttpRequest req) {
             System.assert(req.getEndpoint().startsWith('callout:AFOps/workflows'), req.getEndpoint());

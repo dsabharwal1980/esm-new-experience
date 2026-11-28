@@ -4,7 +4,7 @@
     <protected>false</protected>
     <values>
         <field>Description__c</field>
-        <value xsi:type="xsd:string">Records the access found by a site survey (Fiber, Copper or None) on the sites, so the right offers can be prepared. Prices do not change. Undo puts the previous values back.</value>
+        <value xsi:type="xsd:string">Records the access found by a site survey (Fiber, Copper or None) as the sites' survey result. ESM's site check keeps a recent survey over the supplier's answer, so the right offers can be prepared. Prices do not change. Undo puts the previous survey and access back.</value>
     </values>
     <values>
         <field>Kind__c</field>
