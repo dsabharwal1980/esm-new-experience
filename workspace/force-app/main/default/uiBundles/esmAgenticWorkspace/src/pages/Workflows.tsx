@@ -54,7 +54,7 @@ function WorkflowCard({ w, busy, onCancel, onPrepareResult, onChanged }: { w: Wo
         <span className="text-blue-900"><span className="font-semibold">Results back.</span> {w.next.why}</span>
         <button className={btn.brand} disabled={busy} onClick={() => onPrepareResult(w)}>Prepare: {w.next.label}</button>
       </div>}
-      {done && w.resultRunId && <p className="text-xs text-gray-600">The result became a change on the quote: see Changes, and Activity once applied.</p>}
+      {done && w.resultRunId && <p className="text-xs text-gray-600">Its result became a change on the quote: see Activity, or Changes on this quote.</p>}
       {open && (
         <ul className="grid gap-1.5 border-t border-gray-100 pt-2">
           {w.tasks.map((t) => <TaskRow key={t.id} w={w} t={t} onChanged={onChanged} />)}
