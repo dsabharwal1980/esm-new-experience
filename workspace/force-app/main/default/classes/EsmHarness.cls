@@ -216,15 +216,24 @@ public with sharing class EsmHarness {
     /** Once a quote has its orders, only the order steps go on: a change to the quote can no longer be applied or prepared again. */
     public static final String ORDERED = 'The orders have been created, so the quote can no longer be changed. Discard this change.';
     public static final Set<String> ORDER_STEPS = new Set<String>{ 'Create_Orders', 'Submit_Orders' };
+    /** Capabilities that start a new quote (kind Start): the quote that was open when asked is not changed, so its orders do not matter. */
+    public static Boolean startsNewQuote(String capability) {
+        Capability c = capability == null ? null : capabilities().get(capability);
+        return c != null && c.kind == 'Start';
+    }
+    /** Whether a run's quote being ordered stops it: not for the order steps, nor for a change that starts a new quote. */
+    static Boolean lockedByOrders(ESM_Harness_Run__c run) {
+        return run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && !startsNewQuote(run.Capability__c) && isOrdered(run.Quote__c);
+    }
     public static Boolean isOrdered(Id quoteId) {
         return [SELECT COUNT() FROM Order WHERE vlocity_cmt__QuoteId__c = :quoteId AND RecordType.DeveloperName = 'MasterOrder' WITH USER_MODE] > 0;
     }
     public static String staleReason(ESM_Harness_Run__c run) {
         // a question left on a quote that has since been ordered cannot be answered into a change any more
-        if (run.Status__c == 'Question' && run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) return ORDERED;
+        if (run.Status__c == 'Question' && lockedByOrders(run)) return ORDERED;
         if (run.Status__c != 'Previewed') return null;
         Integer hours = EsmHarnessSettings.get().previewHours;
-        if (run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) return ORDERED;
+        if (lockedByOrders(run)) return ORDERED;
         if (run.CreatedDate != null && run.CreatedDate < System.now().addHours(-hours)) return 'This was prepared more than ' + hours + ' hours ago, so its prices may no longer be right.';
         Map<String, Object> vars = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) ((Map<String, Object>) JSON.deserializeUntyped(run.Preview__c)).get('vars');
         if (vars == null) vars = new Map<String, Object>();
@@ -262,7 +271,7 @@ public with sharing class EsmHarness {
         ESM_Harness_Run__c run = load(runId);
         if (run.CreatedById != UserInfo.getUserId()) throw new HarnessException('Only the person who prepared this change can prepare it again.');
         if (BUILT_IN_CART.contains(run.Capability__c)) throw new HarnessException('This change was built in the working cart; open it again from Add products or Edit in working cart.');
-        if (run.Quote__c != null && !ORDER_STEPS.contains(run.Capability__c) && isOrdered(run.Quote__c)) throw new HarnessException(ORDERED);
+        if (lockedByOrders(run)) throw new HarnessException(ORDERED);
         if (!new Set<String>{ 'Previewed', 'Blocked', 'Failed', 'No change', 'Discarded', 'Expired' }.contains(run.Status__c)) throw new HarnessException('This change is ' + run.Status__c.toLowerCase() + '; only a change that is not on the quote can be prepared again.');
         Map<String, Object> inputs = String.isBlank(run.Inputs__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Inputs__c);
         Object recordedSites = inputs.get('sites');
@@ -559,7 +568,7 @@ public with sharing class EsmHarness {
     public static String laterApplied(ESM_Harness_Run__c run, Boolean fresh) {
         if (run.Quote__c == null || (run.Status__c != 'Verified' && run.Status__c != 'Mismatch')) return null;
         // once the orders exist, nothing on the quote is put back
-        if (!ORDER_STEPS.contains(run.Capability__c)) {
+        if (!ORDER_STEPS.contains(run.Capability__c) && !startsNewQuote(run.Capability__c)) {
             if (fresh || !orderedQuote.containsKey(run.Quote__c)) orderedQuote.put(run.Quote__c, isOrdered(run.Quote__c));
             if (orderedQuote.get(run.Quote__c)) return 'The orders have been created, so this can no longer be undone.';
         }

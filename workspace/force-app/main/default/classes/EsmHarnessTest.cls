@@ -324,6 +324,10 @@ private class EsmHarnessTest {
             System.assertEquals(false, v.get('canPrepareAgain'));
             System.assertEquals('Blocked', again.get('status'), '' + again);
             System.assert(String.valueOf(EsmHarness.laterApplied(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Verified', Capability__c = 'Change_Quantity'))).contains('orders have been created'), 'nothing is undone once ordered');
+            // a new quote asked from an ordered quote does not change it, so its orders do not stop it
+            System.assertEquals(null, EsmHarness.staleReason(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Question', Capability__c = 'Start_Deal')));
+            System.assertEquals(null, EsmHarness.staleReason(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Previewed', Capability__c = 'Start_Deal')));
+            System.assertEquals(null, EsmHarness.laterApplied(new ESM_Harness_Run__c(Quote__c = q.Id, Status__c = 'Verified', Capability__c = 'Start_Deal')));
         }
     }
 
