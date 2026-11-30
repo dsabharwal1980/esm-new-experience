@@ -11,7 +11,7 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
 
     public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
         switch on op {
-            when 'customer' { return customer(str(input.get('customer')), str(input.get('document'))); }
+            when 'customer' { return customer(str(input.get('customer')), str(input.get('document')), ctx == null ? null : ctx.request); }
             when 'preview' { return preview(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
             when 'create' { return create(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
             when 'remove' { Map<String, Object> c = EsmHA_Offer.mapOf(input.get('created')); E.deleteQuote(str(c.get('quoteId')), c.get('newOpportunity') == true ? str(c.get('opportunityId')) : null); return new Map<String, Object>{ 'removed' => true }; }
@@ -20,7 +20,8 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         throw new EsmHarness.HarnessException('EsmHA_Deal has no operation ' + op);
     }
 
-    Map<String, Object> customer(String words, String document) {
+    Map<String, Object> customer(String words, String document) { return customer(words, document, null); }
+    Map<String, Object> customer(String words, String document, String request) {
         String w = String.isBlank(words) ? customerIn(document) : words;
         // nothing named: the person's recent active customers to choose from (a name can still be typed)
         if (String.isBlank(w)) {
@@ -40,7 +41,37 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         if (exact != null) return new Map<String, Object>{ 'id' => exact.get('id'), 'name' => exact.get('name'), 'quotes' => exact.get('quotes'), 'label' => String.valueOf(exact.get('name')) };
         List<Object> options = new List<Object>();
         for (Object o : hits) { Map<String, Object> a = (Map<String, Object>) o; options.add(new Map<String, Object>{ 'label' => a.get('name'), 'value' => a.get('name'), 'detail' => (a.get('city') == null ? '' : a.get('city') + ' · ') + a.get('quotes') + ' quotes' }); }
-        return question(hits.isEmpty() ? 'Fix' : 'Clarify', 'customer', hits.isEmpty() ? 'No customer matches "' + w + '". What is the customer called in Salesforce?' : 'Which customer do you mean by "' + w + '"?', options);
+        if (!hits.isEmpty()) return question('Clarify', 'customer', 'Which customer do you mean by "' + w + '"?', options);
+        // no customer of that name: offer the closest ones to click instead of asking for the name again
+        String text = 'No customer is called "' + w + '".';
+        Set<String> seen = new Set<String>();
+        // the words name a quote: its customer first (for example "Northgate Retail Estate" is a quote for Northgate Retail Group)
+        String like0 = '%' + w.trim() + '%';
+        List<String> quoteOf = new List<String>();
+        for (Quote q : [SELECT Name, Account.Name, Account.BillingCity FROM Quote WHERE Name LIKE :like0 AND RecordType.DeveloperName = 'EnterpriseQuote' AND Account.vlocity_cmt__Status__c = 'Active' WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 5]) {
+            if (q.Account == null || seen.contains(q.Account.Name)) continue;
+            seen.add(q.Account.Name); quoteOf.add(q.Name + ' is a quote for ' + q.Account.Name);
+            options.add(new Map<String, Object>{ 'label' => q.Account.Name, 'value' => q.Account.Name, 'detail' => 'customer of the quote ' + q.Name });
+        }
+        if (!quoteOf.isEmpty()) text += ' ' + quoteOf[0] + '.';
+        // customers sharing a word with what was typed (Northgate Retail …)
+        if (options.size() < 3) for (String part : w.split('[\\s,\\-–]+')) {
+            if (part.length() < 4) continue;
+            for (Object o : E.accounts(part)) {
+                Map<String, Object> a = (Map<String, Object>) o; String nm = String.valueOf(a.get('name'));
+                if (seen.contains(nm) || options.size() >= 6) continue;
+                seen.add(nm); options.add(new Map<String, Object>{ 'label' => nm, 'value' => nm, 'detail' => (a.get('city') == null ? '' : a.get('city') + ' · ') + a.get('quotes') + ' quotes' });
+            }
+        }
+        if (options.isEmpty()) for (Object o : recentCustomers()) options.add(o);
+        text += ' Which customer is the quote for?';
+        // a document cannot come through the words: the document card reads it into a plan
+        if (String.isNotBlank(request) && Pattern.compile('(?i)\\b(rfp|tender|document|site list|spreadsheet|excel|pdf|word file)\\b').matcher(request).find())
+            text += ' To build it from the customer\'s RFP or site list, use New quote from a document: it reads the file into a plan of sites and offers.';
+        Map<String, Object> q = question('Clarify', 'customer', text, options);
+        Map<String, Object> q0 = (Map<String, Object>) ((List<Object>) q.get('questions'))[0];
+        q0.put('typed', new Map<String, Object>{ 'input' => 'customer', 'placeholder' => 'Or type the customer name' });
+        return q;
     }
 
     /** Active customers with an open opportunity, the ones the person worked on most recently first. */

@@ -621,6 +621,32 @@ private class EsmHarnessTest {
         }
     }
 
+    @IsTest static void anUnknownCustomerNameOffersTheClosestCustomers() {
+        System.runAs(me()) {
+            fakes();
+            update new Account(Id = [SELECT AccountId FROM Quote WHERE Name = 'Harness EQ'].AccountId, vlocity_cmt__Status__c = 'Active');
+            EsmHA_Deal d = new EsmHA_Deal();
+            EsmHarness.Context c = ctx();
+            c.request = 'I want to create a new quote for Harness EQ based on the RFP document from the customer';
+            // a quote's name, not a customer: its customer is offered, and the document flow is pointed to
+            Map<String, Object> q = (Map<String, Object>) ((List<Object>) d.run('customer', new Map<String, Object>{ 'customer' => 'Harness EQ' }, c).get('questions'))[0];
+            System.assertEquals('Harness Retail', q.get('suggested'));
+            System.assert(String.valueOf(q.get('prompt')).contains('Harness EQ is a quote for Harness Retail'), String.valueOf(q.get('prompt')));
+            System.assert(String.valueOf(q.get('prompt')).contains('New quote from a document'), String.valueOf(q.get('prompt')));
+            System.assertNotEquals(null, q.get('typed'));
+            // a name sharing a word with a customer: that customer is offered
+            c.request = 'new quote for Harness Group';
+            q = (Map<String, Object>) ((List<Object>) d.run('customer', new Map<String, Object>{ 'customer' => 'Harness Group' }, c).get('questions'))[0];
+            System.assertEquals('Harness Retail', q.get('suggested'));
+            System.assert(!String.valueOf(q.get('prompt')).contains('New quote from a document'));
+            // nothing close: recent customers to choose from
+            q = (Map<String, Object>) ((List<Object>) d.run('customer', new Map<String, Object>{ 'customer' => 'Zyx Qwv' }, c).get('questions'))[0];
+            System.assert(String.valueOf(q.get('prompt')).startsWith('No customer is called "Zyx Qwv".'), String.valueOf(q.get('prompt')));
+            // the exact name is taken without a question
+            System.assertEquals('Harness Retail', d.run('customer', new Map<String, Object>{ 'customer' => 'Harness Retail' }, c).get('name'));
+        }
+    }
+
     @IsTest static void ordersAreBlockedWithTheReason() {
         System.runAs(me()) {
             fakes();
