@@ -56,6 +56,24 @@ function toInCentre(id: string) {
   box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16, behavior: 'smooth' });
 }
 
+/** Where on the quote a change shows its result: the section id and its name, said in the thread. */
+function sectionOf(capability?: string): [string, string] | null {
+  const c = capability ?? '';
+  if (/Order/.test(c)) return ['q-orders', 'Orders'];
+  if (/Discount/.test(c)) return ['q-discounts', 'Discounts'];
+  if (/Workflow/.test(c)) return ['q-workflows', 'Workflows'];
+  if (/Site|Group|Access_Result|Member/.test(c)) return ['q-sites', 'Sites'];
+  if (/Offer|Line|Quantity|Price|Reprice|Component|Template|Setting|Cart|Promotion|Adjust/.test(c)) return ['q-offers', 'Offers'];
+  return null;
+}
+/** Brings a section of the quote into view and outlines it for a few seconds, so it is clear where the result is. */
+function highlight(id: string) {
+  toInCentre(id);
+  const el = document.getElementById(id); if (!el) return;
+  el.classList.add('ring-2', 'ring-brand', 'ring-offset-4', 'rounded-lg', 'transition-shadow');
+  setTimeout(() => el.classList.remove('ring-2', 'ring-brand', 'ring-offset-4'), 3500);
+}
+
 /** What happened to a change, in one line for the thread, said as it is: waiting on the quote, applied, not done and why. */
 function changeLine(a: Answer): string {
   const st = a.result?.status ?? '', t = a.card?.title ?? a.result?.label ?? 'The change';
@@ -65,7 +83,7 @@ function changeLine(a: Answer): string {
   if (WORKING.has(st)) return `${t}: ESM is working on it; it is under Changes on the quote.`;
   if (st === 'Verified' && a.result?.capability === 'Decide_Discount') return `Done: ${t}. It is recorded in the discount's approval history.`;
   if (st === 'Verified' && (a.result?.summary as any)?.needsApproval) return `Sent for approval: ${t}. Prices change once it is approved.`;
-  if (st === 'Verified') return `Applied: ${t}${money}. Undo is under Changes on the quote.`;
+  if (st === 'Verified') return `Applied: ${t}${money}. Undo is on its card on the quote.`;
   if (st === 'Mismatch') return `Applied, but the quote does not read back as expected: ${t}. See it under Changes.`;
   if (st === 'Undone') return `Undone: ${t}.`;
   if (st === 'Discarded') return `Discarded: ${t}.`;
@@ -93,7 +111,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const viewSeq = useRef(0);
   const [siteFilter, setSiteFilter] = useState<SiteFilter>({});
   const filterRef = useRef<SiteFilter>({}); filterRef.current = siteFilter;
-  const loadView = (search = siteSearch) => { const n = ++viewSeq.current; return harness.quoteView(quoteId, search, filterRef.current).then((v) => { if (n === viewSeq.current) setView(v); }).catch((e) => setError(String(e.message ?? e))); };
+  const loadView = (search = siteSearch) => { const n = ++viewSeq.current; return harness.quoteView(quoteId, search, filterRef.current).then((v) => { if (n === viewSeq.current) setView(v); return v; }).catch((e) => { setError(String(e.message ?? e)); return undefined; }); };
   const [siteBusy, setSiteBusy] = useState(false);
   useEffect(() => { setSiteBusy(true); loadView(siteSearch)?.finally(() => setSiteBusy(false)); }, [siteSearch, siteFilter]);
   // asking from the quote when the assistant is hidden opens it, so the answer is seen where the conversation is
@@ -237,16 +255,54 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
    * an answer to a question goes into the assistant's thread, next to the question, and the assistant opens to show it.
    */
   const isChange = (a: Answer) => !!a.result?.runId;
+  /** a change opened from Activity: its own card at the top of the quote, with what it may still do (Undo, Discard, Apply) */
+  const [opened, setOpened] = useState<Answer | null>(null);
+  // the opened change follows ESM's background work until it is done, then its section of the quote is brought into view
+  useEffect(() => {
+    const id = opened?.result?.runId;
+    if (!id || !WORKING.has(opened?.result?.status ?? '')) return;
+    const t = setTimeout(() => harness.run(id).then((a) => {
+      setOpened(a);
+      if (!WORKING.has(a.result?.status ?? '')) { refreshAll(); refreshRuns(); const sec = sectionOf(a.result?.capability); if (sec) setTimeout(() => highlight(sec[0]), 600); }
+    }).catch(() => undefined), 3000);
+    return () => clearTimeout(t);
+  }, [opened]);
+  const openRun = (id: string) => run(async () => { const a = await harness.run(id); setOpened(a); setTimeout(() => window.scrollTo({ top: 0 }), 50); return a; });
+  /** changes whose result has been brought into view once (not again on every refresh) */
+  const guided = useRef<Set<string>>(new Set());
+  /** The quote and everything about it (banners, what needs attention, path, activity) read again. */
+  const refreshAll = () => { loadView(); harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch(() => undefined); };
+  /** ESM makes the sub-orders one by one after the master order: the quote is read until their number stops changing (up to a minute). */
+  const [ordersArriving, setOrdersArriving] = useState(false);
+  const followOrders = async () => {
+    setOrdersArriving(true);
+    let last = -1, same = 0;
+    for (let i = 0; i < 15 && same < 2; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const v = await loadView();
+      const n = v?.orders?.subs?.length ?? v?.orders?.subOrders ?? 0;
+      same = n > 0 && n === last ? same + 1 : 0; last = n;
+    }
+    setOrdersArriving(false);
+    highlight('q-orders');
+  };
   const show = (a: Answer, question?: string) => {
     if (!a?.result && !a?.reply) return;
     if (isChange(a)) {
-      loadView(); refreshRuns();
-      const line = changeLine(a);
+      refreshAll(); refreshRuns();
+      setOpened((o) => (o && o.result?.runId === a.result?.runId ? a : o));
+      const st0 = a.result?.status ?? '';
+      const sec = ['Verified', 'Mismatch', 'Undone'].includes(st0) ? sectionOf(a.result?.capability) : null;
+      const line = changeLine(a) + (sec ? ` See ${sec[1]} on the quote.` : '');
       setThread((t) => (t.some((x) => x.runId === a.result?.runId) ? t.map((x) => (x.runId === a.result?.runId ? { ...x, a: line } : x)) : [...t, { q: question ?? a.card?.title ?? 'Change', a: line, at: Date.now(), runId: a.result?.runId }]));
       // not prepared (and why) is said in the thread, which opens so it is seen; the rest is on the quote, under Changes
       if (!['Previewed', 'Question', 'Preparing', 'Applying', 'Undoing', 'Verified', 'Mismatch'].includes(a.result?.status ?? '')) { if (['Blocked', 'Failed'].includes(a.result?.status ?? '')) setOpenRight((n) => n + 1); return; }
-      setTimeout(() => toInCentre('q-waiting'), 300);
-      setTimeout(() => loadView(), 4000); setTimeout(() => loadView(), 12000);   // ESM may still be finishing in the background
+      // where the result is: a prepared change waits under Changes; an applied one shows in its section of the quote
+      setTimeout(() => (sec ? highlight(sec[0]) : toInCentre('q-waiting')), 600);
+      // ESM may still be finishing in the background (repricing, sub-orders): the whole screen is read again a few times
+      [4000, 10000, 20000, 32000].forEach((ms) => setTimeout(() => refreshAll(), ms));
+      if (sec && a.result?.runId) guided.current.add(a.result.runId);
+      if (a.result?.capability === 'Create_Orders' && sec) followOrders();
       return;
     }
     const q = question ?? a.card?.title ?? 'Answer';
@@ -269,7 +325,15 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   useEffect(() => {
     if (!view) return;
     const now = new Map(view.waiting.map((a) => [a.result.runId, a]));
-    setThread((t) => t.map((x) => { const a = x.runId ? now.get(x.runId) : undefined; return a ? { ...x, a: changeLine(a) } : x; }));
+    // a change ESM has just finished applying (or undoing): bring its section of the quote into view and say where it is
+    const finished = [...now.values()].find((a) => ['Verified', 'Mismatch', 'Undone'].includes(a.result?.status ?? '') && a.result?.runId && !guided.current.has(a.result.runId) && thread.some((x) => x.runId === a.result?.runId));
+    if (finished?.result?.runId) {
+      guided.current.add(finished.result.runId);
+      const sec = sectionOf(finished.result.capability);
+      if (sec) { setTimeout(() => highlight(sec[0]), 400); if (finished.result.capability === 'Create_Orders') followOrders(); }
+      refreshAll();
+    }
+    setThread((t) => t.map((x) => { const a = x.runId ? now.get(x.runId) : undefined; if (!a) return x; const sec = ['Verified', 'Mismatch', 'Undone'].includes(a.result?.status ?? '') ? sectionOf(a.result?.capability) : null; return { ...x, a: changeLine(a) + (sec ? ` See ${sec[1]} on the quote.` : '') }; }));
     // a change that left Changes while ESM was still working on it: read once more, so its line does not stay "working"
     thread.filter((x) => x.runId && !now.has(x.runId) && x.a.includes('ESM is working on it')).forEach((x) =>
       harness.run(x.runId!).then((a) => setThread((t) => t.map((y) => (y.runId === x.runId ? { ...y, a: changeLine(a) } : y)))).catch(() => undefined));
@@ -412,6 +476,12 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{error}</span><button onClick={() => setError('')} aria-label="Dismiss" className="ml-auto shrink-0"><X className="size-4" /></button></div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
+      {opened && !adding && !editing && !newAsk && (
+        <div className="grid gap-1">
+          <div className="flex items-center justify-between text-xs text-gray-500"><span>Opened from Activity</span><button className="inline-flex items-center gap-1 hover:underline" onClick={() => setOpened(null)}><X className="size-3.5" />Close</button></div>
+          {renderCard(opened)}
+        </div>
+      )}
       {newAsk && !adding && !editing && <NewQuoteCard key={newAsk.n} contextQuoteId={quoteId} request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
         onCreated={(id) => { setNewAsk(null); onOpenQuote ? onOpenQuote(id) : undefined; }} onClose={() => setNewAsk(null)} />}
@@ -445,7 +515,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {!adding && !editing && !newAsk && (
-        <QuoteView view={view} busy={busy} money={money} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
+        <QuoteView view={view} busy={busy} money={money} ordersArriving={ordersArriving} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}
@@ -470,7 +540,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
 
   const right = (
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
-      suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={(id) => run(() => harness.run(id))}
+      suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={openRun}
       renderAnswer={(a, q) => renderCard(a, true, q)}
       onOpenFull={(answers, name) => setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length })}
       onSaveAll={async (answers, name, all) => {

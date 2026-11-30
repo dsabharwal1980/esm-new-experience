@@ -12,6 +12,8 @@ import type { WorkflowRow } from '@/api/harness';
  * offered; each section says why once. Every change prepared here goes to Changes waiting, where it is applied.
  */
 type Props = {
+  /** ESM is still making the sub-orders (after Create orders): said in Orders until they are all there */
+  ordersArriving?: boolean;
   view: View | null;
   busy: boolean;
   money: (n?: number) => string;
@@ -53,7 +55,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft, ordersArriving }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -347,6 +349,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
               {ok('Submit_Orders') && next?.capability !== 'Submit_Orders' && <button className={btn.brand} disabled={busy} onClick={() => onPrepare('Submit_Orders', {}, 'Submit orders')}>Submit orders</button>}
             </div>
             <p className="text-sm">Order <span className="font-semibold">{view.orders!.number}</span> · {view.orders!.status}{subs.length ? ` · ${subs.length} sub-order${subs.length === 1 ? '' : 's'}, ${money(sumM)} a month and ${money(sumO)} one-time` : ` · ${view.orders!.subOrders ?? 0} sub-orders`}</p>
+            {ordersArriving && <p className="flex items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900"><Loader2 className="size-4 animate-spin" />ESM is still creating the sub-orders, one per site; they appear here as they are made.</p>}
             {off && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="font-semibold">The quote has changed since the orders were made:</span> it shows {money(view.totals.monthly)} a month and {money(view.totals.oneTime)} one-time, the orders {money(sumM)} and {money(sumO)}. The orders are what will be submitted.</p>}
             {subs.length > 0 && (
               <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
