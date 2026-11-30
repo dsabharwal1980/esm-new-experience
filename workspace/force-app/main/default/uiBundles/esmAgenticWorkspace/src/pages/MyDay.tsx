@@ -6,6 +6,7 @@ import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
 import ProcessCard from './ProcessCard';
+import NewQuoteCard, { isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -85,8 +86,15 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   /** "What needs attention on Northgate?": find the quote named in the question and open it with the question. */
   // asking from the middle when the assistant is hidden opens it, so the answer is seen in the Thread
   const [openRight, setOpenRight] = useState(0);
+  // a new quote asked for in the assistant: its own card in the middle (an existing quote is not opened for it)
+  const [newAsk, setNewAsk] = useState<{ request: string; n: number } | null>(null);
+  const [typedReply, setTypedReply] = useState<Typed | undefined>();
+  const say = (q: string, a: string) => setThread((t) => [...t, { q, a, at: Date.now() }]);
   const ask = async (q: string) => {
     if (!q.trim()) return;
+    if (isNewQuoteRequest(q)) { setNewQuote(false); setNewAsk({ request: q, n: Date.now() }); say(q, 'Starting a new quote: it is in the middle.'); return; }
+    // while the new quote waits on a question, what is typed is the answer
+    if (newAsk) { setTypedReply({ text: q, n: Date.now() }); say(q, 'Answered in the new quote, in the middle.'); return; }
     const words = q.toLowerCase();
     const pool: QuoteRow[] = [...(inbox?.quotes ?? [])];
     let hit: QuoteRow | undefined = pool.find((x) => words.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/[\s\-–()]+/).filter((w) => w.length > 3).some((w) => words.includes(w)));
@@ -144,7 +152,10 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const urgent = rows[0];
   const center = (
     <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
-      {docView ? (<>
+      {newAsk && <NewQuoteCard key={newAsk.n} contextQuoteId="" request={newAsk.request} typed={typedReply}
+        onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
+        onCreated={(id) => { setNewAsk(null); onOpen({ quoteId: id }); }} onClose={() => setNewAsk(null)} />}
+      {newAsk ? null : docView ? (<>
       {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => { setPlan(null); setNewQuote(false); }} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
       {!plan && (
         <section className="grid gap-2">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
+import NewQuoteCard, { isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import CapabilityForm from './CapabilityForm';
 import MyDay, { type Open } from './MyDay';
 import SavedViews from './SavedViews';
@@ -38,7 +39,7 @@ export default function Workspace() {
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
       <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1', from: 'myday' })} />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} fromMyDay={params.get('from') === 'myday'} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} />
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} fromMyDay={params.get('from') === 'myday'} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} onOpenQuote={(id) => setParams({ quoteId: id })} />
         : <MyDay onOpen={open} />}
     </div>
   );
@@ -83,7 +84,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money}`;
 }
 
-function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, initialForm, initialValues, onHome }: { fromMyDay?: boolean; quoteId: string; initialForm?: string; initialValues?: Record<string, string>; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void }) {
+function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, initialForm, initialValues, onHome, onOpenQuote }: { fromMyDay?: boolean; quoteId: string; initialForm?: string; initialValues?: Record<string, string>; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void; onOpenQuote?: (quoteId: string) => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   // the live quote in the middle (one read: header, changes waiting, lines, sites, discounts, orders, what may be done)
@@ -226,6 +227,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
         else if ((r as Answer).result) show(r as Answer);
       }).catch((e) => setError(String(e.message ?? e))).finally(() => setBusy(false));
     }
+    else if (initialAsk && isNewQuoteRequest(initialAsk)) startNewQuote(initialAsk);
     else if (initialAsk) run(() => harness.ask(quoteId, initialAsk), initialAsk);
   }, [quoteId]);
 
@@ -281,7 +283,16 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
 
   // the quote's discounts are not changed once its orders exist (the orders would no longer match it)
   const openDiscounts = () => { if (view?.stage === 'ordered') { setError('The orders have been created, so the quote\'s discounts can no longer be changed.'); return; } setDiscOpen(true); };
-  const ask = (q: string) => run(() => harness.ask(quoteId, q), q);
+  // a new quote asked for in the assistant: its own card in the middle; the quote that is open is not changed by it
+  const [newAsk, setNewAsk] = useState<{ request: string; n: number } | null>(null);
+  const [typedReply, setTypedReply] = useState<Typed | undefined>();
+  function startNewQuote(q: string) { setNewAsk({ request: q, n: Date.now() }); setThread((t) => [...t, { q, a: 'Starting a new quote: it is in the middle, above this quote.', at: Date.now() }]); setTimeout(() => window.scrollTo({ top: 0 }), 50); }
+  const ask = (q: string) => {
+    if (isNewQuoteRequest(q)) return startNewQuote(q);
+    // while the new quote waits on a question, what is typed is the answer
+    if (newAsk) { setTypedReply({ text: q, n: Date.now() }); setThread((t) => [...t, { q, a: 'Answered in the new quote, in the middle.', at: Date.now() }]); return; }
+    run(() => harness.ask(quoteId, q), q);
+  };
   /** An approver's decision: the click is the decision, so it is prepared and applied in one go (the harness still checks and records it). */
   const decide = (inputs: Record<string, unknown>, label: string) => run(async () => {
     let a = await harness.prepare(quoteId, 'Decide_Discount', inputs);
@@ -379,7 +390,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     <div className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] content-start gap-4 pb-24 ${adding || editing ? 'max-w-none' : 'max-w-4xl group-data-[full=true]/center:max-w-6xl'}`}>
       <span className="flex items-center gap-2 text-xs text-gray-600">
         <button onClick={onHome} className="inline-flex items-center gap-1 text-brand hover:underline"><ArrowLeft className="size-3.5" />My day</button>
-        <span>/</span><span>{view ? `${view.quote.account ?? ''} · Enterprise Quote` : ''}</span>
+        <span>/</span><span>{newAsk ? 'New quote' : view ? `${view.quote.account ?? ''} · Enterprise Quote` : ''}</span>
       </span>
 
       {picked.ids.length > 0 && (
@@ -396,6 +407,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{error}</span><button onClick={() => setError('')} aria-label="Dismiss" className="ml-auto shrink-0"><X className="size-4" /></button></div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
+      {newAsk && !adding && !editing && <NewQuoteCard key={newAsk.n} contextQuoteId={quoteId} request={newAsk.request} typed={typedReply}
+        onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
+        onCreated={(id) => { setNewAsk(null); onOpenQuote ? onOpenQuote(id) : undefined; }} onClose={() => setNewAsk(null)} />}
 
       {(optionSets.some((g) => g !== optionGroup) || (briefing?.attention?.length ?? 0) > 0) && !adding && !editing && (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -425,7 +439,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
 
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
-      {!adding && !editing && (
+      {!adding && !editing && !newAsk && (
         <QuoteView view={view} busy={busy} money={money} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}

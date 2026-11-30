@@ -182,7 +182,7 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
             <ul className="grid gap-3">
               {thread.map((t) => (
                 <li key={t.at} className="grid gap-1.5">
-                  <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>
+                  {t.q && <span className="justify-self-end rounded-lg bg-blue-50 px-3 py-2 text-sm text-gray-800">{t.q}</span>}
                   {t.group && t.group.length ? <Briefing title={t.q} parts={t.group} onOpen={onOpenFull ? () => onOpenFull(t.group!, t.q) : undefined} onSave={onSaveAll ? (name) => onSaveAll(t.group!, name, false) : undefined} /> : t.answer && t.answer.kind === 'read' && onOpenFull ? <AnswerSummary a={t.answer} onOpen={() => onOpenFull([t.answer!], t.q)} save={renderAnswer ? () => renderAnswer(t.answer!, t.q) : undefined} /> : t.answer && renderAnswer ? renderAnswer(t.answer, t.q) : <span className="flex gap-2 text-sm text-gray-800"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" /><span className="min-w-0 break-words">{t.a}</span></span>}
                 </li>
               ))}
