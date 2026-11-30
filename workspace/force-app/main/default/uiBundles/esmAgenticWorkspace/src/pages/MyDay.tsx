@@ -6,7 +6,7 @@ import AssistantPanel, { type ThreadEntry } from './AssistantPanel';
 import { RailPanel, ThreePanels } from './Shell';
 import ArtifactsPanel from './ArtifactsPanel';
 import ProcessCard from './ProcessCard';
-import NewQuoteCard, { isNewQuoteRequest, type Typed } from './NewQuoteCard';
+import NewQuoteCard, { DOCUMENT_GUIDE_NEW, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness } from '@/api/harness';
 
@@ -19,7 +19,7 @@ export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: str
 
 const NOUN: Record<InboxItem['kind'], string> = { waiting: 'waiting for you', working: 'ESM is working on it', approval: 'discount approval', attention: 'needs a look' };
 
-export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
+export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => void; /** a new quote from a document asked for on a quote: My day opens on the document card with the guidance */ initialDoc?: string }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   // a widget, job, new artifact or options chosen here first asks which quote it is for
   const [pickFor, setPickFor] = useState<{ widget?: string; job?: string; design?: boolean; compare?: boolean; form?: string; values?: Record<string, string>; label?: string } | null>(null);
@@ -34,8 +34,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<QuoteRow[] | null>(null);
   const [views, setViews] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
-  const [thread, setThread] = useState<ThreadEntry[]>([]);
-  const [newQuote, setNewQuote] = useState(false);
+  const [thread, setThread] = useState<ThreadEntry[]>(initialDoc ? [{ q: initialDoc, a: DOCUMENT_GUIDE_NEW, at: Date.now() }] : []);
+  const [newQuote, setNewQuote] = useState(!!initialDoc);
   // the document view stands on its own; My day goes back (a plan in progress is kept)
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(null));
   const [prepping, setPrepping] = useState(false);
@@ -92,6 +92,8 @@ export default function MyDay({ onOpen }: { onOpen: (o: Open) => void }) {
   const say = (q: string, a: string) => setThread((t) => [...t, { q, a, at: Date.now() }]);
   const ask = async (q: string) => {
     if (!q.trim()) return;
+    // a customer document: the document card opens in the middle, and the assistant says how to use it
+    if (isDocumentRequest(q)) { setNewAsk(null); setNewQuote(true); say(q, DOCUMENT_GUIDE_NEW); return; }
     if (isNewQuoteRequest(q)) { setNewQuote(false); setNewAsk({ request: q, n: Date.now() }); say(q, 'Starting a new quote: it is in the middle.'); return; }
     // while the new quote waits on a question, what is typed is the answer
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); say(q, 'Answered in the new quote, in the middle.'); return; }

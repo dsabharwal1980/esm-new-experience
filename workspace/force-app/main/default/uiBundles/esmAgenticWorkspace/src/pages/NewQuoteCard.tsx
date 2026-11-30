@@ -9,6 +9,14 @@ import { harness, WORKING } from '@/api/harness';
 export const isNewQuoteRequest = (q: string) =>
   /\b(new|create|start|open|make|build)\b[^.?!]{0,40}\b(quote|deal)\b/i.test(q) && !/\b(add|remove|discount|offer to|sites? to)\b/i.test(q);
 
+/** Words that bring a customer document into it (an RFP, tender, site list, spreadsheet, PDF, Word file or email). */
+export const isDocumentRequest = (q: string) =>
+  /\b(rfps?|tenders?|excel|spreadsheets?|xlsx?|csv|pdfs?|word (?:file|document|doc)s?|docx?|site ?lists?|site schedules?|documents?|files?|attachments?|e-?mails?|sheets?)\b/i.test(q);
+
+/** What the assistant says when a document is mentioned: where on the screen to give it the file, and what then happens. */
+export const DOCUMENT_GUIDE_NEW = 'A file cannot come through the chat box. To build the quote from the customer\'s RFP, Excel or CSV site list, Word tender or PDF: in the middle, under New quote from a customer document, click Choose a file (or paste the email text). The workspace reads it into a plan: the customer, the sites by group and the services asked for. Then Prepare and Apply each step; nothing is created until you apply.';
+export const DOCUMENT_GUIDE_ADD = 'A file cannot come through the chat box. To add sites and services to this quote from the customer\'s RFP, Excel or CSV site list, Word tender or PDF: in the middle, under Add from a customer document, click Choose a file (or paste the email text). It is read into steps for this quote; Prepare and Apply each one.';
+
 /** A typed reply while the card waits on a question: what was typed, and a counter so the same words can be sent twice. */
 export type Typed = { text: string; n: number };
 

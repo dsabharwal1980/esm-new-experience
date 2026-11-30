@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
-import NewQuoteCard, { isNewQuoteRequest, type Typed } from './NewQuoteCard';
+import NewQuoteCard, { DOCUMENT_GUIDE_ADD, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import CapabilityForm from './CapabilityForm';
 import MyDay, { type Open } from './MyDay';
 import SavedViews from './SavedViews';
@@ -39,8 +39,8 @@ export default function Workspace() {
     <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
       <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1', from: 'myday' })} />
       {quoteId
-        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} fromMyDay={params.get('from') === 'myday'} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} onOpenQuote={(id) => setParams({ quoteId: id })} />
-        : <MyDay onOpen={open} />}
+        ? <QuoteWorkspace key={quoteId} quoteId={quoteId} fromMyDay={params.get('from') === 'myday'} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} onOpenQuote={(id) => setParams({ quoteId: id })} onNewFromDocument={(q) => setParams({ newdoc: q })} />
+        : <MyDay key={params.get('newdoc') ?? 'myday'} onOpen={open} initialDoc={params.get('newdoc') ?? undefined} />}
     </div>
   );
 }
@@ -84,7 +84,7 @@ function oneLine(a: Answer): string {
   return `${c.title}${c.hasBadge ? ` (${(c.badgeLabel ?? '').charAt(0).toLowerCase() + (c.badgeLabel ?? '').slice(1)})` : ''}.${money}`;
 }
 
-function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, initialForm, initialValues, onHome, onOpenQuote }: { fromMyDay?: boolean; quoteId: string; initialForm?: string; initialValues?: Record<string, string>; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void; onOpenQuote?: (quoteId: string) => void }) {
+function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initialAsk, initialView, initialDesign, initialWidget, initialJob, initialCompare, initialForm, initialValues, onHome, onOpenQuote, onNewFromDocument }: { fromMyDay?: boolean; quoteId: string; initialForm?: string; initialValues?: Record<string, string>; initialDesign?: boolean; initialWidget?: string; initialJob?: string; initialCompare?: boolean; initialOptions?: string; initialRun?: string; initialAsk?: string; initialView?: string; onHome: () => void; onOpenQuote?: (quoteId: string) => void; onNewFromDocument?: (request: string) => void }) {
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [catalog, setCatalog] = useState<Capability[]>([]);
   // the live quote in the middle (one read: header, changes waiting, lines, sites, discounts, orders, what may be done)
@@ -227,7 +227,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
         else if ((r as Answer).result) show(r as Answer);
       }).catch((e) => setError(String(e.message ?? e))).finally(() => setBusy(false));
     }
-    else if (initialAsk && isNewQuoteRequest(initialAsk)) startNewQuote(initialAsk);
+    else if (initialAsk && (isDocumentRequest(initialAsk) || isNewQuoteRequest(initialAsk))) ask(initialAsk);
     else if (initialAsk) run(() => harness.ask(quoteId, initialAsk), initialAsk);
   }, [quoteId]);
 
@@ -288,6 +288,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const [typedReply, setTypedReply] = useState<Typed | undefined>();
   function startNewQuote(q: string) { setNewAsk({ request: q, n: Date.now() }); setThread((t) => [...t, { q, a: 'Starting a new quote: it is in the middle, above this quote.', at: Date.now() }]); setTimeout(() => window.scrollTo({ top: 0 }), 50); }
   const ask = (q: string) => {
+    if (isDocumentRequest(q)) {
+      // a new quote from a document starts on My day's document card; adding from a document opens this quote's own card
+      if (isNewQuoteRequest(q) && onNewFromDocument) return onNewFromDocument(q);
+      setNewAsk(null); setFromDoc(true); setThread((t) => [...t, { q, a: DOCUMENT_GUIDE_ADD, at: Date.now() }]); setTimeout(() => window.scrollTo({ top: 0 }), 50); return;
+    }
     if (isNewQuoteRequest(q)) return startNewQuote(q);
     // while the new quote waits on a question, what is typed is the answer
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); setThread((t) => [...t, { q, a: 'Answered in the new quote, in the middle.', at: Date.now() }]); return; }
