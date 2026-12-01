@@ -86,11 +86,15 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
             String term = t == null ? null : s.valueOf(t);
             rows.add(s.row(term == null ? 'With its settings' : term, months(term)));
         }
-        List<Object> facts = new List<Object>{ 'Priced by ESM in a scratch working cart, then discarded: nothing was added to a quote' };
+        List<Object> facts = new List<Object>{ 'Priced by ESM; nothing was added to a quote' };
         if (String.isBlank(quoteId)) facts.add(onPriceList(hostId));
         if (!EsmHA_Offer.mapOf(settings.get('chosen')).isEmpty()) facts.add('Settings: ' + settings.get('label'));
-        facts.add('Other settings at their defaults: ' + s.defaultsText(varyLabel));
-        return new Map<String, Object>{ 'title' => offer.get('name') + (varyLabel == null ? '' : ' by ' + varyLabel), 'offer' => offer.get('name'), 'count' => rows.size(), 'rows' => rows, 'facts' => facts,
+
+        // the other settings it was priced with, as a list the card shows (not a sentence)
+        List<Object> used = new List<Object>();
+        Map<String, String> vNow = s.values();
+        for (String k : vNow.keySet()) if (k != varyLabel && !HIDDEN.contains(k.toLowerCase())) used.add(new Map<String, Object>{ 'label' => k, 'value' => vNow.get(k) });
+        return new Map<String, Object>{ 'title' => offer.get('name') + (varyLabel == null ? '' : ' by ' + varyLabel), 'offer' => offer.get('name'), 'count' => rows.size(), 'rows' => rows, 'facts' => facts, 'settingsUsed' => used,
             'next' => quoteId == null ? null : addNext(quoteId, String.valueOf(offer.get('name')), str(settings.get('label'))) };
     }
 
@@ -120,7 +124,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         }
         if (oa != ob) facts.add('One-time ' + EsmHA_Offer.money(ob) + ' → ' + EsmHA_Offer.money(oa));
         if (cart.get('byRule') != null && Integer.valueOf(String.valueOf(cart.get('byRule'))) > 0) facts.add('ESM\'s rules would also change ' + cart.get('byRule') + ' related setting(s)');
-        facts.add('Worked out by ESM in a working cart and discarded: the quote has not changed');
+        facts.add('Worked out by ESM; the quote has not changed');
         return new Map<String, Object>{ 'title' => 'What if ' + label + ' were ' + after + ' on ' + cart.get('offer'), 'offer' => cart.get('offer'), 'rows' => rows, 'facts' => facts,
             'monthlyDelta' => ma - mb, 'locations' => cart.get('locations'),
             'next' => new Map<String, Object>{ 'label' => 'Apply this', 'capability' => 'Change_Setting', 'inputs' => new Map<String, Object>{ 'offer' => cart.get('offer'), 'setting' => label + ' = ' + after, 'sites' => input.get('sites') } } };
@@ -188,10 +192,10 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         Integer differ = 0; for (Object r : rows) if (EsmHA_Offer.mapOf(r).get('differs') == true) differ++;
         return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · '), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
             'adds' => quoteId == null ? null : adds,
-            'facts' => new List<Object>{ 'Each priced by ESM with its default settings in a scratch working cart, then discarded: nothing was added to a quote', differ + ' difference' + (differ == 1 ? '' : 's'), String.isBlank(quoteId) ? onPriceList(hostId) : null } };
+            'facts' => new List<Object>{ 'Each priced by ESM with its standard settings; nothing was added to a quote', differ + ' difference' + (differ == 1 ? '' : 's'), String.isBlank(quoteId) ? onPriceList(hostId) : null } };
     }
     static String onPriceList(String hostId) {
-        for (Quote q : [SELECT Name, Pricebook2.Name FROM Quote WHERE Id = :hostId WITH USER_MODE]) return 'Priced on the price list of ' + q.Name + (q.Pricebook2 == null ? '' : ' (' + q.Pricebook2.Name + ')') + ': open a quote to price on its own';
+        for (Quote q : [SELECT Pricebook2.Name FROM Quote WHERE Id = :hostId WITH USER_MODE]) return 'Priced on the ' + (q.Pricebook2 == null ? 'standard' : q.Pricebook2.Name) + ' price list; a customer\'s own prices show when you ask on their quote';
         return null;
     }
     /** Add to this quote: straight on (quick add) when the quote has no site list or one site; with several sites, Add products opens to pick them. */

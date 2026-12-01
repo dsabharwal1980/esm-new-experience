@@ -7,6 +7,8 @@ export type AnswerData = {
   title?: string; layout?: 'compare' | 'proposal'; offers?: string[]; differences?: number;
   by?: string; groupings?: Record<string, Record<string, unknown>[]>; totalMonthly?: number; totalOneTime?: number; customer?: string; quote?: string;
   rows?: Record<string, unknown>[]; facts?: string[];
+  /** the other settings it was priced with */
+  settingsUsed?: { label: string; value: string }[];
   next?: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> } | null;
   adds?: { offer: string; label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }[] | null;
 };
@@ -94,6 +96,12 @@ export default function AnswerTable({ data, compact, busy, onNext }: {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {(data.settingsUsed ?? []).length > 0 && (
+        <div className="grid gap-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Priced with</p>
+          <div className="flex flex-wrap gap-1.5">{(data.settingsUsed ?? []).map((x) => <span key={x.label} className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs text-gray-700"><span className="text-gray-500">{x.label}</span> {x.value}</span>)}</div>
         </div>
       )}
       {facts.length > 0 && <ul className="grid gap-0.5 text-xs text-gray-600">{facts.map((f, i) => <li key={i}>{f}</li>)}</ul>}

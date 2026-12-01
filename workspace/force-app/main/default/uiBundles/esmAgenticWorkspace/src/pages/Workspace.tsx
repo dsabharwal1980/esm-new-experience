@@ -510,7 +510,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       onUndo={() => a.result?.runId && run(() => harness.undo(quoteId, a.result?.runId!))}
       onSave={async (name, all, into) => {
         const w = [{ capability: a.result?.capability!, inputs: (a.result?.inputs ?? {}) as Record<string, unknown> }];
-        if (into) await harness.addToArtifact(into, w); else await harness.saveArtifact(quoteId, undefined, name, w, all);
+        // about the catalogue (a price, a comparison, offers, templates), not this quote: kept without a quote
+        const general = ['Price_Offer', 'Compare_Offers', 'Compare_Templates', 'Find_Offers', 'Find_Promotions', 'Find_Templates'].includes(a.result?.capability ?? '');
+        if (into) await harness.addToArtifact(into, w); else await harness.saveArtifact(general ? '' : quoteId, undefined, name, w, all || general);
         refreshViews();
       }}
       artifacts={saved.mine.map((v) => ({ id: v.id, name: v.name, widgets: v.widgets }))}
@@ -548,7 +550,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {centre && !adding && !editing && !newAsk && (
         <div id="q-answer" className="grid scroll-mt-4 gap-1">
           <MiddleAnswer answer={centre.answer} q={centre.q} backLabel="Back to the quote" onClose={() => setCentre(null)}
-            onAnswer={(input, o) => answerQuestion(centre.answer, input, o, false)} renderCard={(a) => renderCard(a, false, centre.q)} />
+            onAnswer={(input, o) => answerQuestion(centre.answer, input, o, false)} renderCard={(a) => renderCard(a, false, centre.q)}
+            onSave={async (name, into) => { const w = [{ question: centre.q }] as unknown as { capability: string; inputs: Record<string, unknown> }[]; if (into) await harness.addToArtifact(into, w); else await harness.saveArtifact('', undefined, name, w, true); refreshViews(); }}
+            artifacts={saved.mine.map((v) => ({ id: v.id, name: v.name }))} />
         </div>
       )}
       {opened && !adding && !editing && !newAsk && (

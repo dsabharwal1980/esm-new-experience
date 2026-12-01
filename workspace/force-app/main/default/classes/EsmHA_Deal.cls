@@ -12,6 +12,7 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
     public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
         switch on op {
             when 'customer' { return customer(str(input.get('customer')), str(input.get('document')), ctx == null ? null : ctx.request); }
+            when 'opportunity' { return chooseOpportunity(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), ctx == null ? null : ctx.request); }
             when 'preview' {
                 Map<String, Object> pv = preview(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName')));
                 // a quick quote: the offer named is priced onto it straight after, for the seller to save
@@ -113,6 +114,37 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         return new Map<String, Object>{ 'id' => null, 'name' => name, 'isNew' => true, 'open' => opps.size() };
     }
 
+    /**
+     * The seller decides where the quote goes: an open opportunity of the customer (the most recent first, with stage, close date and
+     * quotes) or a new one. Asked unless they said which; with no open opportunity, a new one without asking.
+     */
+    Map<String, Object> chooseOpportunity(Map<String, Object> account, String words, String request) {
+        if (account.get('id') == null) return new Map<String, Object>();
+        // "a new quote" is not "a new opportunity": new only when the seller said so (or chose it)
+        Boolean saidNew = String.isNotBlank(words) && words.trim().toLowerCase().startsWith('new');
+        if (saidNew && String.isNotBlank(request) && !request.toLowerCase().contains('opportunit') && words.trim().length() <= 3) words = null;
+        if (String.isNotBlank(words)) return new Map<String, Object>{ 'chosen' => words };
+        List<Object> opps = E.opportunities(String.valueOf(account.get('id')));
+        if (opps.isEmpty()) return new Map<String, Object>{ 'chosen' => 'new' };
+        // most recent close date first, at most six
+        List<Map<String, Object>> sorted = new List<Map<String, Object>>();
+        for (Object o : opps) sorted.add((Map<String, Object>) o);
+        for (Integer i = 0; i < sorted.size(); i++) for (Integer j = i + 1; j < sorted.size(); j++)
+            if (String.valueOf(sorted[j].get('closeDate')) > String.valueOf(sorted[i].get('closeDate'))) { Map<String, Object> x = sorted[i]; sorted[i] = sorted[j]; sorted[j] = x; }
+        List<Object> options = new List<Object>{ new Map<String, Object>{ 'label' => 'A new opportunity', 'value' => 'new', 'detail' => 'created with the quote' } };
+        for (Integer i = 0; i < Math.min(6, sorted.size()); i++) {
+            Map<String, Object> o = sorted[i];
+            List<String> d = new List<String>();
+            if (o.get('stage') != null) d.add(String.valueOf(o.get('stage')));
+            if (o.get('closeDate') != null) d.add('closes ' + Date.valueOf(String.valueOf(o.get('closeDate'))).format());
+            if (o.get('quotes') != null) d.add(o.get('quotes') + ' quote' + (Integer.valueOf(String.valueOf(o.get('quotes'))) == 1 ? '' : 's'));
+            options.add(new Map<String, Object>{ 'label' => String.valueOf(o.get('name')), 'value' => String.valueOf(o.get('name')), 'detail' => String.join(d, ' · ') });
+        }
+        return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'opportunity',
+            'prompt' => account.get('name') + ' has ' + opps.size() + ' open opportunit' + (opps.size() == 1 ? 'y' : 'ies') + '. Put the new quote on one of them, or on a new opportunity?' + (sorted.size() > 6 ? ' (The six most recent are shown; type the name of another.)' : ''),
+            'options' => options } } };
+    }
+
     static String nameFor(Map<String, Object> account, String quoteName) {
         return String.isNotBlank(quoteName) ? quoteName.trim().left(80) : (account.get('name') + ' – ' + System.today().format()).left(80);
     }
@@ -120,8 +152,16 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
     Map<String, Object> preview(Map<String, Object> account, String opportunity, String quoteName) {
         Map<String, Object> opp = opportunityFor(account, opportunity, quoteName);
         String name = nameFor(account, quoteName);
-        List<Object> facts = new List<Object>{ 'Customer: ' + account.get('name') + ' (' + account.get('quotes') + ' quotes so far)',
-            opp.get('isNew') == true ? 'A new opportunity "' + opp.get('name') + '"' + (Integer.valueOf(opp.get('open')) > 0 ? ' (' + opp.get('open') + ' open ones exist; name one to use it instead)' : '') : 'On the opportunity ' + opp.get('name'),
+        String about = '';
+        if (account.get('id') != null) for (Account a : [SELECT Industry, BillingCity, BillingStreet, Owner.Name FROM Account WHERE Id = :String.valueOf(account.get('id')) WITH USER_MODE LIMIT 1]) {
+            List<String> bits = new List<String>();
+            if (String.isNotBlank(a.BillingStreet)) bits.add(a.BillingStreet.replace('\n', ' ') + (String.isBlank(a.BillingCity) ? '' : ', ' + a.BillingCity));
+            if (String.isNotBlank(a.Industry)) bits.add(a.Industry);
+            if (a.Owner != null) bits.add('account owner ' + a.Owner.Name);
+            about = bits.isEmpty() ? '' : ' · ' + String.join(bits, ' · ');
+        }
+        List<Object> facts = new List<Object>{ 'Customer: ' + account.get('name') + about + ' (' + account.get('quotes') + ' quotes so far)',
+            opp.get('isNew') == true ? 'On a new opportunity "' + opp.get('name') + '"' : 'On the existing opportunity ' + opp.get('name'),
             'ESM creates the Enterprise Quote "' + name + '" on the B2B price list', 'Undo removes the empty quote again' };
         return new Map<String, Object>{ 'kind' => 'deal', 'title' => 'New quote for ' + account.get('name'), 'facts' => facts, 'quoteName' => name, 'opportunity' => opp };
     }

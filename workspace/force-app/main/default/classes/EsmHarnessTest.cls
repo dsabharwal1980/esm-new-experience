@@ -730,7 +730,12 @@ private class EsmHarnessTest {
             System.assertEquals(5, steps.size(), 'deal, two site groups, two offers: ' + steps);
             Map<String, Object> deal = (Map<String, Object>) steps[0];
             Map<String, Object> r = EsmHarness.prepare('Start_Deal', (Map<String, Object>) deal.get('inputs'), new EsmHarness.Context(null, 'IDE', 'Workspace'));
+            // the seller chooses the opportunity: an open one of the customer, or a new one
+            System.assertEquals('Question', r.get('status'), '' + r);
+            Map<String, Object> ins = ((Map<String, Object>) deal.get('inputs')).clone(); ins.put('opportunity', 'Harness Opp');
+            r = EsmHarness.prepare('Start_Deal', ins, new EsmHarness.Context(null, 'IDE', 'Workspace'));
             System.assertEquals('Previewed', r.get('status'), '' + r);
+            System.assert(String.valueOf(((Map<String, Object>) r.get('summary')).get('facts')).contains('existing opportunity Harness Opp'), '' + r.get('summary'));
             EsmHarness.apply((Id) r.get('runId'), new EsmHarness.Context(null, 'IDE', 'Workspace'));
             Test.stopTest();
             ESM_Harness_Run__c run = EsmHarness.load((Id) r.get('runId'));

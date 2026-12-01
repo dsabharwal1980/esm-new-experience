@@ -16,7 +16,7 @@
     </values>
     <values>
         <field>Steps__c</field>
-        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "offers", "input": {"offers": "${inputs.offers}"}, "output": "found", "label": "Find the offers"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compare", "input": {"offers": "${found.offers}"}, "output": "data", "label": "ESM prices each in a scratch working cart"}]</value>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "offers", "input": {"offers": "${inputs.offers}"}, "output": "found", "label": "Find the offers"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compare", "input": {"offers": "${found.offers}"}, "output": "data", "label": "ESM prices each"}]</value>
     </values>
     <values>
         <field>Active__c</field>

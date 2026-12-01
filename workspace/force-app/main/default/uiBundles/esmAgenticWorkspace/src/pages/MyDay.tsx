@@ -107,7 +107,7 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     const at = Date.now();
     const put = (a: Answer) => {
       if (!a.result && !a.reply) return;
-      setCentre({ answer: a, q: centreQ.current ?? q }); setNewQuote(false); setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50);
+      setCentre({ answer: a, q: centreQ.current ?? q }); setNewQuote(false); setArtifact(null); setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50);
       setThread((t) => [...t.filter((x) => x.at !== at), { q, a: lineFor(a), at }]);
     };
     setThread((t) => [...t, { q, a: 'Working on it…', at }]);
@@ -118,6 +118,32 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   };
   /** The question the answer in the middle is asking, answered (by a choice there, or typed in the assistant). */
   const centreQ = useRef<string | null>(null);
+  /** The answer in the middle kept in an artifact, not tied to a quote (the question again for a written answer). */
+  const saveAnswer = async (name: string, into?: string) => {
+    const a = centre?.answer; if (!a) return;
+    const w = (a.result?.capability ? { capability: a.result.capability, inputs: (a.result.inputs ?? {}) as Record<string, unknown> } : { question: centre!.q }) as { capability: string; inputs: Record<string, unknown> };
+    if (into) await harness.addToArtifact(into, [w]); else await harness.saveArtifact('', undefined, name, [w], true);
+    harness.views().then(setViews).catch(() => undefined);
+  };
+  /** An artifact that is not tied to a quote, opened in the middle: each answer worked out again, now. */
+  const [artifact, setArtifact] = useState<{ id: string; name: string; items: { answer: Answer; q: string }[]; loading: boolean } | null>(null);
+  const openArtifact = async (v: SavedView) => {
+    setCentre(null); setNewQuote(false); setArtifact({ id: v.id, name: v.name, items: [], loading: true });
+    try {
+      const r = (await harness.openView('', v.id)) as any;
+      const raw: any[] = r.kind === 'artifact' ? (r.widgets ?? []) : [r];
+      const items = raw.map((w) => (w.question ? { answer: { reply: w.reply } as Answer, q: String(w.question) } : w.error ? { answer: { reply: 'Could not be worked out: ' + w.error } as Answer, q: String(w.capability ?? '') } : { answer: w as Answer, q: (w as Answer).card?.title ?? '' }));
+      setArtifact({ id: v.id, name: v.name, items, loading: false });
+      // answers ESM works out in the background: followed until ready
+      items.forEach((it, i) => {
+        const follow = async (a: Answer) => {
+          for (let k = 0; k < 40 && a.result?.runId && WORKING.has(a.result.status ?? ''); k++) { await new Promise((res) => setTimeout(res, 3000)); a = await harness.run(a.result.runId); }
+          setArtifact((x) => x && x.id === v.id ? { ...x, items: x.items.map((y, j) => (j === i ? { ...y, answer: a, q: a.card?.title ?? y.q } : y)) } : x);
+        };
+        if (it.answer.result?.runId && WORKING.has(it.answer.result.status ?? '')) follow(it.answer);
+      });
+    } catch (e: any) { setArtifact({ id: v.id, name: v.name, items: [{ answer: { reply: 'Could not open it: ' + String(e.message ?? e) } as Answer, q: v.name }], loading: false }); }
+  };
   const answerCentre = (input: string, o: Option, typed?: string) => {
     const a = centre?.answer; const r = a?.result; if (!r?.capability) return;
     centreQ.current = centre!.q;
@@ -202,12 +228,26 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
       {centre && !newAsk && (
         <MiddleAnswer answer={centre.answer} q={centre.q} catalogue backLabel="Back to My day" onClose={() => setCentre(null)}
-          onAnswer={(input, o) => answerCentre(input, o)} onNext={(n) => { if (n.ask) ask(n.ask); }} />
+          onAnswer={(input, o) => answerCentre(input, o)} onNext={(n) => { if (n.ask) ask(n.ask); }}
+          onSave={saveAnswer} artifacts={views.mine.filter((v) => !v.quoteId).map((v) => ({ id: v.id, name: v.name }))} />
+      )}
+      {artifact && !centre && !newAsk && (
+        <section className="grid gap-3" aria-label="Artifact">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">{artifact.name}</h2>
+            <button className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline" onClick={() => setArtifact(null)}>Back to My day</button>
+          </div>
+          <p className="text-xs text-gray-500">Not tied to a quote · worked out again now, with today's figures</p>
+          {artifact.loading && <p className="text-sm text-gray-500">Working it out…</p>}
+          {artifact.items.map((it, i) => (
+            <MiddleAnswer key={i} bare answer={it.answer} q={it.q} catalogue backLabel="" onClose={() => undefined} onAnswer={() => undefined} />
+          ))}
+        </section>
       )}
       {newAsk && <NewQuoteCard key={newAsk.n} contextQuoteId="" request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
         onCreated={(id) => { setNewAsk(null); onOpen({ quoteId: id }); }} onClose={() => setNewAsk(null)} />}
-      {newAsk || centre ? null : docView ? (<>
+      {newAsk || centre || artifact ? null : docView ? (<>
       {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => { setPlan(null); setNewQuote(false); }} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
       {!plan && (
         <section className="grid gap-2">
@@ -269,7 +309,7 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
 
   const artifacts = (
     <ArtifactsPanel quoteId={null} mine={views.mine} shared={views.shared}
-      onOpenView={(v) => v.quoteId && onOpen({ quoteId: v.quoteId, viewId: v.id })} onWidget={() => undefined}
+      onOpenView={(v) => (v.quoteId ? onOpen({ quoteId: v.quoteId, viewId: v.id }) : openArtifact(v))} onWidget={() => undefined}
       onJob={(j) => { if (j.steps.some((st) => st.step === 'document')) setNewQuote(true); }}
       onNew={(k) => { if (k === 'document') setNewQuote(true); }} onPickQuote={(then) => { setPickSearch(''); setPickQuotes(null); setPickFor(then); }} />
   );

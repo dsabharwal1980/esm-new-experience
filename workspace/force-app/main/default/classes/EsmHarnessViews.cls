@@ -30,13 +30,16 @@ public with sharing class EsmHarnessViews {
         List<Object> clean = new List<Object>();
         if (widgets instanceof List<Object>) for (Object o : (List<Object>) widgets) {
             Map<String, Object> w = (Map<String, Object>) o;
+            // a written answer (a question about your quotes, how to): kept as the question, asked again when the artifact opens
+            if (w.get('capability') == null && w.get('question') != null) { clean.add(new Map<String, Object>{ 'question' => String.valueOf(w.get('question')).left(2000) }); continue; }
             EsmHarness.Capability c = EsmHarness.capability(String.valueOf(w.get('capability')));
             if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can go on an artifact; ' + c.label + ' changes the quote.');
             clean.add(new Map<String, Object>{ 'capability' => c.name, 'inputs' => w.get('inputs') == null ? new Map<String, Object>() : w.get('inputs') });
         }
         if (clean.isEmpty()) throw new EsmHarness.HarnessException('Add at least one widget before saving.');
         String name = String.isBlank(title) ? 'Untitled artifact' : title.trim();
-        String recipe = JSON.serialize(new Map<String, Object>{ 'capability' => ((Map<String, Object>) clean[0]).get('capability'), 'widgets' => clean });
+        Object first = ((Map<String, Object>) clean[0]).get('capability');
+        String recipe = JSON.serialize(new Map<String, Object>{ 'capability' => first == null ? 'Question' : first, 'widgets' => clean });
         ESM_Workspace_View__c v;
         if (viewId != null) {
             v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
@@ -44,7 +47,7 @@ public with sharing class EsmHarnessViews {
             v.Name = name.left(80); v.Question__c = name.left(255); v.Recipe__c = recipe;
             update as user v;
         } else {
-            v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true ? null : quoteId, Recipe__c = recipe, Shared__c = false, Pinned__c = allQuotes == true);
+            v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true || String.isBlank(quoteId) ? null : quoteId, Recipe__c = recipe, Shared__c = false, Pinned__c = allQuotes == true || String.isBlank(quoteId));
             insert as user v;
         }
         return row([SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE Id = :v.Id WITH USER_MODE], null);
@@ -65,9 +68,13 @@ public with sharing class EsmHarnessViews {
         List<Object> all = new List<Object>(have);
         if (widgets instanceof List<Object>) for (Object o : (List<Object>) widgets) {
             Map<String, Object> w = (Map<String, Object>) o;
-            EsmHarness.Capability c = EsmHarness.capability(String.valueOf(w.get('capability')));
-            if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can go on an artifact; ' + c.label + ' changes the quote.');
-            Map<String, Object> clean = new Map<String, Object>{ 'capability' => c.name, 'inputs' => w.get('inputs') == null ? new Map<String, Object>() : w.get('inputs') };
+            Map<String, Object> clean;
+            if (w.get('capability') == null && w.get('question') != null) clean = new Map<String, Object>{ 'question' => String.valueOf(w.get('question')).left(2000) };
+            else {
+                EsmHarness.Capability c = EsmHarness.capability(String.valueOf(w.get('capability')));
+                if (c.kind != 'Read') throw new EsmHarness.HarnessException('Only views can go on an artifact; ' + c.label + ' changes the quote.');
+                clean = new Map<String, Object>{ 'capability' => c.name, 'inputs' => w.get('inputs') == null ? new Map<String, Object>() : w.get('inputs') };
+            }
             if (seen.add(widgetKey(clean))) all.add(clean);
         }
         return saveArtifact(v.Quote__c, v.Id, v.Name, all, v.Quote__c == null);
@@ -75,6 +82,7 @@ public with sharing class EsmHarnessViews {
 
     /** The same widget whatever the order its inputs were written in. */
     static String widgetKey(Map<String, Object> w) {
+        if (w.get('question') != null) return 'question|' + String.valueOf(w.get('question')).trim().toLowerCase();
         Map<String, Object> inputs = w.get('inputs') instanceof Map<String, Object> ? (Map<String, Object>) w.get('inputs') : new Map<String, Object>();
         List<String> keys = new List<String>(inputs.keySet()); keys.sort();
         List<String> parts = new List<String>{ String.valueOf(w.get('capability')) };

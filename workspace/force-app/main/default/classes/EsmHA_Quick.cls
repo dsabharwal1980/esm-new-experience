@@ -65,8 +65,8 @@ public with sharing class EsmHA_Quick implements EsmHarness.Adapter {
         List<Object> picked = settings.get('picked') instanceof List<Object> ? (List<Object>) settings.get('picked') : new List<Object>();
         if (!picked.isEmpty()) facts.add('Picked for you, as nothing was said: ' + String.join(toStrings(picked), '; ') + '. Change it on the card or in the Simple view');
         List<Object> defs = settings.get('defaults') instanceof List<Object> ? (List<Object>) settings.get('defaults') : new List<Object>();
-        if (!defs.isEmpty()) facts.add('ESM defaults: ' + String.join(toStrings(defs), ', '));
-        facts.add('No working cart to open: ESM builds and prices it out of sight, and copies it to the quote on apply');
+        if (!defs.isEmpty()) facts.add('Standard settings: ' + String.join(toStrings(defs), ', '));
+        facts.add('Priced by ESM; it is added to the quote when you apply');
         // a product normally designed by the specialist team: say so, with the way to hand it over
         if (Pattern.matches('(?i).*(sd-?wan|ip ?vpn|mpls|sase|managed wan).*', String.valueOf(offer.get('name'))))
             facts.add(offer.get('name') + ' is usually designed by the specialist team: ask "hand this quote over to a specialist" to pass it to them');

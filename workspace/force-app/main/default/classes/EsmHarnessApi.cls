@@ -125,6 +125,8 @@ global with sharing class EsmHarnessApi {
                     if (r.get('widgets') instanceof List<Object>) {
                         List<Object> ws = new List<Object>();
                         for (Object o : (List<Object>) r.get('widgets')) { Map<String, Object> w = (Map<String, Object>) o;
+                            // a written answer: asked again, so it is as of today
+                            if (w.get('question') != null) { Map<String, Object> g = EsmHarnessGeneral.answer(quoteId, String.valueOf(w.get('question'))); g.put('question', w.get('question')); ws.add(g); continue; }
                             try { ws.add(read(quoteId, String.valueOf(w.get('capability')), mapOf(w.get('inputs')), null, (String) r.get('name'))); }
                             catch (Exception e) { ws.add(new Map<String, Object>{ 'error' => e.getMessage(), 'capability' => w.get('capability') }); } }
                         return new Map<String, Object>{ 'view' => r, 'widgets' => ws, 'kind' => 'artifact' };
