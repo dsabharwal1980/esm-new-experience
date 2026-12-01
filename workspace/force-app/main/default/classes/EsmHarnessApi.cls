@@ -707,6 +707,7 @@ global with sharing class EsmHarnessApi {
             'structure' => structure, 'settings' => settings, 'monthly' => rec, 'oneTime' => one };
     }
 
+    static final Set<String> CATALOGUE = new Set<String>{ 'Find_Offers', 'Find_Promotions', 'Find_Templates' };
     static final Set<String> ADD_ROUTE = new Set<String>{ 'Add_Offer_To_Sites', 'Apply_Template' };
     /** What a request to add products names, found on the quote and in the catalogue: the offer or template, the promotion and the sites. */
     @TestVisible static Map<String, Object> addProducts(String quoteId, Map<String, Object> inputs, Object selection, String text) {
@@ -751,6 +752,8 @@ global with sharing class EsmHarnessApi {
     }
 
     static Map<String, Object> read(String quoteId, String capability, Map<String, Object> inputs, Object selection, String request) {
+        // the catalogue asked about on My day (no quote open): read on the price list of the person's latest open quote
+        if (String.isBlank(quoteId) && CATALOGUE.contains(capability)) try { quoteId = EsmHA_Answer.host(null); } catch (Exception e) { }
         EsmHarness.Context c = context(quoteId, selection, request);
         Map<String, Object> r = EsmHarness.read(capability, inputs, c);
         return new Map<String, Object>{ 'kind' => 'read', 'result' => r, 'card' => EsmHarnessView.forRead(r) };
