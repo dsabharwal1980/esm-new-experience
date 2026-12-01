@@ -263,6 +263,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const isChange = (a: Answer) => a.kind !== 'read' && !!a.result?.runId;
   /** a change opened from Activity: its own card at the top of the quote, with what it may still do (Undo, Discard, Apply) */
   const [opened, setOpened] = useState<Answer | null>(null);
+  /** an answer about this quote that is not one of its sections: shown at the top of the quote, in the middle */
+  const [centre, setCentre] = useState<{ answer: Answer; q: string } | null>(null);
   // the opened change follows ESM's background work until it is done, then its section of the quote is brought into view
   useEffect(() => {
     const id = opened?.result?.runId;
@@ -312,7 +314,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       return;
     }
     const q = question ?? a.card?.title ?? 'Answer';
-    setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== q.trim().toLowerCase()), { q, a: oneLine(a), at: Date.now(), answer: a.card ? a : undefined }]);
+    // an answer about the quote's own sites, offers, discounts or orders is shown on the quote, in the middle (its section filtered and outlined)
+    const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a) : null;
+    setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== q.trim().toLowerCase()), { q, a: shown ?? oneLine(a), at: Date.now(), answer: a.card && !shown ? a : undefined }]);
+    if (shown) return;
     setOpenRight((n) => n + 1);
     // an answer ESM works out in the background (a price, a what-if, a comparison): followed until it is ready, then shown in its place
     const rid = a.result?.runId;
@@ -321,6 +326,40 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   /** A worked-out answer's next step: a question for the assistant (Add to this quote), or the change prepared (Apply this). */
   const next = (n: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }) =>
     n.capability ? run(() => harness.prepare(quoteId, n.capability!, n.inputs ?? {}), n.label) : n.ask ? ask(n.ask) : undefined;
+  /**
+   * A read about something on this quote, shown on the quote itself rather than as a card: sites (the Sites section filtered to what was
+   * asked, for example copper), offers, discounts, orders, workflows. Returns the line for the thread, or null when it is not about a section.
+   */
+  const showOnQuote = (a: Answer): string | null => {
+    const c = a.result?.capability ?? '';
+    const ins = (a.result?.inputs ?? {}) as Record<string, unknown>;
+    if (c === 'Find_Sites' || c === 'Site_Breakdown') {
+      const pick = (key: 'group' | 'town' | 'access', said: unknown) => {
+        const w = String(said ?? '').trim().toLowerCase(); if (!w) return undefined;
+        const choices = view?.siteFilters?.[key] ?? [];
+        return (choices.find((x) => x.value.toLowerCase() === w) ?? choices.find((x) => x.value.toLowerCase().includes(w) || w.includes(x.value.toLowerCase())))?.value;
+      };
+      const f: SiteFilter = c === 'Find_Sites' ? { group: pick('group', ins.group), town: pick('town', ins.city), access: pick('access', ins.access) } : {};
+      // asked for something the filters cannot show (a street, words to search): the answer stays a card
+      const asked = c === 'Find_Sites' ? (['group', 'city', 'access'] as const).filter((k) => String(ins[k] ?? '').trim()).length : 0;
+      if (ins.search || [f.group, f.town, f.access].filter(Boolean).length < asked) return null;
+      setSimple(false); setDesign(null);
+      setSiteFilter(f);
+      setTimeout(() => highlight('q-sites'), 600);
+      const d = (a.result?.data ?? {}) as { total?: number };
+      const what = [f.access, f.town, f.group].filter(Boolean).join(', ');
+      return c === 'Find_Sites'
+        ? `${typeof d.total === 'number' ? d.total + ' sites' : 'The sites'}${what ? ` (${what})` : ''}: shown in the middle, under Sites${what ? ', filtered' : ''}. Clear the filters there to see every site.`
+        : 'The sites are in the middle, under Sites: use the Group, Town and Access filters there to break them down.';
+    }
+    const sec = c === 'Quote_Lines' ? ['q-offers', 'Offers'] : c === 'Quote_Discounts' ? ['q-discounts', 'Discounts'] : c === 'Workflow_Status' ? ['q-workflows', 'Workflows'] : null;
+    if (sec && document.getElementById(sec[0])) { setSimple(false); setDesign(null); setCentre(null); setTimeout(() => highlight(sec[0]), 600); return `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle, under ${sec[1]}.`; }
+    // anything else about this quote (a price build, order readiness, a comparison, a price, a what-if...): a card at the top of the quote
+    if (!a.card) return null;
+    setSimple(false); setDesign(null); setCentre({ answer: a, q: a.card.title });
+    setTimeout(() => highlight('q-answer'), 300);
+    return `${a.card.title.replace(/[?:.]+$/, '')}: shown in the middle, at the top of the quote.`;
+  };
   const run = async (fn: () => Promise<Answer>, question?: string) => {
     setBusy(true); setError('');
     try {
@@ -489,6 +528,12 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       )}
       {error && <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-red-800"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{error}</span><button onClick={() => setError('')} aria-label="Dismiss" className="ml-auto shrink-0"><X className="size-4" /></button></div>}
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
+      {centre && !adding && !editing && !newAsk && (
+        <div id="q-answer" className="grid scroll-mt-4 gap-1">
+          <div className="flex items-center justify-between text-xs text-gray-500"><span>Answer: "{centre.q}"</span><button className="inline-flex items-center gap-1 hover:underline" onClick={() => setCentre(null)}><X className="size-3.5" />Close</button></div>
+          {renderCard(centre.answer, false, centre.q)}
+        </div>
+      )}
       {opened && !adding && !editing && !newAsk && (
         <div className="grid gap-1">
           <div className="flex items-center justify-between text-xs text-gray-500"><span>Opened from Activity</span><button className="inline-flex items-center gap-1 hover:underline" onClick={() => setOpened(null)}><X className="size-3.5" />Close</button></div>
@@ -559,7 +604,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={openRun}
       renderAnswer={(a, q) => renderCard(a, true, q)}
-      onOpenFull={(answers, name) => setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length })}
+      onOpenFull={(answers, name) => { if (answers.length === 1 && showOnQuote(answers[0])) return; setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length }); }}
       onSaveAll={async (answers, name, all) => {
         await harness.saveArtifact(quoteId, undefined, name, answers.map((a) => ({ capability: a.result.capability!, inputs: (a.result.inputs ?? {}) as Record<string, unknown> })), all);
         refreshViews();

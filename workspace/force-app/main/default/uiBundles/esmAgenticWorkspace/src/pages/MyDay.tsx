@@ -93,10 +93,17 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   // a new quote asked for in the assistant: its own card in the middle (an existing quote is not opened for it)
   const [newAsk, setNewAsk] = useState<{ request: string; n: number } | null>(null);
   const [typedReply, setTypedReply] = useState<Typed | undefined>();
+  /** an answer asked on My day (a price, a comparison, a question about your quotes): shown in the middle */
+  const [centre, setCentre] = useState<{ answer: Answer; q: string } | null>(null);
   const say = (q: string, a: string) => setThread((t) => [...t, { q, a, at: Date.now() }]);
   /** Asked of ESM without a quote: the answer in the thread, followed while ESM works it out. */
   const answerHere = async (q: string) => {
-    const put = (a: Answer) => setThread((t) => [...t.filter((x) => x.q !== q), { q, a: a.reply ?? a.card?.title ?? '', at: Date.now(), answer: a.result && a.card ? a : undefined }]);
+    // the answer is shown in the middle (a card above My day's list); the thread says so, or holds a question to answer
+    const put = (a: Answer) => {
+      const inMiddle = !!a.result && !!a.card && a.result.status !== 'Question';
+      if (inMiddle) { setCentre({ answer: a, q }); setNewQuote(false); setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50); }
+      setThread((t) => [...t.filter((x) => x.q !== q), { q, a: inMiddle ? (WORKING.has(a.result?.status ?? '') ? 'ESM is working it out: it will show in the middle.' : `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle.`) : (a.reply ?? a.card?.title ?? ''), at: Date.now(), answer: inMiddle ? undefined : (a.result && a.card ? a : undefined) }]);
+    };
     try {
       let a = await harness.ask('', q); put(a);
       for (let i = 0; i < 40 && a.kind === 'read' && a.result?.runId && WORKING.has(a.result.status ?? ''); i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); put(a); }
@@ -168,6 +175,12 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   const urgent = rows[0];
   const center = (
     <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
+      {centre && !newAsk && (
+        <div className="grid gap-1">
+          <div className="flex items-center justify-between text-xs text-gray-500"><span>Answer: "{centre.q}"</span><button className="hover:underline" onClick={() => setCentre(null)}>Close</button></div>
+          <HarnessCard answer={centre.answer} onNext={(n) => { if (n.ask) ask(n.ask); }} />
+        </div>
+      )}
       {newAsk && <NewQuoteCard key={newAsk.n} contextQuoteId="" request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
         onCreated={(id) => { setNewAsk(null); onOpen({ quoteId: id }); }} onClose={() => setNewAsk(null)} />}
