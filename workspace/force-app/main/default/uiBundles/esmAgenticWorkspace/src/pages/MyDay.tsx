@@ -118,20 +118,22 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); say(q, 'Answered in the new quote, in the middle.'); return; }
     const words = q.toLowerCase();
     const pool: QuoteRow[] = [...(inbox?.quotes ?? [])];
-    // a price, a comparison or a what-if about offers (no quote named in full): ESM works it out here, on the catalogue
-    if (isOfferQuestion(q) && !pool.some((x) => words.includes(x.name.toLowerCase()))) { answerHere(q); return; }
-    let hit: QuoteRow | undefined = pool.find((x) => words.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/[\s\-–()]+/).filter((w) => w.length > 3).some((w) => words.includes(w)));
-    if (!hit) {
-      const term = q.split(/\s+/).filter((w) => w.length > 3 && /^[A-Z]/.test(w))[0];
-      if (term) hit = (await harness.quotes(term).catch(() => []))[0];
-    }
-    if (hit) { setThread((t) => [...t, { q, a: `Opening ${hit!.name}.`, at: Date.now() }]); onOpen({ quoteId: hit.id, ask: q }); }
-    else {
+    // a quote named in full, or by a distinctive word of its name (not words every quote shares)
+    const STOP = new Set(['quote', 'quotes', 'test', 'demo', 'site', 'sites', 'group', 'groups', 'retail', 'walkthrough', 'business', 'internet', 'offer', 'offers', 'with', 'from', 'what', 'which', 'show', 'have', 'need', 'needs']);
+    const named = (x: QuoteRow) => words.includes(x.name.toLowerCase())
+      || x.name.toLowerCase().split(/[\s\-–()]+/).map((w) => w.replace(/[^a-z0-9]/g, '')).filter((w) => w.length > 3 && !STOP.has(w)).some((w) => new RegExp(`\\b${w}\\b`).test(words));
+    const hit: QuoteRow | undefined = isOfferQuestion(q) ? pool.find((x) => words.includes(x.name.toLowerCase())) : pool.find(named);
+    if (hit) { setThread((t) => [...t, { q, a: `Opening ${hit.name}.`, at: Date.now() }]); onOpen({ quoteId: hit.id, ask: q }); return; }
+    // what needs you today: the list in the middle, in a line
+    if (/\b(need|needs|waiting|attention|today|my day|to do)\b/i.test(q) && !/\b(discount|approval|price|offer|template|promotion)s?\b/i.test(q)) {
       const top = rows.slice(0, 3).map((g) => `${g[0].quoteName} (${g.length})`).join(', ');
       const a = rows.length === 0 ? 'Nothing needs you today. Name a quote to ask about it.'
         : `${rows.reduce((n, g) => n + g.length, 0)} things need you across ${rows.length} quote${rows.length === 1 ? '' : 's'}: ${top}${rows.length > 3 ? ' and more' : ''}. They are listed in the middle; click one to open it, or name a quote to ask about it.`;
       setThread((t) => [...t.filter((x) => x.q !== q), { q, a, at: Date.now() }]);
+      return;
     }
+    // anything else: the assistant answers it (the catalogue, prices, comparisons, your quotes, how to)
+    answerHere(q);
   };
 
   // My day always opens on My day; a plan in progress waits under New quote from a document
