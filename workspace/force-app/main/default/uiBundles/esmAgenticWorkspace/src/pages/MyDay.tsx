@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Bookmark, CalendarCheck, FilePlus2, FileText, Loader2, Search, Sparkles, Users, Wand2 } from 'lucide-react';
 import { PlanFromDocument, PlanSteps, loadPlan, type SavedPlan } from './DocumentPlan';
 import AskBox from './AskBox';
@@ -9,8 +9,8 @@ import ProcessCard from './ProcessCard';
 import NewQuoteCard, { DOCUMENT_GUIDE_NEW, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
 import { harness, WORKING } from '@/api/harness';
-import type { Answer } from '@/api/harness';
-import HarnessCard from './HarnessCard';
+import type { Answer, Option } from '@/api/harness';
+import MiddleAnswer from './MiddleAnswer';
 
 /**
  * My day, before a quote is open, in the shape of the Revenue IDE home: a greeting with the one thing to start with, then one numbered row per
@@ -97,17 +97,34 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   const [centre, setCentre] = useState<{ answer: Answer; q: string } | null>(null);
   const say = (q: string, a: string) => setThread((t) => [...t, { q, a, at: Date.now() }]);
   /** Asked of ESM without a quote: the answer in the thread, followed while ESM works it out. */
-  const answerHere = async (q: string) => {
-    // the answer is shown in the middle (a card above My day's list); the thread says so, or holds a question to answer
+  /** The thread line for an answer: where it is, or what is needed. */
+  const lineFor = (a: Answer) => !a.result ? 'Answered in the middle.'
+    : a.result.status === 'Question' ? 'One question first: answer it in the middle, or type the answer here.'
+    : WORKING.has(a.result.status ?? '') ? 'ESM is working it out: it will show in the middle.'
+    : `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle.`;
+  /** Every answer is shown in the middle; the thread keeps the question and a line saying where the answer is. */
+  const answerHere = async (q: string, run?: () => Promise<Answer>) => {
+    const at = Date.now();
     const put = (a: Answer) => {
-      const inMiddle = !!a.result && !!a.card && a.result.status !== 'Question';
-      if (inMiddle) { setCentre({ answer: a, q }); setNewQuote(false); setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50); }
-      setThread((t) => [...t.filter((x) => x.q !== q), { q, a: inMiddle ? (WORKING.has(a.result?.status ?? '') ? 'ESM is working it out: it will show in the middle.' : `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle.`) : (a.reply ?? a.card?.title ?? ''), at: Date.now(), answer: inMiddle ? undefined : (a.result && a.card ? a : undefined) }]);
+      if (!a.result && !a.reply) return;
+      setCentre({ answer: a, q: centreQ.current ?? q }); setNewQuote(false); setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50);
+      setThread((t) => [...t.filter((x) => x.at !== at), { q, a: lineFor(a), at }]);
     };
+    setThread((t) => [...t, { q, a: 'Working on it…', at }]);
     try {
-      let a = await harness.ask('', q); put(a);
+      let a = await (run ? run() : harness.ask('', q)); put(a);
       for (let i = 0; i < 40 && a.kind === 'read' && a.result?.runId && WORKING.has(a.result.status ?? ''); i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); put(a); }
-    } catch (e: any) { say(q, 'Not done: ' + String(e.message ?? e)); }
+    } catch (e: any) { setThread((t) => [...t.filter((x) => x.at !== at), { q, a: 'Not done: ' + String(e.message ?? e), at }]); }
+  };
+  /** The question the answer in the middle is asking, answered (by a choice there, or typed in the assistant). */
+  const centreQ = useRef<string | null>(null);
+  const answerCentre = (input: string, o: Option, typed?: string) => {
+    const a = centre?.answer; const r = a?.result; if (!r?.capability) return;
+    centreQ.current = centre!.q;
+    const run = () => (a!.kind === 'read'
+      ? harness.read('', r.capability!, { ...((r.inputs ?? {}) as Record<string, unknown>), [input]: o.value })
+      : harness.prepare('', r.capability!, (r.inputs ?? {}) as Record<string, unknown>, { [input]: o.value }, undefined, r.runId));
+    answerHere(typed ?? o.label, run).finally(() => { centreQ.current = null; });
   };
   const ask = async (q: string) => {
     if (!q.trim()) return;
@@ -116,6 +133,12 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     if (isNewQuoteRequest(q)) { setNewQuote(false); setNewAsk({ request: q, n: Date.now() }); say(q, 'Starting a new quote: it is in the middle.'); return; }
     // while the new quote waits on a question, what is typed is the answer
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); say(q, 'Answered in the new quote, in the middle.'); return; }
+    // while the answer in the middle asks a question, what is typed is the answer
+    const open = centre?.answer.result?.status === 'Question' ? centre.answer.result.questions?.[0] : undefined;
+    if (open) {
+      const hit = (open.options ?? []).find((o) => o.value !== null && (o.label.toLowerCase() === q.trim().toLowerCase() || String(o.value).toLowerCase() === q.trim().toLowerCase()));
+      answerCentre(open.typed?.input ?? open.input, hit ?? ({ label: q.trim(), value: q.trim() } as Option), q.trim()); return;
+    }
     const words = q.toLowerCase();
     const pool: QuoteRow[] = [...(inbox?.quotes ?? [])];
     // a quote named in full, or by a distinctive word of its name (not words every quote shares)
@@ -178,15 +201,13 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   const center = (
     <div className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 pb-28 pt-6 group-data-[full=true]/center:max-w-5xl">
       {centre && !newAsk && (
-        <div className="grid gap-1">
-          <div className="flex items-center justify-between text-xs text-gray-500"><span>Answer: "{centre.q}"</span><button className="hover:underline" onClick={() => setCentre(null)}>Close</button></div>
-          <HarnessCard answer={centre.answer} onNext={(n) => { if (n.ask) ask(n.ask); }} />
-        </div>
+        <MiddleAnswer answer={centre.answer} q={centre.q} catalogue backLabel="Back to My day" onClose={() => setCentre(null)}
+          onAnswer={(input, o) => answerCentre(input, o)} onNext={(n) => { if (n.ask) ask(n.ask); }} />
       )}
       {newAsk && <NewQuoteCard key={newAsk.n} contextQuoteId="" request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
         onCreated={(id) => { setNewAsk(null); onOpen({ quoteId: id }); }} onClose={() => setNewAsk(null)} />}
-      {newAsk ? null : docView ? (<>
+      {newAsk || centre ? null : docView ? (<>
       {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => { setPlan(null); setNewQuote(false); }} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
       {!plan && (
         <section className="grid gap-2">
@@ -243,7 +264,6 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
       activity={(inbox?.recent ?? []).map((r) => ({ runId: r.runId, title: `${r.title} · ${r.quoteName}`, status: '', statusWords: r.statusWords, by: 'you', via: 'IDE', when: r.when }))}
       suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []}
       placeholder="Ask about a quote, or price and compare offers" onAsk={ask}
-      renderAnswer={(a) => <HarnessCard answer={a} compact />}
       onOpenRun={(id) => { const r = inbox?.recent.find((x) => x.runId === id); if (r) onOpen({ quoteId: r.quoteId, runId: r.runId }); }} />
   );
 

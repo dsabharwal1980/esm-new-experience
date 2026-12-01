@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
 import SimpleView from './SimpleView';
+import MiddleAnswer from './MiddleAnswer';
 import { OverviewView, PricingView, ViewSwitch, type Persona } from './PersonaViews';
 import NewQuoteCard, { DOCUMENT_GUIDE_ADD, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import CapabilityForm from './CapabilityForm';
@@ -319,10 +320,15 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     }
     const q = question ?? a.card?.title ?? 'Answer';
     // an answer about the quote's own sites, offers, discounts or orders is shown on the quote, in the middle (its section filtered and outlined)
-    const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a) : null;
-    setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== q.trim().toLowerCase()), { q, a: shown ?? oneLine(a), at: Date.now(), answer: a.card && !shown ? a : undefined }]);
+    const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a, q) : null;
+    // everything else is shown in the middle too: a question with its choices, a written answer, an answer ESM is still working out
+    if (!shown) { setSimple(false); setDesign(null); setCentre({ answer: a, q }); setTimeout(() => highlight('q-answer'), 300); }
+    const line = shown ?? (!a.result ? 'Answered in the middle, at the top of the quote.'
+      : a.result.status === 'Question' ? 'One question first: answer it in the middle, or type the answer here.'
+      : WORKING.has(a.result.status ?? '') ? 'ESM is working it out: it will show in the middle.'
+      : `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle, at the top of the quote.`);
+    setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== q.trim().toLowerCase()), { q, a: line, at: Date.now() }]);
     if (shown) return;
-    setOpenRight((n) => n + 1);
     // an answer ESM works out in the background (a price, a what-if, a comparison): followed until it is ready, then shown in its place
     const rid = a.result?.runId;
     if (a.kind === 'read' && rid && WORKING.has(a.result?.status ?? '')) setTimeout(() => harness.run(rid).then((b) => show(b, q)).catch(() => undefined), 3000);
@@ -334,7 +340,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
    * A read about something on this quote, shown on the quote itself rather than as a card: sites (the Sites section filtered to what was
    * asked, for example copper), offers, discounts, orders, workflows. Returns the line for the thread, or null when it is not about a section.
    */
-  const showOnQuote = (a: Answer): string | null => {
+  const showOnQuote = (a: Answer, asked?: string): string | null => {
     const c = a.result?.capability ?? '';
     const ins = (a.result?.inputs ?? {}) as Record<string, unknown>;
     if (c === 'Find_Sites' || c === 'Site_Breakdown') {
@@ -360,7 +366,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     if (sec && document.getElementById(sec[0])) { setSimple(false); setDesign(null); setCentre(null); setTimeout(() => highlight(sec[0]), 600); return `${(a.card?.title ?? 'The answer').replace(/[?:.]+$/, '')}: shown in the middle, under ${sec[1]}.`; }
     // anything else about this quote (a price build, order readiness, a comparison, a price, a what-if...): a card at the top of the quote
     if (!a.card) return null;
-    setSimple(false); setDesign(null); setCentre({ answer: a, q: a.card.title });
+    setSimple(false); setDesign(null); setCentre({ answer: a, q: asked ?? a.card.title });
     setTimeout(() => highlight('q-answer'), 300);
     return `${a.card.title.replace(/[?:.]+$/, '')}: shown in the middle, at the top of the quote.`;
   };
@@ -415,6 +421,13 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     if (isNewQuoteRequest(q)) return startNewQuote(q);
     // while the new quote waits on a question, what is typed is the answer
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); setThread((t) => [...t, { q, a: 'Answered in the new quote, in the middle.', at: Date.now() }]); return; }
+    // while the answer in the middle asks a question, what is typed is the answer
+    const open = centre?.answer.result?.status === 'Question' ? centre.answer.result.questions?.[0] : undefined;
+    if (open && centre) {
+      const hit = (open.options ?? []).find((o) => o.value !== null && (o.label.toLowerCase() === q.trim().toLowerCase() || String(o.value).toLowerCase() === q.trim().toLowerCase()));
+      answerQuestion(centre.answer, open.typed?.input ?? open.input, hit ?? ({ label: q.trim(), value: q.trim() } as Option), false);
+      return;
+    }
     run(() => harness.ask(quoteId, q), q);
   };
   /** An approver's decision: the click is the decision, so it is prepared and applied in one go (the harness still checks and records it). */
@@ -534,8 +547,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       {busy && <p className="flex items-center gap-2 text-gray-500"><Loader2 className="size-4 animate-spin" />Working on it…</p>}
       {centre && !adding && !editing && !newAsk && (
         <div id="q-answer" className="grid scroll-mt-4 gap-1">
-          <div className="flex items-center justify-between text-xs text-gray-500"><span>Answer: "{centre.q}"</span><button className="inline-flex items-center gap-1 hover:underline" onClick={() => setCentre(null)}><X className="size-3.5" />Close</button></div>
-          {renderCard(centre.answer, false, centre.q)}
+          <MiddleAnswer answer={centre.answer} q={centre.q} backLabel="Back to the quote" onClose={() => setCentre(null)}
+            onAnswer={(input, o) => answerQuestion(centre.answer, input, o, false)} renderCard={(a) => renderCard(a, false, centre.q)} />
         </div>
       )}
       {opened && !adding && !editing && !newAsk && (
@@ -611,7 +624,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     <AssistantPanel status={status} path={view?.path ?? (briefing as any)?.path} policy={(briefing as any)?.policy} thread={thread} activity={runs}
       suggestions={SUGGESTIONS} busy={busy} onAsk={ask} onOpenRun={openRun}
       renderAnswer={(a, q) => renderCard(a, true, q)}
-      onOpenFull={(answers, name) => { if (answers.length === 1 && showOnQuote(answers[0])) return; setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length }); }}
+      onOpenFull={(answers, name) => { if (answers.length === 1 && showOnQuote(answers[0], name)) return; setDesign({ name: name ?? answers[0]?.card?.title ?? 'Answers', widgets: answers, mode: 'design', fromThread: answers.length }); }}
       onSaveAll={async (answers, name, all) => {
         await harness.saveArtifact(quoteId, undefined, name, answers.map((a) => ({ capability: a.result.capability!, inputs: (a.result.inputs ?? {}) as Record<string, unknown> })), all);
         refreshViews();

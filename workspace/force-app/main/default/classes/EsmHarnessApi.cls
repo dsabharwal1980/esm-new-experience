@@ -653,6 +653,8 @@ global with sharing class EsmHarnessApi {
     }
 
     static Map<String, Object> ask(String quoteId, String text, Object selection) {
+        // a question about the person's quotes in general ("which of my quotes…", "across all quotes"), even from a quote: answered across them
+        if (String.isNotBlank(text) && Pattern.matches('(?is).*\\b((my|all|other|our) (enterprise )?quotes|across (all |my )?(the )?quotes|every quote|each quote)\\b.*', text)) return EsmHarnessGeneral.answer(quoteId, text);
         Integer selected = selection instanceof List<Object> ? ((List<Object>) selection).size() : 0;
         Map<String, Object> u = EsmHarnessUnderstand.understand(text, selected);
         // nothing the workspace does fits: answered from what the org holds for the person (other quotes, customers, catalogue, templates, how to)
