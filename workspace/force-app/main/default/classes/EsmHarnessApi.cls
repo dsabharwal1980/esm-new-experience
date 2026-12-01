@@ -675,6 +675,20 @@ global with sharing class EsmHarnessApi {
         if (u.get('capability') == null) return EsmHarnessGeneral.answer(quoteId, text);
         // with no quote open, an action about one quote cannot run: the question is answered across the person's quotes instead
         if (String.isBlank(quoteId) && !QUOTE_FREE.contains(String.valueOf(u.get('capability')))) return EsmHarnessGeneral.answer(quoteId, text);
+        // a quick add that names a site or quote group on the quote ("add Business Internet to Leeds Boar Lane"): it goes on that place,
+        // prepared as Add an offer to sites, never on the quote itself
+        if (String.isNotBlank(quoteId) && u.get('capability') == 'Quick_Add_Offer') {
+            String place = placeNamed(quoteId, text);
+            if (place != null) {
+                Map<String, Object> ins = mapOf(u.get('inputs')).clone();
+                ins.remove('placement'); ins.put('sites', place);
+                EsmHarness.Capability ac = EsmHarness.capabilities().get('Add_Offer_To_Sites');
+                u = new Map<String, Object>{ 'capability' => ac.name, 'label' => ac.label, 'kind' => ac.kind, 'inputs' => ins };
+                Map<String, Object> r = prepare(quoteId, ac.name, new Map<String, Object>{ 'inputs' => ins, 'request' => text }, selection);
+                r.put('understood', u);
+                return r;
+            }
+        }
         // adding products or a template to sites: Add products opens with what was understood already selected; the rest is picked there
         if (String.isNotBlank(quoteId) && ADD_ROUTE.contains(String.valueOf(u.get('capability')))) {
             Map<String, Object> r = addProducts(quoteId, mapOf(u.get('inputs')), selection, text);
@@ -686,6 +700,22 @@ global with sharing class EsmHarnessApi {
             : prepare(quoteId, (String) u.get('capability'), new Map<String, Object>{ 'inputs' => u.get('inputs'), 'request' => text }, selection);
         r.put('understood', u);
         return r;
+    }
+
+    /** The sites or quote groups on the quote named in the words (longest names first), as "A, B"; null when none is named. */
+    @TestVisible static String placeNamed(String quoteId, String text) {
+        if (String.isBlank(text)) return null;
+        String t = ' ' + text.toLowerCase().replaceAll('[^a-z0-9]+', ' ') + ' ';
+        List<String> names = new List<String>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Name, vlocity_cmt__Title__c FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c != 'Subscriber' WITH USER_MODE LIMIT 2000])
+            names.add(m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c);
+        for (vlocity_cmt__QuoteGroup__c g : [SELECT Name FROM vlocity_cmt__QuoteGroup__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE LIMIT 200]) names.add(g.Name);
+        List<String> hit = new List<String>();
+        for (String n : names) {
+            String k = ' ' + n.toLowerCase().replaceAll('[^a-z0-9]+', ' ').trim() + ' ';
+            if (k.trim().length() > 3 && t.contains(k) && !hit.contains(n)) hit.add(n);
+        }
+        return hit.isEmpty() ? null : String.join(hit, ', ');
     }
 
     /** What can be asked without a quote open: the catalogue, comparisons, process insight and starting a deal. */

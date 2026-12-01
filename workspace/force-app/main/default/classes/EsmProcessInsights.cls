@@ -115,7 +115,7 @@ public with sharing class EsmProcessInsights {
 
     /**
      * The happy-path check. After the orders are created only order steps belong; a change of an earlier stage, or an approval
-     * decided after the orders, is out of order. Offers added while the quote had no sites are out of order too.
+     * decided after the orders, is out of order. Offers on the quote itself, with no sites, are a normal path (as in the native ESM app).
      */
     @TestVisible static List<String> offPath(List<Ev> evs) { return offPath(evs, true); }
     /** stillOrdered: whether the quote has its orders now (orders that were removed do not make later steps out of order). */
@@ -126,7 +126,6 @@ public with sharing class EsmProcessInsights {
             if (e.stage == null || e.outcome == 'Discarded' || e.outcome == 'Prepared' || e.outcome == 'Waiting for an answer' || e.outcome == 'Blocked' || e.outcome == 'Failed' || e.outcome == 'No change') continue;
             Integer s = EsmProcessLog.stageNo(e.stage);
             if (e.stage == 'Sites') sites = true;
-            if (e.stage == 'Offers' && !sites && e.source == 'Harness') out.add(e.activity + ' before the quote had sites on ' + fmt(e.at()));
             if (stillOrdered && ordered != null && s != null && s < 6) out.add(e.activity + (e.detail == null || e.source == 'Harness' ? '' : ' (' + e.detail + ')') + ' after the orders were created on ' + fmt(e.at()));
             if (e.stage == 'Orders created' && ordered == null) ordered = e.at();
         }
