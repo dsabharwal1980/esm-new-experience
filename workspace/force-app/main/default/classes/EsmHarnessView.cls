@@ -10,7 +10,7 @@ public with sharing class EsmHarnessView {
     /** Rows a list card shows: three for other assistants (they show a short card); the workspace raises it, as it has the room. */
     public static Integer listLimit = TOP;
     public static Boolean inWorkspace = false;
-    static final Set<String> MONEY = new Set<String>{ 'reductionsmonthly', 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
+    static final Set<String> MONEY = new Set<String>{ 'monthlyasite', 'onetimeasite', 'monthlyintotal', 'onetimeintotal', 'reductionsmonthly', 'monthly', 'onetime', 'recurring', 'recurringtotal', 'onetimetotal', 'price', 'amount', 'takesoff',
         'monthlybefore', 'monthlyafter', 'recurringeach', 'onetimeeach', 'monthlydelta', 'listprice', 'net' };
     static final Set<String> SKIP = new Set<String>{ 'id', 'quoteid', 'runid', 'search', 'for', 'kind', 'cartid', 'productid', 'pricebookentryid', 'code', 'usedrules', 'label', 'allclear', 'count', 'memberids', 'groupids', 'rootlineid', 'found' };
     static final List<String> NAME_KEYS = new List<String>{ 'name', 'title', 'label', 'site', 'offer', 'product', 'number', 'key', 'setting', 'component' };
@@ -459,7 +459,7 @@ public with sharing class EsmHarnessView {
     }
     /** "oneTimeTotal" -> "One time total" */
     // field names said the way a seller says them
-    static final Map<String, String> SAID = new Map<String, String>{ 'rootlines' => 'Offers', 'recurringtotal' => 'Monthly', 'onetimetotal' => 'One-time', 'notchecked' => 'Not checked', 'reductionsmonthly' => 'Taken off a month' };
+    static final Map<String, String> SAID = new Map<String, String>{ 'rootlines' => 'Offers', 'recurringtotal' => 'Monthly', 'onetimetotal' => 'One-time', 'notchecked' => 'Not checked', 'reductionsmonthly' => 'Taken off a month', 'monthlyasite' => 'Monthly, a site', 'onetimeasite' => 'One-time, a site', 'monthlyintotal' => 'Monthly, all sites', 'onetimeintotal' => 'One-time, all sites' };
     @TestVisible static String words(String key) {
         if (String.isBlank(key)) return '';
         if (SAID.containsKey(key.toLowerCase())) return SAID.get(key.toLowerCase());
