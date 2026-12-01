@@ -392,7 +392,13 @@ export const api = {
     let st = structureMemo.get(key);
     if (!st) { st = get<{ structure: StructNode[]; productIds: string[] }>(`${BASE}/bundlestructure?cartId=${cartId}&lineId=${lineId}`); structureMemo.set(key, st); }
     let s: { structure: StructNode[]; productIds: string[] };
-    try { s = await st; } catch (e) { structureMemo.delete(key); throw e; }
+    try { s = await st; } catch (e) {
+      structureMemo.delete(key);
+      // ESM will not give the bundle's structure while a required setting is empty (for example an Installation's contact): the lines
+      // are still read, so the product and its settings show and the missing values can be filled in; the structure is read again after
+      const t = await get<LineTree>(`${BASE}/linetree?cartId=${cartId}&lineId=${lineId}&products=-`);
+      return { ...t, structure: [] };
+    }
     const t = await get<LineTree>(`${BASE}/linetree?cartId=${cartId}&lineId=${lineId}&products=${s.productIds.join(',')}`);
     return { ...t, structure: s.structure };
   },
