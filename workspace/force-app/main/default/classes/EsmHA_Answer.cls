@@ -491,7 +491,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         return null;
     }
     /** A length of time in months: "36 months" 36, "3 Years" 36, "1 year" 12, "Month-to-Month" 1, a bare number of months; else null. */
-    @TestVisible static Integer months(String v) {
+    @TestVisible public static Integer months(String v) {
         if (String.isBlank(v)) return null;
         String s = v.toLowerCase().trim();
         if (s.contains('month-to-month') || s.contains('month to month')) return 1;

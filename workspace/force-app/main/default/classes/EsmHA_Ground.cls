@@ -185,6 +185,11 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
                 ESM_Harness_Learned_Rule__c r = EsmHarnessLearning.lookup('value', v, hit.label);
                 if (r != null) { String m = String.valueOf(JSON.deserializeUntyped(r.Means__c)); if (hit.values.contains(m)) { val = m; used.add(r.Id); } }
             }
+            // the same length of time said another way ("36 months" for "3 Years", "5 years" for "60 months")
+            if (val == null && !hit.values.isEmpty() && EsmHA_Answer.months(v) != null) {
+                Integer mv = EsmHA_Answer.months(v);
+                for (String allowed : hit.values) if (EsmHA_Answer.months(allowed) == mv && !allowed.toLowerCase().contains('mbps') && !allowed.toLowerCase().contains('gb')) val = allowed;
+            }
             if (val == null && hit.values.isEmpty()) val = v;
             if (val == null) {
                 List<Object> opts = new List<Object>();
