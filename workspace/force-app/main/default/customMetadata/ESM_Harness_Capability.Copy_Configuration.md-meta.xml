@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Copy a configuration</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Copies the configuration of one site or quote group (its offer and every setting) to other sites: &quot;apply the configuration of Leeds regional office to Harrogate and York&quot;, &quot;same as the Normanton DC for the new sites&quot;. ESM checks which sites can take it, builds and prices it in a working cart, and applies it on Apply.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Change</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;from&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;The site or quote group whose configuration is copied&quot;}, {&quot;name&quot;: &quot;to&quot;, &quot;type&quot;: &quot;text&quot;, &quot;required&quot;: true, &quot;description&quot;: &quot;The sites it is copied to: names, a town, a group, \&quot;selected\&quot;&quot;}, {&quot;name&quot;: &quot;offer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Which offer, when the source has several&quot;}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Copy&quot;, &quot;op&quot;: &quot;source&quot;, &quot;input&quot;: {&quot;from&quot;: &quot;${inputs.from}&quot;, &quot;offer&quot;: &quot;${inputs.offer}&quot;}, &quot;output&quot;: &quot;src&quot;, &quot;label&quot;: &quot;Read the configuration to copy&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;sites&quot;, &quot;input&quot;: {&quot;sites&quot;: &quot;${inputs.to}&quot;}, &quot;output&quot;: &quot;sites&quot;, &quot;label&quot;: &quot;Find the sites to copy it to&quot;}, {&quot;stage&quot;: &quot;ground&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Ground&quot;, &quot;op&quot;: &quot;setting&quot;, &quot;input&quot;: {&quot;productId&quot;: &quot;${src.offer.id}&quot;, &quot;setting&quot;: &quot;${src.settings}&quot;, &quot;name&quot;: &quot;settings&quot;}, &quot;output&quot;: &quot;settings&quot;, &quot;label&quot;: &quot;Check the settings&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;eligible&quot;, &quot;input&quot;: {&quot;offer&quot;: &quot;${src.offer}&quot;, &quot;sites&quot;: &quot;${sites}&quot;}, &quot;output&quot;: &quot;eligible&quot;, &quot;label&quot;: &quot;ESM eligibility&quot;}, {&quot;stage&quot;: &quot;try&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;prepare&quot;, &quot;input&quot;: {&quot;offer&quot;: &quot;${src.offer}&quot;, &quot;sites&quot;: &quot;${sites}&quot;, &quot;eligible&quot;: &quot;${eligible}&quot;, &quot;settings&quot;: &quot;${settings}&quot;, &quot;promotion&quot;: {&quot;note&quot;: &quot;Copied from ${src.summary}&quot;}}, &quot;output&quot;: &quot;cart&quot;, &quot;label&quot;: &quot;ESM working cart and price, with the copied settings&quot;}, {&quot;stage&quot;: &quot;apply&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;apply&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;}, &quot;output&quot;: &quot;applied&quot;, &quot;label&quot;: &quot;ESM applies the cart to the sites&quot;, &quot;undo&quot;: {&quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;removeLines&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;, &quot;applied&quot;: &quot;${applied}&quot;}}}, {&quot;stage&quot;: &quot;verify&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;verify&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;}, &quot;output&quot;: &quot;readBack&quot;}, {&quot;stage&quot;: &quot;discard&quot;, &quot;kind&quot;: &quot;ADAPTER&quot;, &quot;target&quot;: &quot;EsmHA_Offer&quot;, &quot;op&quot;: &quot;discard&quot;, &quot;input&quot;: {&quot;cart&quot;: &quot;${cart}&quot;}}]</value>
+    </values>
+    <values>
+        <field>Checks__c</field>
+        <value xsi:type="xsd:string">No_Background_Job,Offer_Ineligible_Sites,Large_Monthly_Change_Offer</value>
+    </values>
+    <values>
+        <field>Policy__c</field>
+        <value xsi:type="xsd:string">WithinLimits</value>
+    </values>
+    <values>
+        <field>Limit__c</field>
+        <value xsi:type="xsd:double">50</value>
+    </values>
+    <values>
+        <field>Limit_Metric__c</field>
+        <value xsi:type="xsd:string">cart.locations</value>
+    </values>
+    <values>
+        <field>Widget__c</field>
+        <value xsi:type="xsd:string">cartProposal</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">22</value>
+    </values>
+</CustomMetadata>

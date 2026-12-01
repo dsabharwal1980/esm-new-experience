@@ -4,7 +4,8 @@ import { btn } from './ui';
 
 /** A worked-out answer from ESM (price an offer, what if, compare offers): its rows, facts and the next step. */
 export type AnswerData = {
-  title?: string; layout?: 'compare'; offers?: string[]; differences?: number;
+  title?: string; layout?: 'compare' | 'proposal'; offers?: string[]; differences?: number;
+  by?: string; groupings?: Record<string, Record<string, unknown>[]>; totalMonthly?: number; totalOneTime?: number; customer?: string; quote?: string;
   rows?: Record<string, unknown>[]; facts?: string[];
   next?: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> } | null;
   adds?: { offer: string; label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }[] | null;
@@ -25,6 +26,8 @@ export default function AnswerTable({ data, compact, busy, onNext }: {
   const [diffOnly, setDiffOnly] = useState(false);
   const rows = data.rows ?? [];
   const facts = (data.facts ?? []).filter(Boolean);
+
+  if (data.layout === 'proposal') return <Proposal data={data} />;
 
   if (data.layout === 'compare') {
     const offers = data.offers ?? [];
@@ -97,6 +100,55 @@ export default function AnswerTable({ data, compact, busy, onNext }: {
       {data.next && onNext && (
         <button className={btn.brand + ' inline-flex items-center gap-1 justify-self-start'} disabled={busy} onClick={() => onNext(data.next!)}>{data.next.label}<ArrowRight className="size-3.5" /></button>
       )}
+    </div>
+  );
+}
+
+const BY: { key: string; label: string; col: string }[] = [
+  { key: 'solution', label: 'By solution', col: 'Solution' }, { key: 'group', label: 'By site group', col: 'Site group' },
+  { key: 'town', label: 'By town', col: 'Town' }, { key: 'access', label: 'By access', col: 'Access' },
+];
+/** The proposal: the quote's pricing grouped by solution, site group, town or access, with the totals, ready to download as CSV. */
+function Proposal({ data }: { data: AnswerData }) {
+  const [by, setBy] = useState(data.by ?? 'solution');
+  const rows = data.groupings?.[by] ?? data.rows ?? [];
+  const col = BY.find((b) => b.key === by)?.col ?? 'Group';
+  const sites = rows.reduce((n, r) => n + Number(r.sites ?? 0), 0);
+  const csv = () => {
+    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [[col, 'Sites', 'Offers', 'Monthly', 'One-time'].map(q).join(','), ...rows.map((r) => [r.option, r.sites, r.offers, Number(r.monthly ?? 0).toFixed(2), Number(r.oneTime ?? 0).toFixed(2)].map(q).join(',')),
+      ['Total', '', '', Number(data.totalMonthly ?? 0).toFixed(2), Number(data.totalOneTime ?? 0).toFixed(2)].map(q).join(',')];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `Proposal - ${data.quote ?? 'quote'} - ${col}.csv`; a.click();
+  };
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label="Group the proposal" className="inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-xs">
+          {BY.map((b) => <button key={b.key} role="tab" aria-selected={by === b.key} onClick={() => setBy(b.key)} className={`rounded px-2.5 py-1 font-medium ${by === b.key ? 'bg-brand text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{b.label}</button>)}
+        </div>
+        <button className={btn.neutral + ' px-2 py-1 text-xs'} onClick={csv}>Download CSV</button>
+      </div>
+      {data.customer && <p className="text-xs text-gray-600">For {data.customer} · {data.quote}</p>}
+      <div className="overflow-x-auto rounded-lg border border-gray-200">
+        <table className="w-full min-w-[30rem] text-left text-sm">
+          <thead className="bg-gray-50 text-xs text-gray-600"><tr><th className="px-3 py-2">{col}</th><th className="px-3 py-2 text-right">Sites</th><th className="px-3 py-2">Offers</th><th className="px-3 py-2 text-right">Monthly</th><th className="px-3 py-2 text-right">One-time</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-t border-gray-100">
+                <td className="px-3 py-1.5 font-medium">{String(r.option ?? '')}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{String(r.sites ?? '')}</td>
+                <td className="px-3 py-1.5 text-xs text-gray-600">{String(r.offers ?? '')}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{eur(r.monthly)}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{eur(r.oneTime)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-gray-200 bg-gray-50 font-semibold"><td className="px-3 py-1.5">Total</td><td className="px-3 py-1.5 text-right tabular-nums">{by === 'solution' ? '' : sites}</td><td /><td className="px-3 py-1.5 text-right tabular-nums">{eur(data.totalMonthly)}</td><td className="px-3 py-1.5 text-right tabular-nums">{eur(data.totalOneTime)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul className="grid gap-0.5 text-xs text-gray-600">{(data.facts ?? []).filter(Boolean).map((f, i) => <li key={i}>{f}</li>)}</ul>
     </div>
   );
 }

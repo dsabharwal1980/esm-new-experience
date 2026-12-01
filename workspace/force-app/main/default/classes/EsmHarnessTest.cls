@@ -1930,4 +1930,39 @@ private class EsmHarnessTest {
             System.assert(String.valueOf(pv.get('facts')).contains('SD-WAN design'));
         }
     }
+
+    /* ------------------------------------------------------------ copy a configuration, the proposal */
+
+    @IsTest static void aConfigurationIsCopiedFromOneSiteToAnother() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            // BT Net Managed with Single resilience is on Leeds store 1; copied to the Cardiff office, which has no offer
+            Map<String, Object> r = EsmHarness.prepare('Copy_Configuration', new Map<String, Object>{ 'from' => 'Leeds store 1', 'to' => 'Cardiff office' }, ctx());
+            System.assertEquals('Previewed', r.get('status'), '' + r.get('message') + ' ' + r.get('questions'));
+            String facts = String.valueOf(((Map<String, Object>) r.get('summary')).get('facts'));
+            System.assert(facts.contains('Copied from'), facts);
+            EsmHarness.apply((Id) r.get('runId'), ctx());
+            Test.stopTest();
+            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE Quote.Name = 'Harness EQ' AND vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c = 'Cardiff office' AND vlocity_cmt__ParentItemId__c = null], 'the offer is on the Cardiff office');
+            // an unknown source is asked about
+            Map<String, Object> q = EsmHarness.prepare('Copy_Configuration', new Map<String, Object>{ 'from' => 'Nowhere', 'to' => 'Cardiff office' }, ctx());
+            System.assertEquals('Question', q.get('status'));
+        }
+    }
+
+    @IsTest static void theProposalGroupsTheQuoteFourWaysAndAddsUp() {
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> r = EsmHarness.read('Proposal', new Map<String, Object>{ 'by' => 'town' }, ctx());
+            Map<String, Object> d = (Map<String, Object>) r.get('data');
+            System.assertEquals('proposal', d.get('layout'));
+            System.assertEquals('town', d.get('by'));
+            Map<String, Object> g = (Map<String, Object>) d.get('groupings');
+            System.assertEquals(new Set<String>{ 'solution', 'group', 'town', 'access' }, g.keySet());
+            Decimal sum = 0; for (Object o : (List<Object>) g.get('town')) sum += (Decimal) ((Map<String, Object>) o).get('monthly');
+            Decimal sumG = 0; for (Object o : (List<Object>) g.get('group')) sumG += (Decimal) ((Map<String, Object>) o).get('monthly');
+            System.assertEquals(sumG, sum, 'every grouping adds up to the same total');
+        }
+    }
 }

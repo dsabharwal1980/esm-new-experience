@@ -20,6 +20,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         if (op == 'compare') return compare(quoteId, input);
         if (op == 'templates') return templates(quoteId, input);
         if (op == 'compareTemplates') return compareTemplates(quoteId, input);
+        if (op == 'proposal') return proposal(quoteId, str(input.get('by')));
         throw new EsmHarness.HarnessException('EsmHA_Answer has no operation ' + op);
     }
 
@@ -327,6 +328,73 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         return r;
     }
     static List<Object> listOrEmpty(Object o) { return o instanceof List<Object> ? (List<Object>) o : new List<Object>(); }
+
+
+    /* ================================================================== Proposal */
+
+    /**
+     * The quote's pricing for a proposal, grouped four ways (by solution, by quote group, by town, by access), each group with its sites,
+     * offers, monthly and one-time totals. A group line's price is spread over its sites, so towns and access add up to the quote.
+     */
+    Map<String, Object> proposal(String quoteId, String groupBy) {
+        if (String.isBlank(quoteId)) throw new EsmHarness.HarnessException('Open the quote to build its proposal.');
+        Quote q = [SELECT Name, Opportunity.Account.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM Quote WHERE Id = :quoteId WITH USER_MODE];
+        Map<Id, List<vlocity_cmt__QuoteMember__c>> byGroup = new Map<Id, List<vlocity_cmt__QuoteMember__c>>();
+        Map<Id, vlocity_cmt__QuoteMember__c> members = new Map<Id, vlocity_cmt__QuoteMember__c>();
+        for (vlocity_cmt__QuoteMember__c m : [SELECT Id, vlocity_cmt__City__c, vlocity_cmt__BroadbandConnectionType__c, vlocity_cmt__QuoteGroupId__c FROM vlocity_cmt__QuoteMember__c
+                                             WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c != 'Subscriber' WITH USER_MODE LIMIT 10000]) {
+            members.put(m.Id, m);
+            if (m.vlocity_cmt__QuoteGroupId__c != null) { if (!byGroup.containsKey(m.vlocity_cmt__QuoteGroupId__c)) byGroup.put(m.vlocity_cmt__QuoteGroupId__c, new List<vlocity_cmt__QuoteMember__c>()); byGroup.get(m.vlocity_cmt__QuoteGroupId__c).add(m); }
+        }
+        Map<String, Map<String, Map<String, Object>>> g = new Map<String, Map<String, Map<String, Object>>>{ 'solution' => new Map<String, Map<String, Object>>(), 'group' => new Map<String, Map<String, Object>>(), 'town' => new Map<String, Map<String, Object>>(), 'access' => new Map<String, Map<String, Object>>() };
+        for (QuoteLineItem l : [SELECT Product2.Name, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name
+                                FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE LIMIT 5000]) {
+            Decimal m = dec(l.vlocity_cmt__EffectiveRecurringTotal__c), o = dec(l.vlocity_cmt__EffectiveOneTimeTotal__c);
+            String offer = l.Product2.Name;
+            List<vlocity_cmt__QuoteMember__c> sites = l.vlocity_cmt__QuoteGroupId__c != null ? (byGroup.containsKey(l.vlocity_cmt__QuoteGroupId__c) ? byGroup.get(l.vlocity_cmt__QuoteGroupId__c) : new List<vlocity_cmt__QuoteMember__c>())
+                : l.vlocity_cmt__QuoteMemberId__c != null && members.containsKey(l.vlocity_cmt__QuoteMemberId__c) ? new List<vlocity_cmt__QuoteMember__c>{ members.get(l.vlocity_cmt__QuoteMemberId__c) } : new List<vlocity_cmt__QuoteMember__c>();
+            String grp = l.vlocity_cmt__QuoteGroupId__c != null ? l.vlocity_cmt__QuoteGroupId__r.Name : l.vlocity_cmt__QuoteMemberId__c != null ? 'Sites not in a group' : 'On the quote (no site)';
+            add(g.get('solution'), offer, offer, sites, m, o);
+            add(g.get('group'), grp, offer, sites, m, o);
+            if (sites.isEmpty()) { add(g.get('town'), 'On the quote (no site)', offer, sites, m, o); add(g.get('access'), 'On the quote (no site)', offer, sites, m, o); continue; }
+            // spread over its sites, so towns and access add up to the quote
+            Decimal n = sites.size(), mEach = m / n, oEach = o / n;
+            for (vlocity_cmt__QuoteMember__c s0 : sites) {
+                List<vlocity_cmt__QuoteMember__c> one = new List<vlocity_cmt__QuoteMember__c>{ s0 };
+                add(g.get('town'), s0.vlocity_cmt__City__c == null ? 'No town' : s0.vlocity_cmt__City__c, offer, one, mEach, oEach);
+                add(g.get('access'), s0.vlocity_cmt__BroadbandConnectionType__c == null ? 'Not checked' : s0.vlocity_cmt__BroadbandConnectionType__c, offer, one, mEach, oEach);
+            }
+        }
+        Map<String, Object> groupings = new Map<String, Object>();
+        for (String k : g.keySet()) {
+            List<Map<String, Object>> rows = new List<Map<String, Object>>();
+            for (Map<String, Object> r : g.get(k).values()) {
+                r.put('monthly', ((Decimal) r.get('monthly')).setScale(2)); r.put('oneTime', ((Decimal) r.get('oneTime')).setScale(2));
+                r.put('offers', String.join(new List<String>((Set<String>) r.remove('offerSet')), ', '));
+                // each site once, even when it has several offers
+                r.put('sites', ((Set<Id>) r.remove('siteSet')).size());
+                rows.add(r);
+            }
+            // biggest monthly first
+            for (Integer i = 0; i < rows.size(); i++) for (Integer j = i + 1; j < rows.size(); j++) if ((Decimal) rows[j].get('monthly') > (Decimal) rows[i].get('monthly')) { Map<String, Object> x = rows[i]; rows[i] = rows[j]; rows[j] = x; }
+            List<Object> out = new List<Object>(); out.addAll(rows);
+            groupings.put(k, out);
+        }
+        String gb = groupBy == null ? '' : groupBy.toLowerCase();
+        String key = gb.contains('group') ? 'group' : gb.contains('town') || gb.contains('city') ? 'town' : gb.contains('access') ? 'access' : 'solution';
+        Decimal tm = dec(q.vlocity_cmt__EffectiveRecurringTotal__c), tot = dec(q.vlocity_cmt__EffectiveOneTimeTotal__c);
+        return new Map<String, Object>{ 'title' => 'Proposal: ' + q.Name, 'layout' => 'proposal', 'by' => key, 'groupings' => groupings, 'rows' => groupings.get(key),
+            'customer' => q.Opportunity?.Account?.Name, 'quote' => q.Name, 'totalMonthly' => tm, 'totalOneTime' => tot, 'sites' => members.size(),
+            'facts' => new List<Object>{ 'Quote total ' + EsmHA_Offer.money(tm) + ' a month and ' + EsmHA_Offer.money(tot) + ' one-time, ' + members.size() + ' sites',
+                'A group line\'s price is shared equally by its sites when grouped by town or access', 'Prices as priced by ESM on the quote, with its promotions and discounts' } };
+    }
+    static void add(Map<String, Map<String, Object>> m, String key, String offer, List<vlocity_cmt__QuoteMember__c> sites, Decimal monthly, Decimal oneTime) {
+        if (!m.containsKey(key)) m.put(key, new Map<String, Object>{ 'option' => key, 'siteSet' => new Set<Id>(), 'monthly' => 0, 'oneTime' => 0, 'offerSet' => new Set<String>() });
+        Map<String, Object> r = m.get(key);
+        for (vlocity_cmt__QuoteMember__c s0 : sites) ((Set<Id>) r.get('siteSet')).add(s0.Id);
+        r.put('monthly', (Decimal) r.get('monthly') + monthly); r.put('oneTime', (Decimal) r.get('oneTime') + oneTime);
+        ((Set<String>) r.get('offerSet')).add(offer);
+    }
 
     /* ================================================================== the scratch working cart */
 
