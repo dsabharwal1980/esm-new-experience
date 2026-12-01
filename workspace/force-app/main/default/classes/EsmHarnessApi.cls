@@ -451,7 +451,8 @@ global with sharing class EsmHarnessApi {
         // once the orders exist, every step before them was done when they were created; what is left is the orders themselves
         if (ov.get('masterOrder') != null) { carts = 0; rules = 0; pending = 0; }
         List<Object[]> steps = new List<Object[]>{
-            new Object[]{ 'Sites', sites > 0, sites == 0 ? 'No sites yet' : (notChecked > 0 ? notChecked + ' without an access check' : sites + ' sites') },
+            // products on the quote itself (no site, as the native ESM app adds them) need no sites
+            new Object[]{ 'Sites', sites > 0 || lines > 0, sites == 0 ? (lines > 0 ? 'Not needed: offers on the quote itself' : 'No sites yet') : (notChecked > 0 ? notChecked + ' without an access check' : sites + ' sites') },
             new Object[]{ 'Offers', lines > 0, lines == 0 ? 'No offers yet' : lines + ' offer lines' },
             new Object[]{ 'Prices', lines > 0 && carts == 0 && rules == 0, carts > 0 ? carts + ' change' + (carts == 1 ? '' : 's') + ' waiting for you to apply' : rules > 0 ? rules + ' rule message' + (rules == 1 ? '' : 's') : 'Priced' },
             new Object[]{ 'Approvals', lines > 0 && pending == 0, pending > 0 ? pending + ' discount' + (pending == 1 ? '' : 's') + ' waiting' : 'Nothing waiting' },

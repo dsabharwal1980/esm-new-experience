@@ -135,7 +135,7 @@ export default function SimpleView({ quoteId, lines, money, oneSite, waiting = [
           {lines.length > 0 && !data && !error && <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="size-4 animate-spin" />Reading the offer…</p>}
           {data && (
             <>
-              <div><h3 className="text-base font-bold">{data.offer}</h3><p className="text-xs text-gray-500">{data.sites ? `On ${data.sites}` : ''}{data.description ? ` · ${data.description}` : ''}</p></div>
+              <div><h3 className="text-base font-bold">{data.offer}</h3><p className="text-xs text-gray-500">{[data.sites ? `On ${data.sites}` : 'On the quote itself (no site)', data.description].filter(Boolean).join(' · ')}</p></div>
               {data.settings.length === 0 && <p className="text-sm text-gray-500">This offer has no settings to choose.</p>}
               {bySection.map(([section, ss]) => (
                 <div key={section} className="grid gap-3">
