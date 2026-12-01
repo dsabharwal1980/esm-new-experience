@@ -241,6 +241,15 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   };
   const refreshRuns = useCallback(() => harness.runs(quoteId).then(setRuns).catch(() => undefined), [quoteId]);
+  // a quote just created from the assistant: its Thread starts with the conversation that led to it, and Activity is read again
+  // while ESM finishes recording the creation
+  useEffect(() => {
+    let carried: { q: string; a: string; at: number }[] = [];
+    try { const c = sessionStorage.getItem('esm.carry.' + quoteId); if (c) { carried = JSON.parse(c); sessionStorage.removeItem('esm.carry.' + quoteId); } } catch { carried = []; }
+    if (!carried.length) return;
+    setThread([...carried, { q: '', a: 'The quote is created and open. Next: add its sites ("Add a site called … at …"), or from a document; then the offers.', at: Date.now() }]);
+    [2000, 6000, 15000].forEach((ms) => setTimeout(() => { refreshRuns(); }, ms));
+  }, [quoteId]);
   useEffect(() => {
     harness.briefing(quoteId).then((b) => { setBriefing(b); setRuns(b.runs); }).catch((e) => setError(String(e.message ?? e)));
     harness.catalog().then(setCatalog).catch(() => undefined);
@@ -563,7 +572,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       )}
       {newAsk && !adding && !editing && <NewQuoteCard key={newAsk.n} contextQuoteId={quoteId} request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
-        onCreated={(id) => { setNewAsk(null); onOpenQuote ? onOpenQuote(id) : undefined; }} onClose={() => setNewAsk(null)} />}
+        onCreated={(id) => {
+          const since = newAsk?.n ?? 0;
+          try { sessionStorage.setItem('esm.carry.' + id, JSON.stringify(thread.filter((t) => t.at >= since - 1000).map((t) => ({ q: t.q, a: t.a, at: t.at })))); } catch { /* the quote opens with an empty Thread */ }
+          setNewAsk(null); onOpenQuote ? onOpenQuote(id) : undefined;
+        }} onClose={() => setNewAsk(null)} />}
 
       {(optionSets.some((g) => g !== optionGroup) || (briefing?.attention?.length ?? 0) > 0) && !adding && !editing && (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">

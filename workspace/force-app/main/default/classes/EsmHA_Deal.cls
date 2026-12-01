@@ -104,13 +104,15 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
     /** Which opportunity: the named one, the only open one, or a new one named after the quote. */
     Map<String, Object> opportunityFor(Map<String, Object> account, String words, String quoteName) {
         List<Object> opps = E.opportunities(String.valueOf(account.get('id')));
-        Boolean wantsNew = String.isNotBlank(words) && words.trim().toLowerCase().startsWith('new');
+        Boolean wantsNew = String.isNotBlank(words) && (words.trim().toLowerCase().startsWith('new:') || words.trim().equalsIgnoreCase('new') || words.trim().equalsIgnoreCase('new opportunity'));
         if (!wantsNew) {
             for (Object o : opps) { Map<String, Object> op = (Map<String, Object>) o;
                 if (String.isNotBlank(words) && String.valueOf(op.get('name')).toLowerCase().contains(words.trim().toLowerCase())) return new Map<String, Object>{ 'id' => op.get('id'), 'name' => op.get('name') }; }
             if (String.isBlank(words) && opps.size() == 1) { Map<String, Object> op = (Map<String, Object>) opps[0]; return new Map<String, Object>{ 'id' => op.get('id'), 'name' => op.get('name') }; }
         }
-        String name = wantsNew && words.trim().length() > 4 && words.contains(':') ? words.substringAfter(':').trim() : (String.isBlank(quoteName) ? account.get('name') + ' – new opportunity' : quoteName);
+        // "new: Name", or a name the seller typed that is not one of the open opportunities: a new opportunity with exactly that name
+        String typedName = wantsNew && words.contains(':') ? words.substringAfter(':').trim() : (!wantsNew && String.isNotBlank(words) ? words.trim() : null);
+        String name = String.isNotBlank(typedName) ? typedName.left(120) : (String.isBlank(quoteName) ? account.get('name') + ' – new opportunity' : quoteName);
         return new Map<String, Object>{ 'id' => null, 'name' => name, 'isNew' => true, 'open' => opps.size() };
     }
 
@@ -120,9 +122,18 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
      */
     Map<String, Object> chooseOpportunity(Map<String, Object> account, String words, String request) {
         if (account.get('id') == null) return new Map<String, Object>();
-        // "a new quote" is not "a new opportunity": new only when the seller said so (or chose it)
-        Boolean saidNew = String.isNotBlank(words) && words.trim().toLowerCase().startsWith('new');
-        if (saidNew && String.isNotBlank(request) && !request.toLowerCase().contains('opportunit') && words.trim().length() <= 3) words = null;
+        // "a new quote" is not "a new opportunity": a bare "new" counts only when the seller asked for a new opportunity in so many words;
+        // otherwise they choose (the list asks). "new opportunity" (the choice in the list) asks for its name; "new: Name" is that name.
+        String w = words == null ? '' : words.trim().toLowerCase();
+        if (w == 'new') words = String.isNotBlank(request) && request.toLowerCase().contains('new opportunit') ? 'new opportunity' : null;
+        if (String.isNotBlank(words) && words.trim().equalsIgnoreCase('new opportunity')) {
+            String suggested = account.get('name') + ' – ' + System.today().format();
+            return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'opportunity',
+                'prompt' => 'Name the new opportunity for ' + account.get('name') + '.',
+                'options' => new List<Object>{ new Map<String, Object>{ 'label' => suggested, 'value' => 'new: ' + suggested, 'detail' => 'suggested' } },
+                'suggested' => 'new: ' + suggested,
+                'typed' => new Map<String, Object>{ 'input' => 'opportunity', 'placeholder' => 'Name of the new opportunity', 'prefix' => 'new: ' } } } };
+        }
         if (String.isNotBlank(words)) return new Map<String, Object>{ 'chosen' => words };
         List<Object> opps = E.opportunities(String.valueOf(account.get('id')));
         if (opps.isEmpty()) return new Map<String, Object>{ 'chosen' => 'new' };
@@ -131,7 +142,7 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
         for (Object o : opps) sorted.add((Map<String, Object>) o);
         for (Integer i = 0; i < sorted.size(); i++) for (Integer j = i + 1; j < sorted.size(); j++)
             if (String.valueOf(sorted[j].get('closeDate')) > String.valueOf(sorted[i].get('closeDate'))) { Map<String, Object> x = sorted[i]; sorted[i] = sorted[j]; sorted[j] = x; }
-        List<Object> options = new List<Object>{ new Map<String, Object>{ 'label' => 'A new opportunity', 'value' => 'new', 'detail' => 'created with the quote' } };
+        List<Object> options = new List<Object>{ new Map<String, Object>{ 'label' => 'A new opportunity', 'value' => 'new opportunity', 'detail' => 'you name it next' } };
         for (Integer i = 0; i < Math.min(6, sorted.size()); i++) {
             Map<String, Object> o = sorted[i];
             List<String> d = new List<String>();
@@ -141,8 +152,8 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
             options.add(new Map<String, Object>{ 'label' => String.valueOf(o.get('name')), 'value' => String.valueOf(o.get('name')), 'detail' => String.join(d, ' · ') });
         }
         return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'opportunity',
-            'prompt' => account.get('name') + ' has ' + opps.size() + ' open opportunit' + (opps.size() == 1 ? 'y' : 'ies') + '. Put the new quote on one of them, or on a new opportunity?' + (sorted.size() > 6 ? ' (The six most recent are shown; type the name of another.)' : ''),
-            'options' => options } } };
+            'prompt' => account.get('name') + ' has ' + opps.size() + ' open opportunit' + (opps.size() == 1 ? 'y' : 'ies') + '. Put the new quote on one of them, or on a new opportunity? Click one, or type a name below: an open opportunity with that name is used, otherwise a new one is created with it.',
+            'options' => options, 'typed' => new Map<String, Object>{ 'input' => 'opportunity', 'placeholder' => 'Opportunity name (existing, or a new one to create)' } } } };
     }
 
     static String nameFor(Map<String, Object> account, String quoteName) {

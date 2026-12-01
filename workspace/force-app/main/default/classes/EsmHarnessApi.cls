@@ -197,6 +197,8 @@ global with sharing class EsmHarnessApi {
     }
 
     public static final Integer MY_QUOTES = 10;
+    /** the quotes listed on My day: the first MY_QUOTES are checked for what needs the person, the rest are listed to open */
+    public static final Integer MY_QUOTES_LISTED = 30;
 
     /**
      * My day, before opening a quote: across the person's recent quotes, what needs them (changes waiting for an answer or ready to
@@ -292,6 +294,16 @@ global with sharing class EsmHarnessApi {
         for (Quote q : quotes.values()) mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
             'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => things.containsKey(q.Id) ? things.get(q.Id) : 0,
             'nextStep' => q.Opportunity?.NextStep, 'closeDate' => q.Opportunity?.CloseDate, 'expires' => q.ExpirationDate });
+        // the person's other quotes, listed only (checked when opened), so every quote they work on is reachable from My day
+        Integer more = MY_QUOTES_LISTED - mine.size();
+        if (more > 0) {
+            Set<Id> seen = quotes.keySet();
+            for (Quote q : (List<Quote>) Database.queryWithBinds('SELECT ' + fields + ' FROM Quote WHERE RecordType.DeveloperName = \'EnterpriseQuote\' AND vlocity_cmt__ParentQuoteId__c = null AND OwnerId = :me AND Id NOT IN :seen ORDER BY LastModifiedDate DESC LIMIT :more',
+                    new Map<String, Object>{ 'me' => me, 'seen' => seen, 'more' => more }, AccessLevel.USER_MODE))
+                mine.add(new Map<String, Object>{ 'id' => q.Id, 'name' => q.Name, 'status' => q.Status, 'account' => q.Opportunity?.Account?.Name,
+                    'modified' => q.LastModifiedDate, 'monthly' => hasEsmAccess() ? q.get('vlocity_cmt__EffectiveRecurringTotal__c') : null, 'things' => 0,
+                    'nextStep' => q.Opportunity?.NextStep, 'closeDate' => q.Opportunity?.CloseDate, 'expires' => q.ExpirationDate });
+        }
         Integer total = 0;
         for (Integer n : things.values()) total += n;
         String lead = total == 0 ? 'Nothing needs you today.' : total + (total == 1 ? ' thing needs' : ' things need') + ' you today, across ' + things.size() + (things.size() == 1 ? ' quote.' : ' quotes.');

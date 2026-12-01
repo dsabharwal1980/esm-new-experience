@@ -4,7 +4,7 @@
     <protected>false</protected>
     <values>
         <field>Description__c</field>
-        <value xsi:type="xsd:string">Starts a new Enterprise Quote for a customer: finds the customer (or the one a document names), uses its open opportunity or a new one, and ESM creates the quote. Undo removes the empty quote again. With an offer named ("quick quote for Leeds Bakery: Business Internet Pro"), it is priced straight onto the new quote with quick add, for small businesses (SOHO).</value>
+        <value xsi:type="xsd:string">Starts a new Enterprise Quote for a customer: finds the customer (or the one a document names), uses its open opportunity or a new one, and ESM creates the quote. Undo removes the empty quote again. With an offer named (when the person names an offer for the quote), it is priced straight onto the new quote with quick add, for small businesses (SOHO).</value>
     </values>
     <values>
         <field>Kind__c</field>
@@ -12,7 +12,7 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;customer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;The customer, as it is called in Salesforce&quot;}, {&quot;name&quot;: &quot;opportunity&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;An open opportunity to use; \&quot;new\&quot; for a new one; empty to use the only open one&quot;}, {&quot;name&quot;: &quot;quoteName&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Name for the quote&quot;}, {&quot;name&quot;: &quot;offer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;An offer to add straight away, for a quick quote for a small business (SOHO), for example Business Internet Pro&quot;}, {&quot;name&quot;: &quot;settings&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Settings for that offer as Setting = value, only those said&quot;}, {&quot;name&quot;: &quot;document&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Text of a customer document, to find the customer it names&quot;}]</value>
+        <value xsi:type="xsd:string">[{&quot;name&quot;: &quot;customer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;The customer, as it is called in Salesforce&quot;}, {&quot;name&quot;: &quot;opportunity&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;An open opportunity to use; \&quot;new\&quot; for a new one; empty to use the only open one&quot;}, {&quot;name&quot;: &quot;quoteName&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Name for the quote&quot;}, {&quot;name&quot;: &quot;offer&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;An offer to add straight away, for a quick quote for a small business (SOHO), only when the person names one&quot;}, {&quot;name&quot;: &quot;settings&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Settings for that offer as Setting = value, only those said&quot;}, {&quot;name&quot;: &quot;document&quot;, &quot;type&quot;: &quot;text&quot;, &quot;description&quot;: &quot;Text of a customer document, to find the customer it names&quot;}]</value>
     </values>
     <values>
         <field>Steps__c</field>

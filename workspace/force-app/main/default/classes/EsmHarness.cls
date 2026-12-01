@@ -333,7 +333,7 @@ public with sharing class EsmHarness {
     static ESM_Harness_Run__c record(Capability c, Context ctx, Map<String, Object> vars, String status, List<Object> checkResults, List<Object> questions, Object tried, Object unused, String message, Long started) {
         Map<String, Object> risk = riskFor(c, vars, checkResults, ctx, status);
         if (status != 'Preparing') ctx.log('decide', 'risk ' + risk.get('risk') + ' -> ' + risk.get('decision'), status != 'Failed', System.currentTimeMillis(), String.valueOf(risk.get('reason')));
-        return new ESM_Harness_Run__c(Quote__c = ctx.quoteId, Capability__c = c.name, Caller__c = ctx.caller, Surface__c = left(ctx.surface, 80),
+        return new ESM_Harness_Run__c(Quote__c = startsNewQuote(c.name) ? null : ctx.quoteId, Capability__c = c.name, Caller__c = ctx.caller, Surface__c = left(ctx.surface, 80),
             Status__c = status, Request_Text__c = left(ctx.request, 255), Inputs__c = JSON.serialize(vars.get('inputs')),
             Preview__c = JSON.serialize(new Map<String, Object>{ 'vars' => strip(vars), 'summary' => tried }), Checks__c = JSON.serialize(checkResults),
             Questions__c = questions == null ? null : JSON.serialize(questions), Risk__c = (String) risk.get('risk'), Decision__c = (String) risk.get('decision'),

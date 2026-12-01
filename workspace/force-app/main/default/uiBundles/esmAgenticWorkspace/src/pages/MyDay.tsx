@@ -39,6 +39,8 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   const [found, setFound] = useState<QuoteRow[] | null>(null);
   const [views, setViews] = useState<{ mine: SavedView[]; shared: SavedView[] }>({ mine: [], shared: [] });
   const [thread, setThread] = useState<ThreadEntry[]>(initialDoc ? [{ q: initialDoc, a: DOCUMENT_GUIDE_NEW, at: Date.now() }] : []);
+  const threadRef = useRef<ThreadEntry[]>([]);
+  useEffect(() => { threadRef.current = thread; }, [thread]);
   const [newQuote, setNewQuote] = useState(!!initialDoc);
   // the document view stands on its own; My day goes back (a plan in progress is kept)
   const [plan, setPlan] = useState<SavedPlan | null>(() => loadPlan(null));
@@ -246,7 +248,12 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
       )}
       {newAsk && <NewQuoteCard key={newAsk.n} contextQuoteId="" request={newAsk.request} typed={typedReply}
         onLine={(line) => setThread((t) => [...t, { q: '', a: line, at: Date.now() }])}
-        onCreated={(id) => { setNewAsk(null); onOpen({ quoteId: id }); }} onClose={() => setNewAsk(null)} />}
+        onCreated={(id) => {
+          // the conversation that led to the quote goes with it: the new quote's Thread starts from it
+          const since = newAsk?.n ?? 0;
+          try { sessionStorage.setItem('esm.carry.' + id, JSON.stringify(threadRef.current.filter((t) => t.at >= since - 1000).map((t) => ({ q: t.q, a: t.a, at: t.at })))); } catch { /* no storage: the quote opens with an empty Thread */ }
+          setNewAsk(null); onOpen({ quoteId: id });
+        }} onClose={() => setNewAsk(null)} />}
       {newAsk || centre || artifact ? null : docView ? (<>
       {plan && <PlanSteps quoteId={null} saved={plan} onClose={() => { setPlan(null); setNewQuote(false); }} onQuoteCreated={(id) => { setPlan(null); onOpen({ quoteId: id }); }} />}
       {!plan && (
