@@ -254,7 +254,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
    * Where an answer goes: a change (prepared, applied, undone) is on the quote, in Changes waiting, and the quote is read again;
    * an answer to a question goes into the assistant's thread, next to the question, and the assistant opens to show it.
    */
-  const isChange = (a: Answer) => !!a.result?.runId;
+  const isChange = (a: Answer) => a.kind !== 'read' && !!a.result?.runId;
   /** a change opened from Activity: its own card at the top of the quote, with what it may still do (Undo, Discard, Apply) */
   const [opened, setOpened] = useState<Answer | null>(null);
   // the opened change follows ESM's background work until it is done, then its section of the quote is brought into view
@@ -308,7 +308,13 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     const q = question ?? a.card?.title ?? 'Answer';
     setThread((t) => [...t.filter((x) => x.q.trim().toLowerCase() !== q.trim().toLowerCase()), { q, a: oneLine(a), at: Date.now(), answer: a.card ? a : undefined }]);
     setOpenRight((n) => n + 1);
+    // an answer ESM works out in the background (a price, a what-if, a comparison): followed until it is ready, then shown in its place
+    const rid = a.result?.runId;
+    if (a.kind === 'read' && rid && WORKING.has(a.result?.status ?? '')) setTimeout(() => harness.run(rid).then((b) => show(b, q)).catch(() => undefined), 3000);
   };
+  /** A worked-out answer's next step: a question for the assistant (Add to this quote), or the change prepared (Apply this). */
+  const next = (n: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }) =>
+    n.capability ? run(() => harness.prepare(quoteId, n.capability!, n.inputs ?? {}), n.label) : n.ask ? ask(n.ask) : undefined;
   const run = async (fn: () => Promise<Answer>, question?: string) => {
     setBusy(true); setError('');
     try {
@@ -447,6 +453,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       }}
       artifacts={saved.mine.map((v) => ({ id: v.id, name: v.name, widgets: v.widgets }))}
       onUseRow={(cap, inputs, label) => run(() => harness.prepare(quoteId, cap, inputs), label)}
+      onNext={next}
       onManageDiscounts={openDiscounts} onEditLine={(id, row) => setEditing({ lineId: id, ...row })}
       onPrepareAgain={() => prepareAgain(a)}
       onChange={a.result?.canPrepareAgain && catalog.some((x) => x.name === a.result?.capability && (x.inputs ?? []).length > 0) ? () => changeRequest(a) : undefined}

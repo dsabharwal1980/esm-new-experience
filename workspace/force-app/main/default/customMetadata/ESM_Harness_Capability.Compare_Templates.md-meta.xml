@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Compare templates</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Two or three approved cart templates side by side: what each contains (offers, components and their settings), their total one-time and total monthly price, and the differences marked. Use for comparing templates or bundles; nothing is applied to a quote.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Read</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "templates", "type": "text", "description": "Two or three cart templates, comma-separated, as the person named them"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "templates", "input": {"templates": "${inputs.templates}"}, "output": "found", "label": "Find the templates"}, {"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compareTemplates", "input": {"templates": "${found.templates}"}, "output": "data", "label": "Read each template's contents and totals"}]</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">50</value>
+    </values>
+</CustomMetadata>

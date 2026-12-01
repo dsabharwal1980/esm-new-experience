@@ -1,0 +1,447 @@
+/**
+ * Harness adapter: answers that ESM works out in a scratch working cart, then discards; nothing reaches the quote.
+ *   offers         (ground)  several offers by name, for Compare offers
+ *   required       (ground)  required settings of an offer with no default and not given: one question with its choices
+ *   price          (try)     Price an offer: ESM prices the offer with the settings given, once per value of the setting varied
+ *                            ("24, 36 and 48 months"), monthly, one-time and contract value side by side
+ *   whatIf         (try)     What if: the result of Change a setting's try (ESM's working cart, its rules and its price), as before and after
+ *   compare        (try)     Compare offers: each offer priced with its settings and its included components, side by side, differences marked
+ * The engine discards every working cart these open (EsmHarness.track), whether the answer succeeds or not.
+ */
+public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
+    static EsmHarnessEsm E { get { return EsmHarnessEsm.svc; } }
+
+    public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
+        String quoteId = input.get('quoteId') != null ? String.valueOf(input.get('quoteId')) : ctx.quoteId;
+        if (op == 'offers') return offers(quoteId, input);
+        if (op == 'required') return required(input);
+        if (op == 'price') return price(quoteId, input);
+        if (op == 'whatIf') return whatIf(input);
+        if (op == 'compare') return compare(quoteId, input);
+        if (op == 'templates') return templates(quoteId, input);
+        if (op == 'compareTemplates') return compareTemplates(quoteId, input);
+        throw new EsmHarness.HarnessException('EsmHA_Answer has no operation ' + op);
+    }
+
+    /* ================================================================== grounding */
+
+    /** Several offers from words ("Business Internet Pro, Business Internet Essential"): each found, or a question for the unclear one. */
+    Map<String, Object> offers(String quoteId, Map<String, Object> input) {
+        List<String> words = new List<String>();
+        for (String w : String.valueOf(input.get('offers') == null ? '' : input.get('offers')).split('\\s*(,|;|\\band\\b|\\bvs\\.?\\b|\\bversus\\b|\\bor\\b)\\s*')) if (String.isNotBlank(w)) words.add(w.trim());
+        if (words.size() < 2) return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Add', 'input' => 'offers', 'prompt' => 'Which offers should be compared? Name two or three.', 'options' => new List<Object>() } } };
+        List<Object> found = new List<Object>();
+        for (String w : words) {
+            Map<String, Object> o = EsmHA_Ground.offer(quoteId, w, 'offers', false);
+            if (o.get('questions') != null) return o;
+            found.add(o);
+            if (found.size() == 3) break;
+        }
+        return new Map<String, Object>{ 'offers' => found };
+    }
+
+    /** Required settings with no default and not given: asked as one question each (the first is enough to go on). */
+    Map<String, Object> required(Map<String, Object> input) {
+        Map<String, Object> offer = EsmHA_Offer.mapOf(input.get('offer')), chosen = EsmHA_Offer.mapOf(EsmHA_Offer.mapOf(input.get('settings')).get('chosen'));
+        if (offer.get('id') == null) return new Map<String, Object>();
+        String vary = str(input.get('vary'));
+        for (EsmCwSettings.Setting s : E.settingsOf((Id) String.valueOf(offer.get('id')))) {
+            if (String.isNotBlank(s.defaultValue) || chosen.containsKey(s.code) || s.values.isEmpty()) continue;
+            if (vary != null && s.label.toLowerCase().contains(vary.toLowerCase())) continue;
+            List<Object> opts = new List<Object>();
+            for (String v : s.values) opts.add(new Map<String, Object>{ 'label' => v, 'value' => (String.isBlank(str(input.get('settingsText'))) ? '' : str(input.get('settingsText')) + '; ') + s.label + ' = ' + v });
+            return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'settings', 'prompt' => offer.get('name') + ' needs a ' + s.label + ' to be priced. Which one?', 'options' => opts } } };
+        }
+        return new Map<String, Object>{ 'ok' => true };
+    }
+
+    /* ================================================================== Price an offer */
+
+    Map<String, Object> price(String quoteId, Map<String, Object> input) {
+        Map<String, Object> offer = EsmHA_Offer.mapOf(input.get('offer')), settings = EsmHA_Offer.mapOf(input.get('settings'));
+        String hostId = host(quoteId);
+        Scratch s = new Scratch(hostId, offer);
+        s.setAll(EsmHA_Offer.mapOf(settings.get('chosen')), EsmHA_Offer.mapOf(settings.get('owner')), false);
+        String varyWords = str(input.get('vary'));
+        List<String> asked = listOf(input.get('values'));
+        List<Object> rows = new List<Object>();
+        String varyLabel = null;
+        if (varyWords != null && !asked.isEmpty()) {
+            Found f = s.findSetting(varyWords);
+            if (f == null) throw new EsmHarness.HarnessException(offer.get('name') + ' has no setting like "' + varyWords + '". Its settings: ' + String.join(s.labels(), ', ') + '.');
+            varyLabel = f.setting.label;
+            Boolean isTerm = isTerm(varyLabel);
+            Found t = isTerm ? null : s.findSetting('term');
+            for (String a : asked) {
+                String v = match(a, f.setting.values);
+                if (v == null) { rows.add(new Map<String, Object>{ 'option' => a, 'note' => 'not offered (' + String.join(f.setting.values, ', ') + ')' }); continue; }
+                s.set(f, v, true);
+                // contract value over the contract term: the value asked for when it is the term, else the offer's term
+                rows.add(s.row(v, isTerm ? months(v) : (t == null ? null : months(s.valueOf(t)))));
+            }
+        } else {
+            s.price();
+            Found t = s.findSetting('term');
+            String term = t == null ? null : s.valueOf(t);
+            rows.add(s.row(term == null ? 'With its settings' : term, months(term)));
+        }
+        List<Object> facts = new List<Object>{ 'Priced by ESM in a scratch working cart, then discarded: nothing was added to a quote' };
+        if (String.isBlank(quoteId)) facts.add(onPriceList(hostId));
+        if (!EsmHA_Offer.mapOf(settings.get('chosen')).isEmpty()) facts.add('Settings: ' + settings.get('label'));
+        facts.add('Other settings at their defaults: ' + s.defaultsText(varyLabel));
+        return new Map<String, Object>{ 'title' => offer.get('name') + (varyLabel == null ? '' : ' by ' + varyLabel), 'offer' => offer.get('name'), 'count' => rows.size(), 'rows' => rows, 'facts' => facts,
+            'next' => quoteId == null ? null : new Map<String, Object>{ 'label' => 'Add to this quote', 'ask' => 'Add ' + offer.get('name') + ' to the quote' } };
+    }
+
+    /* ================================================================== What if */
+
+    /** The try of Change a setting has priced the change in a working cart (the engine discards it): before and after, said as a what-if. */
+    Map<String, Object> whatIf(Map<String, Object> input) {
+        Map<String, Object> cart = EsmHA_Offer.mapOf(input.get('cart')), setting = EsmHA_Offer.mapOf(input.get('setting'));
+        if (cart.get('nothingToDo') == true) return new Map<String, Object>{ 'title' => String.valueOf(cart.get('title')).replace('Nothing to change: ', 'Already so: '), 'rows' => new List<Object>(), 'facts' => new List<Object>{ 'Nothing would change.' } };
+        Map<String, Object> chosen = EsmHA_Offer.mapOf(setting.get('chosen')), labels = EsmHA_Offer.mapOf(setting.get('labels'));
+        String code = chosen.isEmpty() ? null : new List<String>(chosen.keySet())[0];
+        String after = code == null ? null : String.valueOf(chosen.get(code)), label = code == null ? 'the setting' : String.valueOf(labels.get(code));
+        // what the lines have now (the first line that changes)
+        String before = null;
+        if (cart.get('targets') instanceof List<Object>) for (Object o : (List<Object>) cart.get('targets')) { Object b = EsmHA_Offer.mapOf(EsmHA_Offer.mapOf(o).get('before')).get(code); if (b != null) { before = String.valueOf(b); break; } }
+        Decimal mb = dec(cart.get('monthlyBefore')), ma = dec(cart.get('monthlyAfter')), ob = dec(cart.get('oneTimeBefore')), oa = dec(cart.get('oneTimeAfter'));
+        // contract value only over a contract term (the setting changed when it is the term)
+        Integer monB = isTerm(label) ? months(before) : null, monA = isTerm(label) ? months(after) : null;
+        List<Object> rows = new List<Object>{
+            new Map<String, Object>{ 'option' => 'Now' + (before == null ? '' : ': ' + before), 'monthly' => mb, 'oneTime' => ob, 'contractValue' => monB == null ? null : mb * monB + ob },
+            new Map<String, Object>{ 'option' => 'If ' + after, 'monthly' => ma, 'oneTime' => oa, 'contractValue' => monA == null ? null : ma * monA + oa } };
+        List<Object> facts = new List<Object>();
+        facts.add('Monthly ' + EsmHA_Offer.money(mb) + ' → ' + EsmHA_Offer.money(ma) + ' (' + signed(ma - mb) + pct(ma - mb, mb) + ')');
+        if (monB != null && monA != null) {
+            Decimal cb = mb * monB + ob, ca = ma * monA + oa;
+            facts.add('Contract value ' + EsmHA_Offer.money(cb) + ' → ' + EsmHA_Offer.money(ca) + ' (' + signed(ca - cb) + pct(ca - cb, cb) + ') over ' + monB + ' → ' + monA + ' months');
+        }
+        if (oa != ob) facts.add('One-time ' + EsmHA_Offer.money(ob) + ' → ' + EsmHA_Offer.money(oa));
+        if (cart.get('byRule') != null && Integer.valueOf(String.valueOf(cart.get('byRule'))) > 0) facts.add('ESM\'s rules would also change ' + cart.get('byRule') + ' related setting(s)');
+        facts.add('Worked out by ESM in a working cart and discarded: the quote has not changed');
+        return new Map<String, Object>{ 'title' => 'What if ' + label + ' were ' + after + ' on ' + cart.get('offer'), 'offer' => cart.get('offer'), 'rows' => rows, 'facts' => facts,
+            'monthlyDelta' => ma - mb, 'locations' => cart.get('locations'),
+            'next' => new Map<String, Object>{ 'label' => 'Apply this', 'capability' => 'Change_Setting', 'inputs' => new Map<String, Object>{ 'offer' => cart.get('offer'), 'setting' => label + ' = ' + after, 'sites' => input.get('sites') } } };
+    }
+
+    /* ================================================================== Compare offers */
+
+    Map<String, Object> compare(String quoteId, Map<String, Object> input) {
+        List<Object> offers = input.get('offers') instanceof List<Object> ? (List<Object>) input.get('offers') : new List<Object>();
+        String hostId = host(quoteId);
+        List<Map<String, Object>> cols = new List<Map<String, Object>>();
+        for (Object o : offers) {
+            Map<String, Object> offer = EsmHA_Offer.mapOf(o);
+            Scratch s = new Scratch(hostId, offer);
+            s.price();
+            Map<String, Object> col = s.row(String.valueOf(offer.get('name')), null);
+            col.put('settings', s.values());
+            col.put('includes', s.components());
+            cols.add(col);
+        }
+        // the settings of all of them, one row each; a difference is marked
+        List<String> keys = new List<String>();
+        for (Map<String, Object> c : cols) for (String k : ((Map<String, String>) c.get('settings')).keySet()) if (!keys.contains(k)) keys.add(k);
+        // laid out as the compare screen sellers know: Pricing, Service details, Contract, Included products, Details
+        List<Object> rows = new List<Object>();
+        rows.add(compareRow('Monthly', cols, 'monthly')); ((Map<String, Object>) rows[0]).put('section', 'Pricing');
+        rows.add(compareRow('One-time', cols, 'oneTime')); ((Map<String, Object>) rows[1]).put('section', 'Pricing');
+        List<Object> contract = new List<Object>(), service = new List<Object>();
+        for (String k : keys) {
+            if (HIDDEN.contains(k.toLowerCase())) continue;
+            Map<String, Object> r = new Map<String, Object>{ 'option' => k };
+            Set<String> seen = new Set<String>();
+            for (Integer i = 0; i < cols.size(); i++) { String v = ((Map<String, String>) cols[i].get('settings')).get(k); r.put('offer' + (i + 1), v == null ? '—' : v); seen.add(v); }
+            r.put('differs', seen.size() > 1);
+            Boolean isContract = isTerm(k) || k.toLowerCase().contains('contract') || k.toLowerCase().contains('payment') || k.toLowerCase().contains('charges') || k.toLowerCase().contains('delivery');
+            r.put('section', isContract ? 'Contract and installation' : 'Service details');
+            (isContract ? contract : service).add(r);
+        }
+        rows.addAll(service); rows.addAll(contract);
+        // each component on its own row: Included in one offer, not in another
+        List<String> parts = new List<String>();
+        for (Map<String, Object> c : cols) for (String p : (List<String>) c.get('includes')) if (!parts.contains(p)) parts.add(p);
+        for (String p : parts) {
+            Map<String, Object> r = new Map<String, Object>{ 'option' => p, 'section' => 'Included products' };
+            Set<Boolean> seen = new Set<Boolean>();
+            for (Integer i = 0; i < cols.size(); i++) { Boolean has = ((List<String>) cols[i].get('includes')).contains(p); r.put('offer' + (i + 1), has ? 'Included' : '—'); seen.add(has); }
+            r.put('differs', seen.size() > 1);
+            rows.add(r);
+        }
+        // the catalog's details of each offer
+        List<Id> ids = new List<Id>(); for (Object o : offers) ids.add((Id) String.valueOf(EsmHA_Offer.mapOf(o).get('id')));
+        Map<Id, Product2> prod = new Map<Id, Product2>([SELECT Id, ProductCode, Description, vlocity_cmt__SellingStartDate__c FROM Product2 WHERE Id IN :ids WITH USER_MODE]);
+        for (String d : new List<String>{ 'Product code', 'Selling start', 'Description' }) {
+            Map<String, Object> r = new Map<String, Object>{ 'option' => d, 'section' => 'Details' };
+            for (Integer i = 0; i < ids.size(); i++) {
+                Product2 p = prod.get(ids[i]);
+                Object v = p == null ? null : (d == 'Product code' ? (Object) p.ProductCode : d == 'Selling start' ? (Object) (p.vlocity_cmt__SellingStartDate__c == null ? null : p.vlocity_cmt__SellingStartDate__c.formatGmt('d MMM yyyy')) : (Object) (p.Description == null ? null : p.Description.abbreviate(160)));
+                r.put('offer' + (i + 1), v == null ? '—' : String.valueOf(v));
+            }
+            rows.add(r);
+        }
+        List<String> names = new List<String>(); for (Map<String, Object> c : cols) names.add(String.valueOf(c.get('option')));
+        List<Object> adds = new List<Object>();
+        for (String n : names) adds.add(new Map<String, Object>{ 'offer' => n, 'label' => 'Add to this quote', 'ask' => 'Add ' + n + ' to the quote' });
+        Integer differ = 0; for (Object r : rows) if (EsmHA_Offer.mapOf(r).get('differs') == true) differ++;
+        return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · '), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
+            'adds' => quoteId == null ? null : adds,
+            'facts' => new List<Object>{ 'Each priced by ESM with its default settings in a scratch working cart, then discarded: nothing was added to a quote', differ + ' difference' + (differ == 1 ? '' : 's'), String.isBlank(quoteId) ? onPriceList(hostId) : null } };
+    }
+    static String onPriceList(String hostId) {
+        for (Quote q : [SELECT Name, Pricebook2.Name FROM Quote WHERE Id = :hostId WITH USER_MODE]) return 'Priced on the price list of ' + q.Name + (q.Pricebook2 == null ? '' : ' (' + q.Pricebook2.Name + ')') + ': open a quote to price on its own';
+        return null;
+    }
+    /** Settings that mean nothing to a seller, left out of a comparison. */
+    static final Set<String> HIDDEN = new Set<String>{ 'tangible' };
+    static Map<String, Object> compareRow(String label, List<Map<String, Object>> cols, String key) {
+        Map<String, Object> r = new Map<String, Object>{ 'option' => label };
+        Set<String> seen = new Set<String>();
+        for (Integer i = 0; i < cols.size(); i++) { Object v = cols[i].get(key); r.put('offer' + (i + 1), v == null ? '—' : EsmHA_Offer.money(dec(v))); seen.add(String.valueOf(v)); }
+        r.put('differs', seen.size() > 1);
+        return r;
+    }
+
+
+    /* ================================================================== Compare templates */
+
+    /** Several cart templates from words: each found among the approved templates for the quote's price list, or a question. */
+    Map<String, Object> templates(String quoteId, Map<String, Object> input) {
+        String hostId = host(quoteId);
+        List<Map<String, Object>> all = E.templates(hostId, null);
+        List<String> names = new List<String>(); for (Map<String, Object> t : all) names.add(String.valueOf(t.get('name')));
+        List<String> words = new List<String>();
+        // whole template names first (a name may itself contain "and" or a dash), longest first; then what is left, split
+        String rest = ' ' + String.valueOf(input.get('templates') == null ? '' : input.get('templates')) + ' ';
+        List<String> byLength = new List<String>(names);
+        for (Integer i = 0; i < byLength.size(); i++) for (Integer j = i + 1; j < byLength.size(); j++) if (byLength[j].length() > byLength[i].length()) { String x = byLength[i]; byLength[i] = byLength[j]; byLength[j] = x; }
+        for (String n : byLength) { Integer at = rest.toLowerCase().indexOf(n.toLowerCase()); if (at >= 0 && !words.contains(n)) { words.add(n); rest = rest.substring(0, at) + ' , ' + rest.substring(at + n.length()); } }
+        rest = rest.replaceAll('(?i)\\b(compare|templates?|the|cart)\\b', ' ');
+        // in the order the person named them
+        String said = String.valueOf(input.get('templates') == null ? '' : input.get('templates')).toLowerCase();
+        for (Integer i = 0; i < words.size(); i++) for (Integer j = i + 1; j < words.size(); j++) if (said.indexOf(words[j].toLowerCase()) >= 0 && said.indexOf(words[j].toLowerCase()) < said.indexOf(words[i].toLowerCase())) { String x = words[i]; words[i] = words[j]; words[j] = x; }
+        if (words.size() < 2) for (String w : rest.split('\\s*(,|;|\\band\\b|\\bvs\\.?\\b|\\bversus\\b|\\bwith\\b)\\s*'))
+            if (String.isNotBlank(w) && w.trim().length() > 2 && Pattern.matches('.*[A-Za-z].*', w.trim()) && !Pattern.matches('(?i)(the )?(two|2|three|3|both)?( cart)? templates?', w.trim())) words.add(w.trim());
+        if (words.size() < 2) return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Add', 'input' => 'templates',
+            'prompt' => 'Which templates should be compared? Name two or three: ' + String.join(names, ', ') + '.', 'options' => new List<Object>() } } };
+        List<Object> found = new List<Object>();
+        for (String w : words) {
+            Map<String, Object> hit = null; List<Map<String, Object>> near = new List<Map<String, Object>>();
+            for (Map<String, Object> t : all) {
+                String n = String.valueOf(t.get('name'));
+                if (n.equalsIgnoreCase(w)) hit = t; else if (n.toLowerCase().contains(w.toLowerCase()) || w.toLowerCase().contains(n.toLowerCase())) near.add(t);
+            }
+            if (hit == null && near.size() == 1) hit = near[0];
+            if (hit == null) {
+                List<Object> opts = new List<Object>();
+                for (Map<String, Object> t : (near.isEmpty() ? all : near)) opts.add(new Map<String, Object>{ 'label' => t.get('name'), 'value' => String.valueOf(input.get('templates')).replace(w, String.valueOf(t.get('name'))) });
+                return new Map<String, Object>{ 'questions' => new List<Object>{ new Map<String, Object>{ 'kind' => 'Clarify', 'input' => 'templates', 'prompt' => 'Which template is "' + w + '"?', 'options' => opts } } };
+            }
+            found.add(new Map<String, Object>{ 'id' => hit.get('id'), 'name' => hit.get('name') });
+            if (found.size() == 3) break;
+        }
+        return new Map<String, Object>{ 'templates' => found };
+    }
+
+    /** The templates side by side, as the compare screen: totals, what each contains with its prices, the settings, and the details. */
+    Map<String, Object> compareTemplates(String quoteId, Map<String, Object> input) {
+        List<Object> picked = input.get('templates') instanceof List<Object> ? (List<Object>) input.get('templates') : new List<Object>();
+        Map<String, Map<String, Object>> byId = new Map<String, Map<String, Object>>();
+        for (Map<String, Object> t : E.templates(host(quoteId), null)) byId.put(String.valueOf(t.get('id')), t);
+        List<Map<String, Object>> cols = new List<Map<String, Object>>();
+        for (Object o : picked) { Map<String, Object> t = byId.get(String.valueOf(EsmHA_Offer.mapOf(o).get('id'))); if (t != null) cols.add(t); }
+        if (cols.size() < 2) throw new EsmHarness.HarnessException('Two templates are needed to compare.');
+        List<Object> rows = new List<Object>();
+        rows.add(tRow('Monthly total', 'Pricing', cols, 'recurring', true));
+        rows.add(tRow('One-time total', 'Pricing', cols, 'oneTime', true));
+        // every product in any of them: in it (with quantity and price) or not
+        List<String> products = new List<String>(); Map<String, Map<String, Object>> lineOf = new Map<String, Map<String, Object>>();
+        for (Integer i = 0; i < cols.size(); i++) for (Object l : listOrEmpty(cols[i].get('products'))) {
+            Map<String, Object> m = EsmHA_Offer.mapOf(l); String n = String.valueOf(m.get('name'));
+            if (!products.contains(n)) products.add(n);
+            lineOf.put(i + '|' + n, m);
+        }
+        Map<String, Object> count = new Map<String, Object>{ 'option' => 'Products', 'section' => 'Pricing' }; Set<Integer> counts = new Set<Integer>();
+        for (Integer i = 0; i < cols.size(); i++) { Integer n = listOrEmpty(cols[i].get('products')).size(); count.put('offer' + (i + 1), String.valueOf(n)); counts.add(n); }
+        count.put('differs', counts.size() > 1); rows.add(count);
+        List<String> settings = new List<String>();
+        for (String n : products) {
+            Map<String, Object> r = new Map<String, Object>{ 'option' => n, 'section' => 'What it contains' }; Set<String> seen = new Set<String>();
+            for (Integer i = 0; i < cols.size(); i++) {
+                Map<String, Object> m = lineOf.get(i + '|' + n);
+                String v = m == null ? '—' : 'Included' + (dec(m.get('quantity')) > 1 ? ' ×' + dec(m.get('quantity')).stripTrailingZeros() : '') + ' · ' + EsmHA_Offer.money(dec(m.get('recurring'))) + '/mo' + (dec(m.get('oneTime')) > 0 ? ' · ' + EsmHA_Offer.money(dec(m.get('oneTime'))) + ' one-time' : '');
+                r.put('offer' + (i + 1), v); seen.add(v);
+                if (m != null) for (Object op : listOrEmpty(m.get('options'))) { String lab = String.valueOf(EsmHA_Offer.mapOf(op).get('label')); if (!HIDDEN.contains(lab.toLowerCase()) && !settings.contains(lab)) settings.add(lab); }
+            }
+            r.put('differs', seen.size() > 1); rows.add(r);
+        }
+        for (String lab : settings) {
+            if (rows.size() > 60) break;
+            // the same setting across each template's products (speed, term, calling plan...), the values it has in each
+            Map<String, Object> r = new Map<String, Object>{ 'option' => lab, 'section' => 'Settings' }; Set<String> seen = new Set<String>();
+            for (Integer i = 0; i < cols.size(); i++) {
+                List<String> vs = new List<String>();
+                for (Object l : listOrEmpty(cols[i].get('products'))) for (Object op : listOrEmpty(EsmHA_Offer.mapOf(l).get('options'))) {
+                    Map<String, Object> o = EsmHA_Offer.mapOf(op);
+                    if (String.valueOf(o.get('label')) == lab && o.get('value') != null && !vs.contains(String.valueOf(o.get('value')))) vs.add(String.valueOf(o.get('value')));
+                }
+                String v = vs.isEmpty() ? '—' : String.join(vs, ' / ');
+                r.put('offer' + (i + 1), v); seen.add(v);
+            }
+            r.put('differs', seen.size() > 1); rows.add(r);
+        }
+        for (String d : new List<String>{ 'Category', 'Description', 'Promotions' }) {
+            Map<String, Object> r = new Map<String, Object>{ 'option' => d, 'section' => 'Details' };
+            for (Integer i = 0; i < cols.size(); i++) {
+                Object v = d == 'Category' ? cols[i].get('category') : d == 'Description' ? cols[i].get('description') : null;
+                if (d == 'Promotions') { List<String> ps = new List<String>(); for (Object p : listOrEmpty(cols[i].get('promotions'))) ps.add(String.valueOf(p instanceof Map<String, Object> ? EsmHA_Offer.mapOf(p).get('name') : p)); v = ps.isEmpty() ? null : String.join(ps, ', '); }
+                r.put('offer' + (i + 1), v == null || String.isBlank(String.valueOf(v)) ? '—' : String.valueOf(v));
+            }
+            rows.add(r);
+        }
+        List<String> names = new List<String>(); for (Map<String, Object> c : cols) names.add(String.valueOf(c.get('name')));
+        List<Object> adds = new List<Object>();
+        for (String n : names) adds.add(new Map<String, Object>{ 'offer' => n, 'label' => 'Apply to this quote', 'capability' => 'Apply_Template', 'inputs' => new Map<String, Object>{ 'template' => n } });
+        Integer differ = 0; for (Object r : rows) if (EsmHA_Offer.mapOf(r).get('differs') == true) differ++;
+        Decimal m0 = dec(cols[0].get('recurring')), m1 = dec(cols[1].get('recurring')), o0 = dec(cols[0].get('oneTime')), o1 = dec(cols[1].get('oneTime'));
+        List<Object> facts = new List<Object>{
+            names[0] + ' is ' + EsmHA_Offer.money((m0 - m1).abs()) + ' a month ' + (m0 >= m1 ? 'more' : 'less') + ' than ' + names[1] + ', and ' + EsmHA_Offer.money((o0 - o1).abs()) + ' one-time ' + (o0 >= o1 ? 'more' : 'less'),
+            'Template prices per location, as approved; ESM reprices them on a quote with its promotions and discounts',
+            differ + ' difference' + (differ == 1 ? '' : 's') };
+        return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · '), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
+            'adds' => String.isBlank(quoteId) ? null : adds, 'facts' => facts };
+    }
+    static Map<String, Object> tRow(String label, String section, List<Map<String, Object>> cols, String key, Boolean money) {
+        Map<String, Object> r = new Map<String, Object>{ 'option' => label, 'section' => section }; Set<String> seen = new Set<String>();
+        for (Integer i = 0; i < cols.size(); i++) { String v = EsmHA_Offer.money(dec(cols[i].get(key))); r.put('offer' + (i + 1), v); seen.add(v); }
+        r.put('differs', seen.size() > 1);
+        return r;
+    }
+    static List<Object> listOrEmpty(Object o) { return o instanceof List<Object> ? (List<Object>) o : new List<Object>(); }
+
+    /* ================================================================== the scratch working cart */
+
+    /** Where a scratch working cart is opened: the quote asked about, or (on My day) the person's latest quote that can still change. */
+    public static String host(String quoteId) {
+        if (String.isNotBlank(quoteId)) return quoteId;
+        for (Quote q : [SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :UserInfo.getUserId() AND Status = 'Draft'
+                        AND Id NOT IN (SELECT vlocity_cmt__QuoteId__c FROM Order WHERE vlocity_cmt__QuoteId__c != null) WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 1]) return q.Id;
+        throw new EsmHarness.HarnessException('Open a quote first: ESM prices on a quote\'s price list.');
+    }
+
+    class Found { EsmCwSettings.Setting setting; String lineId; }
+
+    /** One offer in a scratch working cart: set settings, price, read the totals, the settings and the components. */
+    class Scratch {
+        String cartId, rootId; Map<String, Object> offer;
+        Map<String, String> lineOfProduct = new Map<String, String>();
+        Scratch(String hostId, Map<String, Object> offer) {
+            this.offer = offer;
+            // the offer on the host quote's price list (on My day the offer was found without a quote)
+            String pbe = offer.get('pricebookEntryId') == null ? null : String.valueOf(offer.get('pricebookEntryId'));
+            for (Quote h : [SELECT Pricebook2Id FROM Quote WHERE Id = :hostId WITH USER_MODE])
+                for (PricebookEntry e : [SELECT Id FROM PricebookEntry WHERE Product2Id = :String.valueOf(offer.get('id')) AND Pricebook2Id = :h.Pricebook2Id AND IsActive = true WITH USER_MODE LIMIT 1]) pbe = e.Id;
+            if (pbe == null) throw new EsmHarness.HarnessException(offer.get('name') + ' is not on the quote\'s price list.');
+            cartId = E.createWorkingCart(hostId);
+            EsmHarness.track(cartId);
+            E.addProduct(cartId, pbe, false);
+            for (QuoteLineItem l : [SELECT Id, Product2Id, vlocity_cmt__ParentItemId__c FROM QuoteLineItem WHERE QuoteId = :cartId WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 500]) {
+                if (l.vlocity_cmt__ParentItemId__c == null && rootId == null) rootId = l.Id;
+                if (!lineOfProduct.containsKey(String.valueOf(l.Product2Id))) lineOfProduct.put(String.valueOf(l.Product2Id), l.Id);
+            }
+            if (rootId == null) throw new EsmHarness.HarnessException('ESM did not add ' + offer.get('name') + ' to a working cart.');
+        }
+        void setAll(Map<String, Object> chosen, Map<String, Object> owner, Boolean priceAtEnd) {
+            List<String> codes = new List<String>(chosen.keySet());
+            for (Integer i = 0; i < codes.size(); i++) {
+                String line = lineOfProduct.get(String.valueOf(owner.get(codes[i])));
+                E.setBundleAttribute(cartId, rootId, line == null ? rootId : line, codes[i], String.valueOf(chosen.get(codes[i])), priceAtEnd && i == codes.size() - 1);
+            }
+        }
+        void price() { E.priceCart(cartId); }
+        /** The setting asked about, on the offer or one of its components. */
+        Found findSetting(String words) {
+            String w = words.toLowerCase().replace('commitment', 'term').replace('period', 'term');
+            for (String pid : lineOfProduct.keySet()) for (EsmCwSettings.Setting st : E.settingsOf((Id) pid))
+                if (st.label.toLowerCase().contains(w) || w.contains(st.label.toLowerCase()) || (w.contains('term') && st.label.toLowerCase().contains('term'))) { Found f = new Found(); f.setting = st; f.lineId = lineOfProduct.get(pid); return f; }
+            return null;
+        }
+        void set(Found f, String value, Boolean doPrice) { E.setBundleAttribute(cartId, rootId, f.lineId, f.setting.code, value, doPrice); }
+        String valueOf(Found f) { return values().get(f.setting.label); }
+        Map<String, Object> row(String option, Integer months) {
+            Decimal m = 0, o = 0;
+            for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { m += dec(l.vlocity_cmt__EffectiveRecurringTotal__c); o += dec(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
+            return new Map<String, Object>{ 'option' => option, 'monthly' => m, 'oneTime' => o, 'contractValue' => months == null || months == 0 ? null : m * months + o };
+        }
+        /** Every visible setting with its value now, by label (the offer's and its components'). */
+        Map<String, String> values() {
+            Map<String, String> out = new Map<String, String>();
+            Map<String, String> labelOf = new Map<String, String>();
+            for (String pid : lineOfProduct.keySet()) for (EsmCwSettings.Setting st : E.settingsOf((Id) pid)) labelOf.put(st.code, st.label);
+            for (QuoteLineItem l : [SELECT vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :cartId WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 500]) {
+                if (String.isBlank(l.vlocity_cmt__AttributeSelectedValues__c)) continue;
+                Map<String, Object> vals = (Map<String, Object>) JSON.deserializeUntyped(l.vlocity_cmt__AttributeSelectedValues__c);
+                for (String k : vals.keySet()) if (labelOf.containsKey(k) && vals.get(k) != null && !out.containsKey(labelOf.get(k))) out.put(labelOf.get(k), String.valueOf(vals.get(k)));
+            }
+            return out;
+        }
+        List<String> labels() { return new List<String>(values().keySet()); }
+        String defaultsText(String except) {
+            List<String> parts = new List<String>();
+            Map<String, String> v = values();
+            for (String k : v.keySet()) if (k != except && !HIDDEN.contains(k.toLowerCase())) parts.add(k + ' ' + v.get(k));
+            return parts.isEmpty() ? 'none' : String.join(parts, ', ');
+        }
+        /** The components ESM put in the bundle (included by default). */
+        List<String> components() {
+            List<String> out = new List<String>();
+            for (QuoteLineItem l : [SELECT Product2.Name FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c != null WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 50])
+                if (!out.contains(l.Product2.Name)) out.add(l.Product2.Name);
+            return out;
+        }
+    }
+
+    /* ================================================================== helpers */
+
+    static Boolean isTerm(String label) { return label != null && (label.toLowerCase().contains('term') || label.toLowerCase().contains('commitment')) && !label.toLowerCase().contains('licence'); }
+    /** The allowed value meant: the same words, or the same length of time ("5 years" = "60 months", "24" = "24 months"). */
+    @TestVisible static String match(String asked, List<String> allowed) {
+        String a = asked.trim();
+        for (String v : allowed) if (v.equalsIgnoreCase(a) || v.deleteWhitespace().equalsIgnoreCase(a.deleteWhitespace())) return v;
+        Integer m = months(a);
+        if (m != null) for (String v : allowed) if (months(v) == m) return v;
+        for (String v : allowed) if (v.toLowerCase().startsWith(a.toLowerCase())) return v;
+        return null;
+    }
+    /** A length of time in months: "36 months" 36, "3 Years" 36, "1 year" 12, "Month-to-Month" 1, a bare number of months; else null. */
+    @TestVisible static Integer months(String v) {
+        if (String.isBlank(v)) return null;
+        String s = v.toLowerCase().trim();
+        if (s.contains('month-to-month') || s.contains('month to month')) return 1;
+        Matcher mt = Pattern.compile('(\\d+(?:\\.\\d+)?)\\s*(year|yr|y\\b|month|mo|m\\b)?').matcher(s);
+        if (!mt.find()) return null;
+        Decimal n = Decimal.valueOf(mt.group(1));
+        String unit = mt.group(2);
+        if (unit != null && (unit.startsWith('y'))) return (n * 12).intValue();
+        if (unit != null) return n.intValue();
+        return s.contains('year') ? (n * 12).intValue() : n.intValue();
+    }
+    static List<String> listOf(Object o) {
+        List<String> out = new List<String>();
+        if (o instanceof List<Object>) { for (Object x : (List<Object>) o) if (x != null && String.isNotBlank(String.valueOf(x))) out.add(String.valueOf(x).trim()); return out; }
+        if (o == null) return out;
+        for (String x : String.valueOf(o).split('\\s*(,|;|\\band\\b|\\bor\\b|\\bvs\\.?\\b|\\bversus\\b)\\s*')) if (String.isNotBlank(x)) out.add(x.trim());
+        // "24, 36 and 48 months": the unit said once is meant for each
+        if (out.size() > 1) {
+            String last = out[out.size() - 1];
+            String unit = last.replaceAll('^[\\d.\\s]+', '').trim();
+            if (String.isNotBlank(unit)) for (Integer i = 0; i < out.size() - 1; i++) if (out[i].isNumeric()) out[i] = out[i] + ' ' + unit;
+        }
+        return out;
+    }
+    static Decimal dec(Object o) { return o == null ? 0 : (o instanceof Decimal ? (Decimal) o : Decimal.valueOf(String.valueOf(o))); }
+    static String str(Object o) { return o == null || String.isBlank(String.valueOf(o)) ? null : String.valueOf(o); }
+    static String signed(Decimal d) { return (d >= 0 ? '+' : '') + EsmHA_Offer.money(d); }
+    static String pct(Decimal d, Decimal base) { return base == null || base == 0 ? '' : ', ' + (d >= 0 ? '+' : '') + (d * 100 / base).setScale(1) + '%'; }
+}

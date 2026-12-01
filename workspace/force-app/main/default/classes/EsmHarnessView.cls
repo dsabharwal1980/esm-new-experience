@@ -24,9 +24,14 @@ public with sharing class EsmHarnessView {
         c.title = str(r.get('label'));
         c.subtitle = quoteName(quoteId);
         if (r.get('status') == 'Question') { questions(c, (List<Object>) r.get('questions'), str(r.get('label'))); link(c, quoteId, null, 'secondary'); return done(c); }
+        // a worked-out answer still with ESM, or one ESM could not work out
+        if (r.get('status') == 'Preparing') { badge(c, 'ESM is working it out', 'info'); return done(c); }
+        if (r.get('status') == 'Failed') { badge(c, 'Not worked out', 'error'); note(c, str(r.get('message'))); return done(c); }
         Object data = r.get('data');
         if (data instanceof Map<String, Object>) {
             Map<String, Object> d = (Map<String, Object>) data;
+            // an answer ESM worked out (price, what-if, compare) is shown as its own table: the card only titles it
+            if (d.get('rows') instanceof List<Object> && d.get('facts') instanceof List<Object> && d.get('title') != null) { c.title = str(d.get('title')); return done(c); }
             if (d.get('count') != null && !c.title.endsWith('?')) c.title = c.title + ': ' + d.get('count');
             // cart templates are the approved catalogue, not something on this quote: say so, and that one can be applied to it
             if (str(r.get('capability')) == 'Find_Templates') { c.title = 'Approved cart templates' + (d.get('count') == null ? '' : ': ' + d.get('count')); c.subtitle = 'From the catalogue' + (String.isBlank(quoteName(quoteId)) ? '' : ' · apply one to ' + quoteName(quoteId)); }

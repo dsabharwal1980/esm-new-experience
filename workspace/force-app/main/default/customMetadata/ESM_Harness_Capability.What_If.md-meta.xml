@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>What if</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">What would happen if a setting of an offer on the quote changed (for example the contract term to 60 months): ESM works the change out in a working cart with its rules and prices, and the answer gives the monthly, one-time and contract value before and after. Nothing on the quote changes; Apply this prepares the real change.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Read</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "required": true, "description": "Offer on the quote"}, {"name": "setting", "type": "text", "required": true, "description": "\"Setting = value\", for example \"Contract term = 60 months\""}, {"name": "sites", "type": "text", "description": "Which sites; empty for every line of the offer"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "offer", "input": {"offer": "${inputs.offer}", "onQuote": true}, "output": "offer", "label": "Find the offer on the quote"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "sites", "input": {"sites": "${inputs.sites}"}, "output": "sites", "label": "Find the sites", "when": "${inputs.sites}"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Edit", "op": "lines", "input": {"offer": "${offer}", "sites": "${sites}"}, "output": "lines", "label": "Find the lines"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Edit", "op": "components", "input": {"lines": "${lines}", "offerId": "${offer.id}"}, "output": "components", "label": "Find the bundle components"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Ground", "op": "setting", "input": {"productIds": "${components.productIds}", "setting": "${inputs.setting}"}, "output": "setting", "label": "Check the setting and value"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Edit", "op": "prepare", "input": {"lines": "${lines}", "setting": "${setting}", "offer": "${offer}"}, "output": "cart", "label": "ESM working cart, rules and price"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "whatIf", "input": {"cart": "${cart}", "setting": "${setting}", "sites": "${inputs.sites}"}, "output": "data", "label": "Before and after"}]</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">48</value>
+    </values>
+</CustomMetadata>

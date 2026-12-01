@@ -33,6 +33,15 @@ type Props = {
 /** An answer in a few lines for the narrow panel: what it is, its key figures, the first items; in full on the canvas. */
 function summaryOf(a: Answer): { title: string; lines: string[] } {
   const c = a.card; const lines: string[] = [];
+  // a worked-out answer (price, what-if, compare): its facts, or ESM still working it out
+  const d = a.result?.data as { title?: string; facts?: string[]; rows?: { option?: string; monthly?: number; differs?: boolean }[] } | undefined;
+  if (a.result?.status === 'Preparing') return { title: c.title, lines: ['ESM is working it out…'] };
+  if (!['Question', 'Failed'].includes(a.result?.status ?? '') && d && Array.isArray(d.rows) && Array.isArray(d.facts)) {
+    const eur = (v?: number) => (typeof v === 'number' ? new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(v) : '');
+    const priced = d.rows.filter((r) => typeof r.monthly === 'number').slice(0, 4).map((r) => `${r.option}: ${eur(r.monthly)} a month`);
+    const diffs = d.rows.filter((r) => r.differs === true).slice(0, 4).map((r) => { const x = r as Record<string, unknown>; return `${x.option}: ${[x.offer1, x.offer2, x.offer3].filter(Boolean).join(' vs ')}`; });
+    return { title: d.title ?? c.title, lines: [...(priced.length ? priced : diffs), ...d.facts.slice(0, 2)] };
+  }
   if (c.hasComparison) lines.push(`Now ${c.nowRecurring} → after ${c.afterRecurring}`);
   if (c.hasStats) lines.push((c.stats ?? []).slice(0, 3).map((x) => `${x.label} ${x.value}`).join(' · '));
   if (c.hasItems && (c.items ?? []).length) {

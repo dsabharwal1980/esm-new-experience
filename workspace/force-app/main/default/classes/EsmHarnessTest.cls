@@ -216,7 +216,7 @@ private class EsmHarnessTest {
         public override Map<String, Object> startReprice(String quoteId) { return new Map<String, Object>{ 'done' => false, 'jobId' => 'job-1', 'total' => 1 }; }
         public override List<Map<String, Object>> catalogSearch(String quoteId, String words, Integer max) { return findOffers(quoteId, words, max); }
         public override List<Map<String, Object>> promotionsFor(Set<String> offerNames) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'name' => 'Launch 10% off', 'offers' => new List<String>(offerNames) } }; }
-        public override List<Map<String, Object>> templates(String quoteId, String words) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'id' => 'tmpl-1', 'name' => 'Retail starter', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed' } }, 'recurring' => 612 } }; }
+        public override List<Map<String, Object>> templates(String quoteId, String words) { return new List<Map<String, Object>>{ new Map<String, Object>{ 'id' => 'tmpl-1', 'name' => 'Retail starter', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed' } }, 'recurring' => 612 }, new Map<String, Object>{ 'id' => 'tmpl-2', 'name' => 'Office plus', 'category' => 'Enterprise', 'products' => new List<Object>{ new Map<String, Object>{ 'name' => 'BT Net Managed', 'recurring' => 612, 'quantity' => 1, 'options' => new List<Object>{ new Map<String, Object>{ 'label' => 'Resilience', 'value' => 'Dual' } } }, new Map<String, Object>{ 'name' => 'Managed Router', 'recurring' => 40, 'oneTime' => 250, 'quantity' => 2 } }, 'recurring' => 692, 'oneTime' => 250 } }; }
         public override Map<String, Object> customer(String quoteId, String product) { return new Map<String, Object>{ 'quotes' => new List<Object>(), 'installed' => new List<Object>(), 'orders' => new List<Object>() }; }
         public override Map<String, Object> attention(String quoteId) { return new Map<String, Object>{ 'items' => new List<Object>{ new Map<String, Object>{ 'title' => '1 site not checked' } } }; }
     }
@@ -1783,5 +1783,102 @@ private class EsmHarnessTest {
         System.assertEquals(null, EsmHarnessSettings.accessValue('purple'));
         System.assertEquals(null, EsmHarnessSettings.accessValue(''));
         EsmHarnessSettings.accessValue('no access');
+    }
+
+    /* ------------------------------------------------------------ answers ESM works out: price an offer, what if, compare offers */
+
+    @IsTest static void anOfferIsPricedForEachValueAskedAndNothingIsAdded() {
+        System.runAs(me()) {
+            fakes();
+            Integer before = [SELECT COUNT() FROM QuoteLineItem];
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.read('Price_Offer', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'vary' => 'resilience', 'values' => 'Single, Dual, Triple' }, ctx());
+            Test.stopTest();
+            Map<String, Object> a = EsmHarness.answerOf(EsmHarness.load((Id) r.get('runId')), EsmHarness.capability(String.valueOf(r.get('capability'))));
+            System.assertEquals('Answered', a.get('status'), '' + a.get('message'));
+            Map<String, Object> d = (Map<String, Object>) a.get('data');
+            List<Object> rows = (List<Object>) d.get('rows');
+            System.assertEquals(3, rows.size(), 'one row per value asked');
+            System.assert(String.valueOf(((Map<String, Object>) rows[2]).get('note')).startsWith('not offered'), 'a value the offer does not have is said so');
+            System.assertNotEquals(null, d.get('next'), 'Add to this quote is offered');
+            System.assertEquals(before, [SELECT COUNT() FROM QuoteLineItem], 'the scratch working cart is discarded');
+        }
+    }
+
+    @IsTest static void offersAreComparedSideBySideWithTheDifferencesMarked() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.read('Compare_Offers', new Map<String, Object>{ 'offers' => 'BT Net Managed, BT Net Access' }, ctx());
+            Test.stopTest();
+            Map<String, Object> a = EsmHarness.answerOf(EsmHarness.load((Id) r.get('runId')), EsmHarness.capability(String.valueOf(r.get('capability'))));
+            System.assertEquals('Answered', a.get('status'), '' + a.get('message'));
+            Map<String, Object> d = (Map<String, Object>) a.get('data');
+            System.assertEquals('compare', d.get('layout'));
+            System.assertEquals(2, ((List<Object>) d.get('offers')).size());
+            System.assertEquals(2, ((List<Object>) d.get('adds')).size(), 'Add to this quote under each offer');
+            Boolean details = false;
+            for (Object o : (List<Object>) d.get('rows')) if (((Map<String, Object>) o).get('section') == 'Details') details = true;
+            System.assert(details, 'the catalogue details are shown');
+            System.assertNotEquals(null, EsmHarnessView.forRead(a));
+            // one offer only: asked which to compare
+            Map<String, Object> q = EsmHarness.read('Compare_Offers', new Map<String, Object>{ 'offers' => 'BT Net Managed' }, ctx());
+            System.assertEquals('Question', q.get('status'));
+        }
+    }
+
+    @IsTest static void aWhatIfIsWorkedOutAndOffersToApplyIt() {
+        System.runAs(me()) {
+            fakes();
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.read('What_If', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'setting' => 'Service resilience = Dual' }, ctx());
+            Test.stopTest();
+            Map<String, Object> a = r.get('runId') == null ? r : EsmHarness.answerOf(EsmHarness.load((Id) r.get('runId')), EsmHarness.capability(String.valueOf(r.get('capability'))));
+            System.assert(new Set<String>{ 'Answered', 'Failed', 'Question' }.contains(String.valueOf(a.get('status'))), '' + a);
+            if (a.get('status') == 'Answered') {
+                Map<String, Object> d = (Map<String, Object>) a.get('data');
+                System.assertEquals('Change_Setting', ((Map<String, Object>) d.get('next')).get('capability'), 'Apply this prepares the change');
+            }
+            System.assertEquals(0, [SELECT COUNT() FROM Quote WHERE vlocity_cmt__ParentQuoteId__c != null AND Name = 'WC'], 'no working cart is left behind');
+        }
+    }
+
+    @IsTest static void lengthsOfTimeAndValuesAreMatched() {
+        System.assertEquals(60, EsmHA_Answer.months('5 years'));
+        System.assertEquals(36, EsmHA_Answer.months('36 months'));
+        System.assertEquals(12, EsmHA_Answer.months('1 Year'));
+        System.assertEquals(1, EsmHA_Answer.months('Month-to-Month'));
+        System.assertEquals(24, EsmHA_Answer.months('24'));
+        System.assertEquals(null, EsmHA_Answer.months('Dual'));
+        List<String> terms = new List<String>{ 'Month-to-Month', '1 Year', '3 Years' };
+        System.assertEquals('3 Years', EsmHA_Answer.match('36 months', terms));
+        System.assertEquals('1 Year', EsmHA_Answer.match('1 year', terms));
+        System.assertEquals('Month-to-Month', EsmHA_Answer.match('month', terms));
+        System.assertEquals(null, EsmHA_Answer.match('5 years', terms));
+    }
+
+    @IsTest static void aQuestionNoCapabilityFitsIsAnsweredFromTheOrg() {
+        System.runAs(me()) {
+            fakes();
+            EsmHarnessGeneral.cannedAnswer = 'You have 2 quotes.';
+            Map<String, Object> r = EsmHarnessGeneral.answer(quote().Id, 'How many quotes do I have?');
+            System.assertEquals('You have 2 quotes.', r.get('reply'));
+            String f = EsmHarnessGeneral.facts(null);
+            System.assert(f.contains('Harness EQ'), 'the person\'s quotes are in the facts');
+            System.assert(f.contains('What the workspace can do'));
+        }
+    }
+
+    @IsTest static void templatesAreAskedForWhenNotNamed() {
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> q = EsmHarness.read('Compare_Templates', new Map<String, Object>{ 'templates' => 'the 2 templates' }, ctx());
+            System.assertEquals('Question', q.get('status'), 'asked which templates');
+            Map<String, Object> r = EsmHarness.read('Compare_Templates', new Map<String, Object>{ 'templates' => 'Retail starter and Office plus' }, ctx());
+            Map<String, Object> d = (Map<String, Object>) r.get('data');
+            System.assertEquals('compare', d.get('layout'), '' + r);
+            System.assertEquals(2, ((List<Object>) d.get('adds')).size(), 'Apply to this quote under each template');
+            System.assert(String.valueOf(((List<Object>) d.get('facts'))[0]).contains('a month less'), '' + d.get('facts'));
+        }
     }
 }

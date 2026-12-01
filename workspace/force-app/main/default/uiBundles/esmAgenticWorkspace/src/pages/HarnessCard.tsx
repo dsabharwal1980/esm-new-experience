@@ -3,6 +3,7 @@ import { AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Exter
 import type { Answer, Option } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { Card, btn } from './ui';
+import AnswerTable, { isAnswerData } from './AnswerTable';
 
 /**
  * One harness result, in the same Lightning style as ESM New Experience: a card with an icon tile, the answer first, the money before
@@ -35,6 +36,8 @@ type Props = {
   onChange?: () => void;
   /** A prepared change that added an offer: open its working cart to change anything there */
   onOpenInCart?: () => void;
+  /** A worked-out answer's next step (Add to this quote, Apply this): asked in the assistant, or prepared as a change */
+  onNext?: (n: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }) => void;
 };
 
 // catalogue lists whose rows can be applied to the open quote, and the change each row prepares
@@ -55,7 +58,7 @@ const box: Record<string, { cls: string; icon: LucideIcon }> = {
   info: { cls: 'border-blue-200 bg-blue-50 text-blue-900', icon: Info },
 };
 
-export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, compact, saveAs, artifacts }: Props) {
+export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard, onUndo, onSave, onUseRow, onManageDiscounts, onEditLine, onPrepareAgain, onChange, onOpenInCart, onNext, compact, saveAs, artifacts }: Props) {
   const card = answer.card; const result = answer.result ?? ({} as Answer["result"]);
   const [why, setWhy] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -73,7 +76,8 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
   // a link to the quote the person is already on is left out
   const here = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('quoteId') : null;
   const link = compact ? undefined : card.buttons?.find((b) => b.isLink && !(here && (b.url ?? '').includes(here)));
-  const isChange = answer.kind === 'change' || !!result.runId;
+  const isChange = answer.kind === 'change' || (answer.kind !== 'read' && !!result.runId);
+  const worked = !['Preparing', 'Question', 'Failed'].includes(status) && isAnswerData(result.data) ? result.data : null;
   const rowAction = answer.kind === 'read' && result.capability ? ROW_ACTION[result.capability] : undefined;
   const callout = box[card.calloutVariant ?? 'info'] ?? box.info;
 
@@ -132,6 +136,8 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
           ))}
         </dl>
       )}
+
+      {worked && <AnswerTable data={worked} compact={compact} busy={busy} onNext={onNext} />}
 
       {card.hasCallout && (
         <div className={`flex items-start gap-2 rounded border p-3 ${callout.cls}`}>

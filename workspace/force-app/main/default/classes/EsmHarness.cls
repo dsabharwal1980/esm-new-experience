@@ -130,10 +130,28 @@ public with sharing class EsmHarness {
         ctx.log('understand', c.name, true, t0, null);
         Map<String, Object> grounded = runGround(c, vars, ctx);
         if (grounded != null) return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'status' => 'Question', 'questions' => grounded.get('questions'), 'trace' => ctx.trace, 'quoteId' => ctx.quoteId };
+        // an answer ESM works out in a scratch working cart (pricing, what-if): in the background job, with ESM's larger limits; it ends Answered
+        Boolean background = false;
+        for (Object o : c.steps) if (String.valueOf(((Map<String, Object>) o).get('stage')) == 'try') background = true;
+        if (background) {
+            ESM_Harness_Run__c run = record(c, ctx, vars, 'Preparing', new List<Object>(), null, null, null, 'ESM is working it out', t0);
+            run.Risk__c = null; run.Decision__c = null; run.Policy__c = null;
+            insert as user run;
+            if (Test.isRunningTest()) tryNow(run.Id, ctx.caller, ctx.surface);
+            else System.enqueueJob(new TryJob(run.Id, ctx.caller, ctx.surface));
+            return answerOf(load(run.Id), c);
+        }
         Long t1 = System.currentTimeMillis();
         Object last = runStages(c, new Set<String>{ 'read' }, vars, ctx);
         ctx.log('read', c.name, true, t1, null);
         return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'widget' => c.widget, 'data' => last, 'inputs' => vars.get('inputs'), 'trace' => ctx.trace, 'quoteId' => ctx.quoteId };
+    }
+
+    /** A worked-out answer as a read's result: the data it found (the run's summary), or that ESM is still working on it, or why not. */
+    public static Map<String, Object> answerOf(ESM_Harness_Run__c run, Capability c) {
+        Map<String, Object> pv = String.isBlank(run.Preview__c) ? new Map<String, Object>() : (Map<String, Object>) JSON.deserializeUntyped(run.Preview__c);
+        return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'widget' => c.widget, 'status' => run.Status__c, 'runId' => run.Id, 'background' => true,
+            'data' => pv.get('summary'), 'message' => run.Message__c, 'inputs' => String.isBlank(run.Inputs__c) ? null : JSON.deserializeUntyped(run.Inputs__c), 'quoteId' => run.Quote__c };
     }
 
     /* ================================================================== prepare (understand, ground, checks, try, risk, record) */
@@ -346,7 +364,18 @@ public with sharing class EsmHarness {
         Long t1 = System.currentTimeMillis();
         try {
             tried = runStages(c, new Set<String>{ 'try' }, vars, ctx);
-            if (tried instanceof Map<String, Object> && ((Map<String, Object>) tried).get('nothingToDo') == true) {
+            if (c.kind == 'Read') {
+                // an answer: worked out and recorded; its scratch working carts go
+                status = 'Answered'; message = tried instanceof Map<String, Object> ? left(String.valueOf(((Map<String, Object>) tried).get('title')), 255) : 'Answered';
+                ctx.log('try', 'worked out by ESM', true, t1, null);
+                for (String cartId : builtCarts) {
+                    Long tc = System.currentTimeMillis();
+                    String parentId = run.Quote__c;
+                    for (Quote wc : [SELECT vlocity_cmt__ParentQuoteId__c FROM Quote WHERE Id = :cartId WITH USER_MODE]) if (wc.vlocity_cmt__ParentQuoteId__c != null) parentId = wc.vlocity_cmt__ParentQuoteId__c;
+                    try { EsmHarnessEsm.svc.discardCart(parentId, cartId); ctx.log('clean up', 'removed the scratch working cart', true, tc, cartId); }
+                    catch (Exception ce) { ctx.log('clean up', 'could not remove a working cart', false, tc, cartId + ': ' + ce.getMessage()); }
+                }
+            } else if (tried instanceof Map<String, Object> && ((Map<String, Object>) tried).get('nothingToDo') == true) {
                 status = 'No change'; message = left(String.valueOf(((Map<String, Object>) tried).get('title')), 255);
                 ctx.log('try', 'nothing to change', true, t1, message);
             } else {

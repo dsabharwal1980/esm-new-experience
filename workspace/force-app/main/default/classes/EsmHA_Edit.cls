@@ -168,6 +168,14 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             String cartId = E.openForEdit(quoteId, EsmHA_Offer.strs(sample.get('rootIds')));
         EsmHarness.track(cartId);
             sample.put('cartId', cartId); carts.add(cartId);
+            // ESM prices the cart as it is first, then with the change: the difference is the change alone (a quote-group line opens for one unit)
+            Decimal rb = 0, ob = 0;
+            // "before" priced the way "after" is: the current values set again with ESM's attribute action (a plain cart reprice can differ)
+            String priceErr = null;
+            Map<String, Object> current = new Map<String, Object>();
+            for (String code : codes) { Object v0 = EsmHA_Offer.mapOf(sample.get('before')).get(code); if (v0 != null) current.put(code, v0); }
+            try { if (current.size() == codes.size()) setAll(cartId, current, owner); else E.priceCart(cartId); } catch (Exception pe) { priceErr = pe.getMessage(); }
+            for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { rb += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); ob += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
             setAll(cartId, chosen, owner);
             Map<String, Map<String, String>> after = values(cartId, null, false);
             // ESM's rules may refuse the value (the line keeps its old one): say so now, rather than preview a change that will not happen
@@ -179,7 +187,9 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
             if (!refused.isEmpty()) throw new EsmHarness.HarnessException('ESM did not accept ' + String.join(refused, ', ') + ' on ' + offer.get('name') + '. Open the line with Edit in working cart to see the options ESM allows there.');
             Decimal ra = 0, oa = 0;
             for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) { ra += nz(l.vlocity_cmt__EffectiveRecurringTotal__c); oa += nz(l.vlocity_cmt__EffectiveOneTimeTotal__c); }
-            Decimal dRec = ra - (Decimal) sample.get('monthlyBefore'), dOt = oa - (Decimal) sample.get('oneTimeBefore');
+            // the ratio between the cart with and without the change, applied to what the line costs on the quote (the whole group)
+            Decimal monthQ = (Decimal) sample.get('monthlyBefore'), oneQ = (Decimal) sample.get('oneTimeBefore');
+            Decimal dRec = rb > 0 ? (monthQ * ra / rb - monthQ).setScale(2) : ra - monthQ, dOt = ob > 0 ? (oneQ * oa / ob - oneQ).setScale(2) : oa - oneQ;
             for (Map<String, Object> t : grp) { recAfter += (Decimal) t.get('monthlyBefore') + dRec; otAfter += (Decimal) t.get('oneTimeBefore') + dOt; t.put('monthlyDelta', dRec); }
             Map<String, Map<String, String>> b0 = cfgOfSig.get(sig);
             Map<String, String> labelOf = settingLabels(after.keySet());

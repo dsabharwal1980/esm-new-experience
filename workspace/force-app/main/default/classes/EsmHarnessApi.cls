@@ -69,7 +69,13 @@ global with sharing class EsmHarnessApi {
                 if (a == 'quoteview') return EsmHarnessQuoteView.build(params.get('quoteId'), new Map<String, Object>{ 'siteSearch' => params.get('siteSearch'),
                     'siteGroup' => params.get('siteGroup'), 'siteTown' => params.get('siteTown'), 'siteAccess' => params.get('siteAccess'), 'siteOffer' => params.get('siteOffer'), 'siteLine' => params.get('siteLine') });
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
-                if (a == 'run') { Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) }; }
+                if (a == 'run') {
+                    ESM_Harness_Run__c rr = EsmHarness.load((Id) params.get('id'));
+                    EsmHarness.Capability rc = EsmHarness.capabilities().get(rr.Capability__c);
+                    // a worked-out answer comes back as a read (its card is the answer), not as a change
+                    if (rc != null && rc.kind == 'Read') { Map<String, Object> ra = EsmHarness.answerOf(rr, rc); return new Map<String, Object>{ 'kind' => 'read', 'result' => ra, 'card' => EsmHarnessView.forRead(ra) }; }
+                    Map<String, Object> v = runView((Id) params.get('id')); return new Map<String, Object>{ 'result' => v, 'card' => EsmHarnessView.forRun(v) };
+                }
             } else {
                 String quoteId = str(body.get('quoteId'));
                 if (a == 'ask') return ask(quoteId, str(body.get('text')), body.get('selection'));
@@ -647,7 +653,10 @@ global with sharing class EsmHarnessApi {
     static Map<String, Object> ask(String quoteId, String text, Object selection) {
         Integer selected = selection instanceof List<Object> ? ((List<Object>) selection).size() : 0;
         Map<String, Object> u = EsmHarnessUnderstand.understand(text, selected);
-        if (u.get('capability') == null) return new Map<String, Object>{ 'reply' => u.get('reply') };
+        // nothing the workspace does fits: answered from what the org holds for the person (other quotes, customers, catalogue, templates, how to)
+        if (u.get('capability') == null) return EsmHarnessGeneral.answer(quoteId, text);
+        // with no quote open, an action about one quote cannot run: the question is answered across the person's quotes instead
+        if (String.isBlank(quoteId) && !QUOTE_FREE.contains(String.valueOf(u.get('capability')))) return EsmHarnessGeneral.answer(quoteId, text);
         // adding products or a template to sites: Add products opens with what was understood already selected; the rest is picked there
         if (String.isNotBlank(quoteId) && ADD_ROUTE.contains(String.valueOf(u.get('capability')))) {
             Map<String, Object> r = addProducts(quoteId, mapOf(u.get('inputs')), selection, text);
@@ -661,6 +670,8 @@ global with sharing class EsmHarnessApi {
         return r;
     }
 
+    /** What can be asked without a quote open: the catalogue, comparisons, process insight and starting a deal. */
+    static final Set<String> QUOTE_FREE = new Set<String>{ 'Compare_Offers', 'Compare_Templates', 'Price_Offer', 'Find_Offers', 'Find_Promotions', 'Find_Templates', 'Process_Insights', 'Start_Deal' };
     static final Set<String> ADD_ROUTE = new Set<String>{ 'Add_Offer_To_Sites', 'Apply_Template' };
     /** What a request to add products names, found on the quote and in the catalogue: the offer or template, the promotion and the sites. */
     @TestVisible static Map<String, Object> addProducts(String quoteId, Map<String, Object> inputs, Object selection, String text) {

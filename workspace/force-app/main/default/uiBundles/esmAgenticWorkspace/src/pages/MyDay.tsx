@@ -8,7 +8,9 @@ import ArtifactsPanel from './ArtifactsPanel';
 import ProcessCard from './ProcessCard';
 import NewQuoteCard, { DOCUMENT_GUIDE_NEW, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import type { Inbox, InboxItem, QuoteRow, SavedView } from '@/api/harness';
-import { harness } from '@/api/harness';
+import { harness, WORKING } from '@/api/harness';
+import type { Answer } from '@/api/harness';
+import HarnessCard from './HarnessCard';
 
 /**
  * My day, before a quote is open, in the shape of the Revenue IDE home: a greeting with the one thing to start with, then one numbered row per
@@ -17,6 +19,8 @@ import { harness } from '@/api/harness';
  */
 export type Open = { quoteId: string; runId?: string; ask?: string; viewId?: string; design?: boolean; widget?: string; job?: string; compare?: boolean; form?: string; values?: Record<string, string> };
 
+/** A question about offers rather than a quote: a price, a comparison, a what-if. */
+const isOfferQuestion = (q: string) => /\b(compare|comparison|price of|prices? for|how much|cost of|what if|versus|vs\.?)\b/i.test(q);
 const NOUN: Record<InboxItem['kind'], string> = { waiting: 'waiting for you', working: 'ESM is working on it', approval: 'discount approval', attention: 'needs a look' };
 
 export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => void; /** a new quote from a document asked for on a quote: My day opens on the document card with the guidance */ initialDoc?: string }) {
@@ -90,6 +94,14 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
   const [newAsk, setNewAsk] = useState<{ request: string; n: number } | null>(null);
   const [typedReply, setTypedReply] = useState<Typed | undefined>();
   const say = (q: string, a: string) => setThread((t) => [...t, { q, a, at: Date.now() }]);
+  /** Asked of ESM without a quote: the answer in the thread, followed while ESM works it out. */
+  const answerHere = async (q: string) => {
+    const put = (a: Answer) => setThread((t) => [...t.filter((x) => x.q !== q), { q, a: a.reply ?? a.card?.title ?? '', at: Date.now(), answer: a.result && a.card ? a : undefined }]);
+    try {
+      let a = await harness.ask('', q); put(a);
+      for (let i = 0; i < 40 && a.kind === 'read' && a.result?.runId && WORKING.has(a.result.status ?? ''); i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); put(a); }
+    } catch (e: any) { say(q, 'Not done: ' + String(e.message ?? e)); }
+  };
   const ask = async (q: string) => {
     if (!q.trim()) return;
     // a customer document: the document card opens in the middle, and the assistant says how to use it
@@ -99,6 +111,8 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     if (newAsk) { setTypedReply({ text: q, n: Date.now() }); say(q, 'Answered in the new quote, in the middle.'); return; }
     const words = q.toLowerCase();
     const pool: QuoteRow[] = [...(inbox?.quotes ?? [])];
+    // a price, a comparison or a what-if about offers (no quote named in full): ESM works it out here, on the catalogue
+    if (isOfferQuestion(q) && !pool.some((x) => words.includes(x.name.toLowerCase()))) { answerHere(q); return; }
     let hit: QuoteRow | undefined = pool.find((x) => words.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/[\s\-–()]+/).filter((w) => w.length > 3).some((w) => words.includes(w)));
     if (!hit) {
       const term = q.split(/\s+/).filter((w) => w.length > 3 && /^[A-Z]/.test(w))[0];
@@ -213,7 +227,8 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
     <AssistantPanel status={inbox ? `${rows.length} quote${rows.length === 1 ? '' : 's'} need you today` : 'Getting your day ready…'} thread={thread}
       activity={(inbox?.recent ?? []).map((r) => ({ runId: r.runId, title: `${r.title} · ${r.quoteName}`, status: '', statusWords: r.statusWords, by: 'you', via: 'IDE', when: r.when }))}
       suggestions={urgent ? [`What needs attention on ${urgent[0].quoteName}?`, 'What is waiting for me?'] : []}
-      placeholder="Ask about a quote" onAsk={ask}
+      placeholder="Ask about a quote, or price and compare offers" onAsk={ask}
+      renderAnswer={(a) => <HarnessCard answer={a} compact />}
       onOpenRun={(id) => { const r = inbox?.recent.find((x) => x.runId === id); if (r) onOpen({ quoteId: r.quoteId, runId: r.runId }); }} />
   );
 

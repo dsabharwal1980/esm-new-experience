@@ -90,6 +90,8 @@ public with sharing class EsmHA_Ground implements EsmHarness.Adapter {
         List<Object> used = new List<Object>();
         ESM_Harness_Learned_Rule__c r = EsmHarnessLearning.lookup('offer', w, null);
         if (r != null) { w = String.valueOf(JSON.deserializeUntyped(r.Means__c)); used.add(r.Id); }
+        // asked without a quote open (My day): the catalogue of the person's latest quote that can still change
+        if (String.isBlank(quoteId) && onQuote != true) quoteId = EsmHA_Answer.host(null);
         List<Map<String, Object>> found = E.findOffers(quoteId, w, 6);
         Map<String, Object> p = null;
         for (Map<String, Object> x : found) if (String.valueOf(x.get('name')).equalsIgnoreCase(w.trim())) p = x;

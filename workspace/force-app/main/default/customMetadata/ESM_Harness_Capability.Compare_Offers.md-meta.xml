@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Compare offers</label>
+    <protected>false</protected>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">Two or three offers side by side, priced by ESM with their default settings: monthly and one-time price, every setting (speeds, data cap, term and so on) and the components each includes, with the differences marked. Nothing is added to a quote.</value>
+    </values>
+    <values>
+        <field>Kind__c</field>
+        <value xsi:type="xsd:string">Read</value>
+    </values>
+    <values>
+        <field>Inputs__c</field>
+        <value xsi:type="xsd:string">[{"name": "offers", "type": "text", "required": true, "description": "Two or three offers, comma-separated"}]</value>
+    </values>
+    <values>
+        <field>Steps__c</field>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "offers", "input": {"offers": "${inputs.offers}"}, "output": "found", "label": "Find the offers"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compare", "input": {"offers": "${found.offers}"}, "output": "data", "label": "ESM prices each in a scratch working cart"}]</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Sort__c</field>
+        <value xsi:type="xsd:double">49</value>
+    </values>
+</CustomMetadata>
