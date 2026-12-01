@@ -66,6 +66,7 @@ global with sharing class EsmHarnessApi {
                 if (a == 'settingsof') return settingsOf(params.get('offer'));
                 if (a == 'offersearch') return new Map<String, Object>{ 'offers' => String.isBlank(params.get('q')) || params.get('q').trim().length() < 2 ? new List<Object>() : (List<Object>) EsmHarnessEsm.svc.catalogSearch(params.get('quoteId'), params.get('q').trim(), 15) };
                 if (a == 'briefing') return briefing(params.get('quoteId'));
+                if (a == 'simple') return simple(params.get('quoteId'), params.get('lineId'));
                 if (a == 'quoteview') return EsmHarnessQuoteView.build(params.get('quoteId'), new Map<String, Object>{ 'siteSearch' => params.get('siteSearch'),
                     'siteGroup' => params.get('siteGroup'), 'siteTown' => params.get('siteTown'), 'siteAccess' => params.get('siteAccess'), 'siteOffer' => params.get('siteOffer'), 'siteLine' => params.get('siteLine') });
                 if (a == 'runs') return new Map<String, Object>{ 'runs' => runs(params.get('quoteId'), 10) };
@@ -672,6 +673,39 @@ global with sharing class EsmHarnessApi {
 
     /** What can be asked without a quote open: the catalogue, comparisons, process insight and starting a deal. */
     static final Set<String> QUOTE_FREE = new Set<String>{ 'Compare_Offers', 'Compare_Templates', 'Price_Offer', 'Find_Offers', 'Find_Promotions', 'Find_Templates', 'Process_Insights', 'Start_Deal' };
+    /**
+     * The Simple view of one offer line (Ankit's configuration panel): its product structure with prices, each setting with the values
+     * ESM allows and the one it has, and the totals. Read only: a change is prepared and applied through Change a setting.
+     */
+    @TestVisible static Map<String, Object> simple(String quoteId, String lineId) {
+        QuoteLineItem root = [SELECT Id, Product2Id, Product2.Name, Product2.Description, vlocity_cmt__AttributeSelectedValues__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c,
+            vlocity_cmt__RootItemId__c, vlocity_cmt__QuoteMemberId__c, vlocity_cmt__QuoteGroupId__c, vlocity_cmt__QuoteGroupId__r.Name, vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c, vlocity_cmt__QuoteMemberId__r.Name, Quantity
+            FROM QuoteLineItem WHERE Id = :lineId AND QuoteId = :quoteId WITH USER_MODE];
+        List<QuoteLineItem> lines = new List<QuoteLineItem>{ root };
+        for (QuoteLineItem l : [SELECT Id, Product2Id, Product2.Name, vlocity_cmt__AttributeSelectedValues__c, vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c, Quantity
+            FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__RootItemId__c = :root.vlocity_cmt__RootItemId__c AND vlocity_cmt__ParentItemId__c != null
+            AND vlocity_cmt__QuoteMemberId__c = :root.vlocity_cmt__QuoteMemberId__c AND vlocity_cmt__QuoteGroupId__c = :root.vlocity_cmt__QuoteGroupId__c WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 60]) lines.add(l);
+        List<Object> structure = new List<Object>(), settings = new List<Object>();
+        Set<String> seen = new Set<String>();
+        Decimal rec = 0, one = 0;
+        for (QuoteLineItem l : lines) {
+            Map<String, Object> vals = new Map<String, Object>();
+            if (String.isNotBlank(l.vlocity_cmt__AttributeSelectedValues__c)) try { vals = (Map<String, Object>) JSON.deserializeUntyped(l.vlocity_cmt__AttributeSelectedValues__c); } catch (Exception e) { }
+            Decimal r = l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c, o = l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+            if (l.Id == root.Id) { rec = r; one = o; }
+            structure.add(new Map<String, Object>{ 'name' => l.Product2.Name, 'root' => l.Id == root.Id, 'monthly' => r, 'oneTime' => o, 'quantity' => l.Quantity });
+            for (EsmCwSettings.Setting st : EsmHarnessEsm.svc.settingsOf(l.Product2Id)) {
+                if (st.values == null || st.values.size() < 2 || seen.contains(st.label) || st.label.equalsIgnoreCase('Tangible')) continue;
+                seen.add(st.label);
+                settings.add(new Map<String, Object>{ 'code' => st.code, 'label' => st.label, 'values' => st.values, 'value' => vals.get(st.code) == null ? st.defaultValue : String.valueOf(vals.get(st.code)),
+                    'product' => l.Product2.Name, 'onRoot' => l.Id == root.Id });
+            }
+        }
+        String placedOn = root.vlocity_cmt__QuoteGroupId__c != null ? root.vlocity_cmt__QuoteGroupId__r.Name : root.vlocity_cmt__QuoteMemberId__c != null ? (root.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c == null ? root.vlocity_cmt__QuoteMemberId__r.Name : root.vlocity_cmt__QuoteMemberId__r.vlocity_cmt__Title__c) : null;
+        return new Map<String, Object>{ 'lineId' => root.Id, 'offer' => root.Product2.Name, 'description' => root.Product2.Description, 'sites' => placedOn, 'groupId' => root.vlocity_cmt__QuoteGroupId__c,
+            'structure' => structure, 'settings' => settings, 'monthly' => rec, 'oneTime' => one };
+    }
+
     static final Set<String> ADD_ROUTE = new Set<String>{ 'Add_Offer_To_Sites', 'Apply_Template' };
     /** What a request to add products names, found on the quote and in the catalogue: the offer or template, the promotion and the sites. */
     @TestVisible static Map<String, Object> addProducts(String quoteId, Map<String, Object> inputs, Object selection, String text) {

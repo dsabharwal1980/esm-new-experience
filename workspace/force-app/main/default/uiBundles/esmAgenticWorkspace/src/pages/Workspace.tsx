@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
+import SimpleView from './SimpleView';
 import NewQuoteCard, { DOCUMENT_GUIDE_ADD, isDocumentRequest, isNewQuoteRequest, type Typed } from './NewQuoteCard';
 import CapabilityForm from './CapabilityForm';
 import MyDay, { type Open } from './MyDay';
@@ -135,6 +136,11 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   // a line already on the quote, opened in the working cart
   const [editing, setEditing] = useState<{ lineId: string; offer?: string; appliesTo?: string } | null>(null);
   const [adding, setAdding] = useState<{ scope?: ScopeParams; prefill?: AddPrefill } | null>(null);
+  /** the Simple view: products left, settings as buttons, totals right (no working cart to open) */
+  const [simple, setSimple] = useState(false);
+  // a simple quote (no site list, or one site: a small business) opens in the Simple view, once
+  const simpleOnce = useRef(false);
+  useEffect(() => { if (!view || simpleOnce.current) return; simpleOnce.current = true; if ((view.totals.sites ?? 0) <= 1 && view.stage !== 'ordered') setSimple(true); }, [view]);
   // a prepared change whose request is being changed in its form: submitting prepares it again with the new values
   const [changing, setChanging] = useState<string | null>(null);
   const [formLabels, setFormLabels] = useState<Record<string, string> | undefined>(undefined);
@@ -521,8 +527,12 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
 
       {adding && <AddProducts key={JSON.stringify(adding)} quoteId={quoteId} initialScope={adding.scope} prefill={adding.prefill} onRestored={(a) => show(a)} onClose={() => { setAdding(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
       {editing && !adding && <EditLine key={editing.lineId} quoteId={quoteId} lineId={editing.lineId} offer={editing.offer} appliesTo={editing.appliesTo} onClose={() => { setEditing(null); refreshBriefing(); refreshRuns(); }} onChanged={() => { refreshBriefing(); refreshRuns(); }} />}
-      {!adding && !editing && !newAsk && (
-        <QuoteView view={view} busy={busy} money={money} ordersArriving={ordersArriving} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
+      {simple && view && !adding && !editing && !newAsk && (
+        <SimpleView quoteId={quoteId} lines={view.lines} money={money} waiting={view.waiting} oneSite={(view.totals.sites ?? 0) <= 1}
+          onClose={() => setSimple(false)} onSaved={() => { refreshAll(); refreshRuns(); }} onAddOffer={() => setAdding({})} />
+      )}
+      {!simple && !adding && !editing && !newAsk && (
+        <QuoteView onSimple={() => setSimple(true)} view={view} busy={busy} money={money} ordersArriving={ordersArriving} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}

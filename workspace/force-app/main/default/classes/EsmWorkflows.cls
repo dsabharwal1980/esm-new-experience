@@ -118,6 +118,18 @@ public with sharing class EsmWorkflows {
             title = 'Mismatch follow-up: ' + label;
             facts.add(label + ' was applied, but the quote did not read back as expected: ' + checkOf(r));
             facts.add('Asks the support team to look into it, with how ESM checked it attached');
+        } else if (b.Kind__c == 'specialistHandover') {
+            Decimal monthly = q.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : q.vlocity_cmt__EffectiveRecurringTotal__c;
+            Integer sites = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId WITH USER_MODE];
+            List<String> offers = new List<String>();
+            for (AggregateResult a : [SELECT Product2.Name n FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE GROUP BY Product2.Name LIMIT 20]) offers.add(String.valueOf(a.get('n')));
+            String reason = str(inputs.get('reason'));
+            payload.put('monthly', monthly); payload.put('sites', sites); payload.put('offers', offers); payload.put('reason', reason);
+            items.add(new Map<String, Object>{ 'key' => q.Id, 'title' => q.Name, 'detail' => (offers.isEmpty() ? 'no offers yet' : String.join(offers, ', ')) + ' · ' + plural(sites, 'site') });
+            title = 'Specialist hand-over for ' + q.Name;
+            facts.add((reason == null ? 'Handed to the specialist (L2) team' : 'Handed to the specialist (L2) team: ' + reason) + '; they configure it in the standard ESM working cart');
+            facts.add(EsmHarnessSettings.money(monthly) + ' a month so far, ' + plural(sites, 'site') + (offers.isEmpty() ? '' : ', ' + String.join(offers, ', ')));
+            facts.add('When they hand it back, the quote shows what they did; nothing on it changes until then except by them');
         } else throw new WorkflowException('This workflow cannot be started from here.');
         String channel = EsmHarnessSettings.get().workflowChannel;
         facts.add(channel == 'Stand-in' ? 'Runs in the stand-in until Agentforce Operations is connected: the participants\' answers are entered on the quote'

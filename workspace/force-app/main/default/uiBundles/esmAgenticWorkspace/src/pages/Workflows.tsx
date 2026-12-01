@@ -103,15 +103,15 @@ function TaskRow({ w, t, onChanged }: { w: WorkflowRow; t: WorkflowTask; onChang
             <label className="flex items-center gap-2">Access found
               <select aria-label="Access found" value={access} onChange={(e) => setAccess(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1"><option>Fiber</option><option>Copper</option><option>None</option></select></label>
           )}
-          <input aria-label="Note" placeholder={kind === 'bidGovernance' ? 'Comment (needed to decline)' : 'Note (optional)'} value={note} onChange={(e) => setNote(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1" />
+          <input aria-label="Note" placeholder={kind === 'bidGovernance' ? 'Comment (needed to decline)' : kind === 'specialistHandover' ? 'What the specialist did (optional)' : 'Note (optional)'} value={note} onChange={(e) => setNote(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1" />
           {error && <p className="text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
             {kind === 'bidGovernance' ? (<>
               <button className={btn.brand} disabled={saving} onClick={() => send('Done', { decision: 'Signed off', comment: note || undefined })}>{saving && <Loader2 className="size-3.5 animate-spin" />}Sign off</button>
               <button className={btn.neutral} disabled={saving || !note.trim()} onClick={() => send('Declined', { decision: 'Declined', comment: note })}>Decline</button></>)
               : <button className={btn.brand} disabled={saving || (kind === 'missingSiteDetails' && !rows.every(complete))}
-                  onClick={() => send('Done', kind === 'missingSiteDetails' ? { rows } : kind === 'siteSurvey' ? { access, note: note || undefined } : { note: note || (kind === 'approvalEscalation' ? 'Approver reminded' : 'Looked into') })}>
-                  {saving && <Loader2 className="size-3.5 animate-spin" />}{kind === 'missingSiteDetails' ? 'Send the details' : kind === 'siteSurvey' ? 'Record the survey' : kind === 'approvalEscalation' ? 'Reminded' : 'Done'}</button>}
+                  onClick={() => send('Done', kind === 'missingSiteDetails' ? { rows } : kind === 'siteSurvey' ? { access, note: note || undefined } : { note: note || (kind === 'approvalEscalation' ? 'Approver reminded' : kind === 'specialistHandover' ? 'Configured and handed back' : 'Looked into') })}>
+                  {saving && <Loader2 className="size-3.5 animate-spin" />}{kind === 'missingSiteDetails' ? 'Send the details' : kind === 'siteSurvey' ? 'Record the survey' : kind === 'approvalEscalation' ? 'Reminded' : kind === 'specialistHandover' ? 'Hand back' : 'Done'}</button>}
             <button className={btn.neutral} disabled={saving} onClick={() => setAnswering(false)}>Cancel</button>
           </div>
         </div>

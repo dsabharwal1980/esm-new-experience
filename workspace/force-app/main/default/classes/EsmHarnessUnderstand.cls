@@ -30,7 +30,7 @@ public with sharing class EsmHarnessUnderstand {
         // only the inputs the definition declares
         Set<String> declared = new Set<String>();
         for (Object o : c.inputs) declared.add(String.valueOf(((Map<String, Object>) o).get('name')));
-        for (String k : new List<String>(inputs.keySet())) if (!declared.contains(k) || inputs.get(k) == null || String.valueOf(inputs.get(k)) == '') inputs.remove(k);
+        for (String k : new List<String>(inputs.keySet())) if (!declared.contains(k) || inputs.get(k) == null || String.isBlank(String.valueOf(inputs.get(k))) || (inputs.get(k) instanceof Map<String, Object> && ((Map<String, Object>) inputs.get(k)).isEmpty()) || (inputs.get(k) instanceof List<Object> && ((List<Object>) inputs.get(k)).isEmpty())) inputs.remove(k);
         return new Map<String, Object>{ 'capability' => c.name, 'label' => c.label, 'kind' => c.kind, 'inputs' => inputs };
     }
 

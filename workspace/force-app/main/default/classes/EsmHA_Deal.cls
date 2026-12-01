@@ -12,7 +12,12 @@ public with sharing class EsmHA_Deal implements EsmHarness.Adapter {
     public Map<String, Object> run(String op, Map<String, Object> input, EsmHarness.Context ctx) {
         switch on op {
             when 'customer' { return customer(str(input.get('customer')), str(input.get('document')), ctx == null ? null : ctx.request); }
-            when 'preview' { return preview(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
+            when 'preview' {
+                Map<String, Object> pv = preview(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName')));
+                // a quick quote: the offer named is priced onto it straight after, for the seller to save
+                if (str(input.get('offer')) != null) ((List<Object>) pv.get('facts')).add('Then ' + str(input.get('offer')) + (str(input.get('settings')) == null ? '' : ' (' + str(input.get('settings')) + ')') + ' is priced onto it with its defaults, and the quote opens in the Simple view to save it');
+                return pv;
+            }
             when 'create' { return create(EsmHA_Offer.mapOf(input.get('account')), str(input.get('opportunity')), str(input.get('quoteName'))); }
             when 'remove' { Map<String, Object> c = EsmHA_Offer.mapOf(input.get('created')); E.deleteQuote(str(c.get('quoteId')), c.get('newOpportunity') == true ? str(c.get('opportunityId')) : null); return new Map<String, Object>{ 'removed' => true }; }
             when 'verify' { return verify(EsmHA_Offer.mapOf(input.get('created'))); }

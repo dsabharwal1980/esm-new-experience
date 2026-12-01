@@ -42,6 +42,8 @@ type Props = {
   planLeft?: number;
   /** two or three offers priced side by side for some sites */
   onCompare?: () => void;
+  /** the Simple view: products left, settings as buttons, totals right */
+  onSimple?: () => void;
 };
 
 /** the first few settings of a line; the rest one click away */
@@ -55,7 +57,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onDiscardAll, hideRun, guided, planLeft, ordersArriving }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onSimple, onDiscardAll, hideRun, guided, planLeft, ordersArriving }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -209,7 +211,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
       <section id="q-offers" className="grid scroll-mt-4 gap-2" aria-label="Offers">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold">Offers <span className="font-normal text-gray-500">({view.lines.length})</span></h2>
-          {ok('Add_Products') && <span className="flex gap-3 text-xs"><button className="text-brand hover:underline" onClick={() => onAdd()}>+ Add products</button><button className="text-brand hover:underline" onClick={onAddFromDocument}>From a document or list</button>{onCompare && <button className="text-brand hover:underline" onClick={onCompare}>Compare offers</button>}</span>}
+          {ok('Add_Products') && <span className="flex gap-3 text-xs"><button className="text-brand hover:underline" onClick={() => onAdd()}>+ Add products</button><button className="text-brand hover:underline" onClick={onAddFromDocument}>From a document or list</button>{onCompare && <button className="text-brand hover:underline" onClick={onCompare}>Compare offers</button>}{onSimple && <button className="text-brand hover:underline" onClick={onSimple}>Simple view</button>}</span>}
         </div>
         {lockedNote && <p className="text-xs text-gray-600">{lockedNote}</p>}
         {view.lines.length === 0 ? <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">No offers yet. {ok('Add_Products') ? 'Use + Add products to choose the locations and offers.' : ''}</p> : (

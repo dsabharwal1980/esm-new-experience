@@ -92,6 +92,8 @@ export const harness = {
   settingsOf: (offer: string) => call<{ settings: { label: string; values: string[]; default?: string }[] }>('GET', `/settingsof?offer=${encodeURIComponent(offer)}`),
   wc: (body: Record<string, unknown>) => call<WorkingCartState>('POST', '/wc', body),
   choices: (quoteId: string) => call<Choices>('GET', `/choices?quoteId=${quoteId}`),
+  /** The Simple view of one offer line: its products, settings (allowed values and current) and totals. */
+  simple: (quoteId: string, lineId: string) => call<Record<string, unknown>>('GET', `/simple?quoteId=${quoteId}&lineId=${lineId}`),
   offerSearch: (quoteId: string, q: string) => call<{ offers: { name: string; family?: string }[] }>('GET', `/offersearch?quoteId=${quoteId}&q=${encodeURIComponent(q)}`).then((r) => r.offers),
   sites: (quoteId: string, search = '') => call<{ groups: { id: string; name: string; sites: number }[]; sites: SiteRowLite[]; total: number }>('GET', `/sites?quoteId=${quoteId}&search=${encodeURIComponent(search)}`),
   inbox: () => call<Inbox>('GET', '/inbox'),

@@ -90,7 +90,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         if (!EsmHA_Offer.mapOf(settings.get('chosen')).isEmpty()) facts.add('Settings: ' + settings.get('label'));
         facts.add('Other settings at their defaults: ' + s.defaultsText(varyLabel));
         return new Map<String, Object>{ 'title' => offer.get('name') + (varyLabel == null ? '' : ' by ' + varyLabel), 'offer' => offer.get('name'), 'count' => rows.size(), 'rows' => rows, 'facts' => facts,
-            'next' => quoteId == null ? null : new Map<String, Object>{ 'label' => 'Add to this quote', 'ask' => 'Add ' + offer.get('name') + ' to the quote' } };
+            'next' => quoteId == null ? null : addNext(quoteId, String.valueOf(offer.get('name')), str(settings.get('label'))) };
     }
 
     /* ================================================================== What if */
@@ -183,7 +183,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         }
         List<String> names = new List<String>(); for (Map<String, Object> c : cols) names.add(String.valueOf(c.get('option')));
         List<Object> adds = new List<Object>();
-        for (String n : names) adds.add(new Map<String, Object>{ 'offer' => n, 'label' => 'Add to this quote', 'ask' => 'Add ' + n + ' to the quote' });
+        for (String n : names) { Map<String, Object> a = addNext(quoteId, n, null); a.put('offer', n); adds.add(a); }
         Integer differ = 0; for (Object r : rows) if (EsmHA_Offer.mapOf(r).get('differs') == true) differ++;
         return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · '), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
             'adds' => quoteId == null ? null : adds,
@@ -192,6 +192,14 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
     static String onPriceList(String hostId) {
         for (Quote q : [SELECT Name, Pricebook2.Name FROM Quote WHERE Id = :hostId WITH USER_MODE]) return 'Priced on the price list of ' + q.Name + (q.Pricebook2 == null ? '' : ' (' + q.Pricebook2.Name + ')') + ': open a quote to price on its own';
         return null;
+    }
+    /** Add to this quote: straight on (quick add) when the quote has no site list or one site; with several sites, Add products opens to pick them. */
+    static Map<String, Object> addNext(String quoteId, String offer, String settings) {
+        if (String.isBlank(quoteId)) return new Map<String, Object>{ 'label' => 'Add to this quote', 'ask' => 'Add ' + offer + ' to the quote' };
+        Integer n = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c != 'Subscriber' WITH USER_MODE];
+        if (n <= 1) { Map<String, Object> inputs = new Map<String, Object>{ 'offer' => offer }; if (String.isNotBlank(settings)) inputs.put('settings', settings);
+            return new Map<String, Object>{ 'label' => 'Add to this quote', 'capability' => 'Quick_Add_Offer', 'inputs' => inputs }; }
+        return new Map<String, Object>{ 'label' => 'Add to sites', 'ask' => 'Add ' + offer + ' to the quote' };
     }
     /** Settings that mean nothing to a seller, left out of a comparison. */
     static final Set<String> HIDDEN = new Set<String>{ 'tangible' };

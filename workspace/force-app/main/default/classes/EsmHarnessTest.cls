@@ -206,7 +206,7 @@ private class EsmHarnessTest {
         public override Map<String, Object> addMembers(String quoteId, List<Object> members) {
             List<vlocity_cmt__QuoteMember__c> ms = new List<vlocity_cmt__QuoteMember__c>();
             for (Object o : members) { Map<String, Object> m = (Map<String, Object>) o;
-                ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('street')).left(80), vlocity_cmt__QuoteId__c = quoteId, vlocity_cmt__City__c = String.valueOf(m.get('city')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('postcode')), vlocity_cmt__MemberType__c = 'Location')); }
+                ms.add(new vlocity_cmt__QuoteMember__c(Name = String.valueOf(m.get('street')).left(80), vlocity_cmt__Title__c = m.get('name') == null ? null : String.valueOf(m.get('name')), vlocity_cmt__QuoteId__c = quoteId, vlocity_cmt__City__c = String.valueOf(m.get('city')), vlocity_cmt__PostalCode__c = String.valueOf(m.get('postcode')), vlocity_cmt__MemberType__c = 'Location')); }
             insert ms;
             List<Object> ids = new List<Object>(); for (vlocity_cmt__QuoteMember__c m : ms) ids.add(m.Id);
             return new Map<String, Object>{ 'memberIds' => ids, 'added' => ms.size() };
@@ -1879,6 +1879,53 @@ private class EsmHarnessTest {
             System.assertEquals('compare', d.get('layout'), '' + r);
             System.assertEquals(2, ((List<Object>) d.get('adds')).size(), 'Apply to this quote under each template');
             System.assert(String.valueOf(((List<Object>) d.get('facts'))[0]).contains('a month less'), '' + d.get('facts'));
+        }
+    }
+
+    /* ------------------------------------------------------------ quick add, the Simple view, the specialist hand-over */
+
+    @IsTest static void quickAddPutsAnOfferOnAQuoteWithoutSitesAndUndoTakesTheSiteAway() {
+        System.runAs(me()) {
+            fakes();
+            Quote older = [SELECT Id, OpportunityId FROM Quote WHERE Name = 'Harness EQ older'];
+            update new Account(Id = [SELECT AccountId FROM Opportunity WHERE Id = :older.OpportunityId].AccountId, BillingStreet = '1 Park Row', BillingPostalCode = 'LS1 5AB', BillingCity = 'Leeds');
+            EsmHarness.Context c = new EsmHarness.Context(older.Id, 'IDE', 'Test');
+            Test.startTest();
+            Map<String, Object> r = EsmHarness.prepare('Quick_Add_Offer', new Map<String, Object>{ 'offer' => 'BT Net Managed' }, c);
+            System.assertEquals('Previewed', r.get('status'), '' + r.get('message') + ' ' + r.get('questions'));
+            String facts = String.valueOf(((Map<String, Object>) r.get('summary')).get('facts'));
+            System.assert(facts.contains('1 Park Row'), 'the customer\'s address becomes the site: ' + facts);
+            System.assert(facts.contains('Picked for you'), 'a required setting with no default is picked and said: ' + facts);
+            EsmHarness.apply((Id) r.get('runId'), c);
+            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :older.Id], 'the main site was added');
+            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :older.Id AND vlocity_cmt__ParentItemId__c = null], 'the offer is on it');
+            EsmHarness.undoApplied((Id) r.get('runId'), c);
+            Test.stopTest();
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :older.Id], 'undo removes the site it added');
+            // a quote with several sites is sent to Add an offer to sites
+            Map<String, Object> many = EsmHarness.prepare('Quick_Add_Offer', new Map<String, Object>{ 'offer' => 'BT Net Managed' }, ctx());
+            System.assertEquals('Question', many.get('status'));
+        }
+    }
+
+    @IsTest static void theSimpleViewShowsTheProductsSettingsAndTotals() {
+        System.runAs(me()) {
+            fakes();
+            QuoteLineItem root = [SELECT Id FROM QuoteLineItem WHERE Quote.Name = 'Harness EQ' AND Product2.Name = 'BT Net Managed' AND vlocity_cmt__ParentItemId__c = null LIMIT 1];
+            Map<String, Object> v = EsmHarnessApi.simple(quote().Id, root.Id);
+            System.assertEquals('BT Net Managed', v.get('offer'));
+            System.assertEquals(3, ((List<Object>) v.get('structure')).size(), 'the offer and its two components');
+            System.assert(((List<Object>) v.get('settings')).size() >= 1, 'its settings, with the values allowed');
+            System.assertEquals(612, v.get('monthly'));
+        }
+    }
+
+    @IsTest static void aQuoteIsHandedToTheSpecialistTeamWithTheReason() {
+        System.runAs(me()) {
+            fakes();
+            Map<String, Object> pv = EsmWorkflows.preview(quote().Id, new Map<String, Object>{ 'blueprint' => 'Specialist hand-over', 'reason' => 'SD-WAN design' });
+            System.assertEquals('specialistHandover', pv.get('kind'));
+            System.assert(String.valueOf(pv.get('facts')).contains('SD-WAN design'));
         }
     }
 }

@@ -7,7 +7,7 @@ import { harness, WORKING } from '@/api/harness';
 
 /** Words that ask for a new quote (or deal) rather than about an existing one. */
 export const isNewQuoteRequest = (q: string) =>
-  /\b(new|create|start|open|make|build)\b[^.?!]{0,40}\b(quote|deal)\b/i.test(q) && !/\b(add|remove|discount|offer to|sites? to)\b/i.test(q);
+  /\b(new|create|start|open|make|build|quick)\b[^.?!]{0,40}\b(quote|deal)\b/i.test(q) && !/\b(add|remove|discount|offer to|sites? to)\b/i.test(q);
 
 /** Words that bring a customer document into it (an RFP, tender, site list, spreadsheet, PDF, Word file or email). */
 export const isDocumentRequest = (q: string) =>
@@ -48,7 +48,16 @@ export default function NewQuoteCard({ contextQuoteId, request, typed, onCreated
       const st = a.result?.status ?? '';
       // the quote ESM created (the run itself stays on the quote that was open when it was asked)
       const created = ((a.result as any)?.result?.quoteId as string | undefined) ?? (a.result?.quoteId && a.result.quoteId !== contextQuoteId ? a.result.quoteId : undefined);
-      if ((st === 'Verified' || st === 'Mismatch') && created) { onLine?.(`${a.card?.title ?? 'The new quote'} is created. Opening it.`); onCreated(created); }
+      if ((st === 'Verified' || st === 'Mismatch') && created) {
+        // a quick quote (SOHO): the offer named is priced straight onto the new quote, waiting for Save to quote in the Simple view
+        const ins = (a.result?.inputs ?? {}) as Record<string, unknown>;
+        if (ins.offer) {
+          onLine?.(`${a.card?.title ?? 'The new quote'} is created. Pricing ${String(ins.offer)} on it…`);
+          try { await harness.prepare(created, 'Quick_Add_Offer', ins.settings ? { offer: ins.offer, settings: ins.settings } : { offer: ins.offer }); } catch { /* shown on the quote */ }
+          onLine?.(`Opening it in the Simple view: check ${String(ins.offer)} and Save to quote.`);
+        } else onLine?.(`${a.card?.title ?? 'The new quote'} is created. Opening it.`);
+        onCreated(created);
+      }
       else if (st === 'Question') onLine?.(a.result?.questions?.[0]?.prompt ?? 'One question first.');
       else if (st === 'Previewed') onLine?.(`${a.card?.title ?? 'The new quote'} is ready: review it in the middle and Apply.`);
       else if (st === 'Discarded') { onLine?.('Discarded: no quote was created.'); onClose(); }
