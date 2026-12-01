@@ -56,7 +56,12 @@ public virtual with sharing class EsmHarnessEsm {
         EsmCwEsm.action('vlocity_cmt__CpqCartUpdateProductAttributesInvocable', p);
     }
     public virtual void applyPromotion(String cartId, String promotionId) { EsmCwEsm.applyPromotion(cartId, promotionId); }
-    public virtual Map<String, Object> applyToQuote(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) { return EsmCwEsm.applyToQuote(quoteId, cartId, groupIds, memberIds, batch); }
+    public virtual Map<String, Object> applyToQuote(String quoteId, String cartId, List<String> groupIds, List<String> memberIds, Boolean batch) {
+        // no sites and no groups: ESM's own copy puts the cart's products on the Enterprise Quote itself, as the native ESM app does
+        if ((groupIds == null || groupIds.isEmpty()) && (memberIds == null || memberIds.isEmpty()))
+            return EsmHarness.esm.ip('AddQMQGToWC_CopyToEQ', new Map<String, Object>{ 'SalesQuoteId' => quoteId, 'WorkingCartId' => cartId, 'QuoteGroupIds' => new List<Object>(), 'MemberIds' => new List<Object>(), 'returnRootItemIds' => true });
+        return EsmCwEsm.applyToQuote(quoteId, cartId, groupIds, memberIds, batch);
+    }
     /**
      * Copies a working cart to its groups and sites as ESM does (one copy per group, then one for all the single sites, in the background
      * above the batch limit), keeping the quantity set in the cart: a single site gets that quantity, a group gets group size x quantity.
@@ -156,7 +161,10 @@ public virtual with sharing class EsmHarnessEsm {
                 try { EsmCartApi.syncDiscounts(new Map<String, Object>{ 'quoteId' => quoteId, 'add' => newDiscounts, 'remove' => new List<Object>() }); for (Object o : newDiscounts) discountsAdded.add(String.valueOf(((Map<String, Object>) o).get('name'))); }
                 catch (Exception e) { warning = 'The quote discount could not be added: ' + e.getMessage(); }
             }
-            EsmCartApi.startReprice(quoteId);
+            // the whole quote is repriced; ESM's validation may still list details the order needs later (an installation contact,
+            // an appointment): the edit is saved, and that is said as a warning rather than undoing it
+            try { EsmCartApi.startReprice(quoteId); }
+            catch (Exception e) { warning = warning == null ? 'Saved. ESM notes for later: ' + e.getMessage() : warning; }
         }
         fin.put('warning', warning); fin.put('adjustments', adjustments); fin.put('readjusted', readjusted); fin.put('discountsAdded', discountsAdded);
         return fin;

@@ -113,6 +113,8 @@ private class EsmHarnessTest {
             List<QuoteLineItem> ls = new List<QuoteLineItem>();
             for (String m : memberIds) ls.add(new QuoteLineItem(QuoteId = quoteId, Product2Id = c.Product2Id, PricebookEntryId = c.PricebookEntryId, Quantity = 1, UnitPrice = 0, vlocity_cmt__QuoteMemberId__c = m));
             for (String g : groupIds) ls.add(new QuoteLineItem(QuoteId = quoteId, Product2Id = c.Product2Id, PricebookEntryId = c.PricebookEntryId, Quantity = 1, UnitPrice = 0, vlocity_cmt__QuoteGroupId__c = g));
+            // no sites and no groups: on the quote itself, as ESM's copy does
+            if (memberIds.isEmpty() && groupIds.isEmpty()) ls.add(new QuoteLineItem(QuoteId = quoteId, Product2Id = c.Product2Id, PricebookEntryId = c.PricebookEntryId, Quantity = 1, UnitPrice = 0));
             insert ls;
             List<Object> ids = new List<Object>(); for (QuoteLineItem l : ls) ids.add(l.Id);
             return new Map<String, Object>{ 'createdRootQLIIds' => ids };
@@ -1884,25 +1886,25 @@ private class EsmHarnessTest {
 
     /* ------------------------------------------------------------ quick add, the Simple view, the specialist hand-over */
 
-    @IsTest static void quickAddPutsAnOfferOnAQuoteWithoutSitesAndUndoTakesTheSiteAway() {
+    @IsTest static void quickAddPutsAnOfferOnTheQuoteItselfAndUndoRemovesIt() {
         System.runAs(me()) {
             fakes();
-            Quote older = [SELECT Id, OpportunityId FROM Quote WHERE Name = 'Harness EQ older'];
-            update new Account(Id = [SELECT AccountId FROM Opportunity WHERE Id = :older.OpportunityId].AccountId, BillingStreet = '1 Park Row', BillingPostalCode = 'LS1 5AB', BillingCity = 'Leeds');
+            Quote older = [SELECT Id FROM Quote WHERE Name = 'Harness EQ older'];
             EsmHarness.Context c = new EsmHarness.Context(older.Id, 'IDE', 'Test');
             Test.startTest();
             Map<String, Object> r = EsmHarness.prepare('Quick_Add_Offer', new Map<String, Object>{ 'offer' => 'BT Net Managed' }, c);
             System.assertEquals('Previewed', r.get('status'), '' + r.get('message') + ' ' + r.get('questions'));
             String facts = String.valueOf(((Map<String, Object>) r.get('summary')).get('facts'));
-            System.assert(facts.contains('1 Park Row'), 'the customer\'s address becomes the site: ' + facts);
+            System.assert(facts.contains('Enterprise Quote itself'), 'it goes on the quote, with no site: ' + facts);
             System.assert(facts.contains('Picked for you'), 'a required setting with no default is picked and said: ' + facts);
             EsmHarness.apply((Id) r.get('runId'), c);
-            System.assertEquals(1, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :older.Id], 'the main site was added');
-            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :older.Id AND vlocity_cmt__ParentItemId__c = null], 'the offer is on it');
+            System.assertEquals('Verified', EsmHarness.load((Id) r.get('runId')).Status__c, EsmHarness.load((Id) r.get('runId')).Message__c);
+            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :older.Id], 'no site is added');
+            System.assertEquals(1, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :older.Id AND vlocity_cmt__ParentItemId__c = null AND vlocity_cmt__QuoteMemberId__c = null AND vlocity_cmt__QuoteGroupId__c = null], 'on the quote itself');
             EsmHarness.undoApplied((Id) r.get('runId'), c);
             Test.stopTest();
-            System.assertEquals(0, [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :older.Id], 'undo removes the site it added');
-            // a quote with several sites is sent to Add an offer to sites
+            System.assertEquals(0, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :older.Id], 'undo removes it');
+            // a quote with sites asks; "on the quote itself" is one answer
             Map<String, Object> many = EsmHarness.prepare('Quick_Add_Offer', new Map<String, Object>{ 'offer' => 'BT Net Managed' }, ctx());
             System.assertEquals('Question', many.get('status'));
         }

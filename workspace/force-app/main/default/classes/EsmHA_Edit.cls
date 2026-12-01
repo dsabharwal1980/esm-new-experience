@@ -286,12 +286,21 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
         Map<String, Object> chosen = EsmHA_Offer.mapOf(cart.get('chosen')), owner = EsmHA_Offer.mapOf(cart.get('owner'));
         List<String> groups = new List<String>(), members = new List<String>();
         List<Object> ts = cart.get('targets') instanceof List<Object> ? (List<Object>) cart.get('targets') : new List<Object>();
-        for (Object o : ts) { Map<String, Object> t = (Map<String, Object>) o; if (t.get('groupId') != null) groups.add(String.valueOf(t.get('groupId'))); else if (t.get('memberId') != null) members.add(String.valueOf(t.get('memberId'))); }
+        // lines on the quote itself (no site, no group, as the native ESM app adds them) are read back too
+        Boolean onQuote = false;
+        for (Object o : ts) { Map<String, Object> t = (Map<String, Object>) o; if (t.get('groupId') != null) groups.add(String.valueOf(t.get('groupId'))); else if (t.get('memberId') != null) members.add(String.valueOf(t.get('memberId'))); else onQuote = true; }
         Set<String> owners = new Set<String>();
         for (Object o : owner.values()) owners.add(String.valueOf(o));
+        // the bundles of this offer on the quote itself: their root references (the setting may sit on a component)
+        Set<String> quoteRefs = new Set<String>();
+        if (onQuote && cart.get('productId') != null) {
+            Id productId = (Id) String.valueOf(cart.get('productId'));
+            for (QuoteLineItem r : [SELECT vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id = :productId AND vlocity_cmt__ParentItemId__c = null
+                                    AND vlocity_cmt__QuoteMemberId__c = null AND vlocity_cmt__QuoteGroupId__c = null WITH USER_MODE LIMIT 500]) if (r.vlocity_cmt__RootItemId__c != null) quoteRefs.add(r.vlocity_cmt__RootItemId__c);
+        }
         Integer ok = 0, wrong = 0;
         for (QuoteLineItem l : [SELECT Product2Id, vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE QuoteId = :quoteId AND Product2Id IN :owners
-                                AND (vlocity_cmt__QuoteGroupId__c IN :groups OR (vlocity_cmt__QuoteMemberId__c IN :members AND vlocity_cmt__QuoteGroupId__c = null)) WITH USER_MODE LIMIT 5000]) {
+                                AND (vlocity_cmt__QuoteGroupId__c IN :groups OR (vlocity_cmt__QuoteMemberId__c IN :members AND vlocity_cmt__QuoteGroupId__c = null) OR vlocity_cmt__RootItemId__c IN :quoteRefs) WITH USER_MODE LIMIT 5000]) {
             Map<String, Object> vals = parse(l.vlocity_cmt__AttributeSelectedValues__c);
             Boolean good = true;
             for (String code : chosen.keySet()) if (String.valueOf(owner.get(code)) == String.valueOf(l.Product2Id) && String.valueOf(vals.get(code)) != String.valueOf(chosen.get(code))) good = false;
