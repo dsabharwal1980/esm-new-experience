@@ -802,6 +802,11 @@ global with sharing class EsmHarnessApi {
         if (String.isBlank(quoteId) && CATALOGUE.contains(capability)) try { quoteId = EsmHA_Answer.host(null); } catch (Exception e) { }
         EsmHarness.Context c = context(quoteId, selection, request);
         Map<String, Object> r = EsmHarness.read(capability, inputs, c);
+        // a question keeps what was understood already (the offers to compare, ...), so the answer adds to it and nothing is lost
+        if (r != null) {
+            if (r.get('inputs') == null && inputs != null) r.put('inputs', inputs);
+            if (r.get('capability') == null) r.put('capability', capability);
+        }
         return new Map<String, Object>{ 'kind' => 'read', 'result' => r, 'card' => EsmHarnessView.forRead(r) };
     }
 
