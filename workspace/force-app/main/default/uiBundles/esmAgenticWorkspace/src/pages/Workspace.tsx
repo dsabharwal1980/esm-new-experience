@@ -353,10 +353,12 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     }
     const q = question ?? a.card?.title ?? 'Answer';
     // an answer about the quote's own sites, offers, discounts or orders is shown on the quote, in the middle (its section filtered and outlined)
-    const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a, q) : null;
+    // after the assistant's own question, the answer keeps the question first asked as its heading
+    const asked = askedRef.current ?? q;
+    if (a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '')) askedRef.current = null;
+    const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a, asked) : null;
     // everything else is shown in the middle too: a question with its choices, a written answer, an answer ESM is still working out
     // an answer to the assistant's question keeps the question first asked as its heading ("For all Retail store sites, compare ..."), not the reply
-    const asked = centre && centre.answer.result?.status === 'Question' && centre.answer.result?.capability === a.result?.capability ? centre.q : q;
     if (!shown) { setSimple(false); setDesign(null); setCentre({ answer: a, q: asked }); setTimeout(() => highlight('q-answer'), 300); }
     const line = shown ?? (!a.result ? 'Answered in the middle, at the top of the quote.'
       : a.result.status === 'Question' ? 'One question first: answer it in the middle, or type the answer here.'
@@ -472,7 +474,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     for (let i = 0; i < 20 && a.result?.runId && a.result.status === 'Preparing'; i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); }
     return a.result?.status === 'Previewed' && a.result.runId && !a.result.stale ? harness.apply(quoteId, a.result.runId) : a;
   }, label);
+  /** the question first asked, kept as the heading while its answer comes back (after the assistant's own question) */
+  const askedRef = useRef<string | null>(null);
   const answerQuestion = (a: Answer, input: string, o: Option, remember: boolean) => {
+    if (centre && centre.answer.result?.status === 'Question') askedRef.current = centre.q;
     const q = a.result?.questions?.[0];
     const rem = remember && q?.learn ? [{ kind: q.learn.kind, phrase: q.learn.phrase, context: q.learn.context, means: o.value, label: o.label }] : undefined;
     run(() => (a.kind === 'read'
