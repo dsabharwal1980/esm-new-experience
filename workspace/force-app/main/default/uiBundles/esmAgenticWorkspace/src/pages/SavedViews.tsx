@@ -30,7 +30,7 @@ export default function SavedViews({ quoteName, mine, shared, onHome, onOpen, on
           <div key={v.id} className="group flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-gray-50">
             <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(v)} title={v.allQuotes ? 'Saved for all your quotes' : v.quoteName}>
               <span className="block leading-snug text-gray-900">{v.name}</span>
-              <span className="block truncate text-[11px] text-gray-500">{v.allQuotes ? 'All my quotes' : v.quoteName}{v.shared ? ' · shared' : ''}</span>
+              <span className="block truncate text-[11px] text-gray-500">{v.allQuotes ? 'Not tied to a quote' : v.quoteName}{v.shared ? ' · shared' : ''}</span>
             </button>
             <button className={`rounded p-1 ${v.shared ? 'text-brand' : 'text-gray-400 opacity-0 group-hover:opacity-100'} hover:bg-white`} title={v.shared ? 'Shared: change who can see it' : 'Share with people or groups'} onClick={() => onShare(v)}><Share2 className="size-3.5" /></button>
             <button className="rounded p-1 text-gray-400 opacity-0 hover:bg-white hover:text-red-700 group-hover:opacity-100" title="Remove" onClick={() => onRemove(v)}><Trash2 className="size-3.5" /></button>

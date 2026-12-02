@@ -110,6 +110,12 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
   const tabs = ['thread', 'activity'] as const;
   const [showPolicy, setShowPolicy] = useState(false);
   const [text, setText] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [generalHint, setGeneralHint] = useState(false);
+  useEffect(() => {
+    const f = () => { setGeneralHint(true); setText((t) => t || 'Compare Business Internet Essential and Business Internet Pro'); setTimeout(() => { inputRef.current?.focus(); inputRef.current?.select(); }, 50); };
+    window.addEventListener('esm-ask-general-focus', f); return () => window.removeEventListener('esm-ask-general-focus', f);
+  }, []);
   // the answers in the thread that can be kept (views of the quote), each once
   const keepable = thread.map((t) => t.answer).filter((a): a is Answer => !!a && a.kind === 'read' && !!a.result?.capability && a.result.status !== 'Question')
     .filter((a, i, all) => all.findIndex((b) => b.result.capability === a.result.capability && JSON.stringify(b.result.inputs ?? {}) === JSON.stringify(a.result.inputs ?? {})) === i);
@@ -215,8 +221,11 @@ export default function AssistantPanel({ status, path, policy, thread, activity,
         {thread.length === 0 && <div className="flex flex-wrap gap-1.5">
           {suggestions.slice(0, 3).map((s) => <button key={s} disabled={busy} onClick={() => send(s)} className="rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:border-brand hover:text-brand">{s}</button>)}
         </div>}
+        {generalHint && <p className="flex items-start justify-between gap-2 rounded-lg bg-blue-50 px-2.5 py-2 text-xs text-blue-900">
+          <span><b>Save a general answer:</b> ask about offers, a price or a comparison (an example is in the box, change it as you like). When the answer shows in the middle, click <b>Save to artifact</b> under it.</span>
+          <button aria-label="Close" className="shrink-0 text-blue-700 hover:underline" onClick={() => setGeneralHint(false)}>Close</button></p>}
         <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 py-2 focus-within:border-brand">
-          <input aria-label="Ask the assistant" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder ?? 'Ask about this quote, or say what to change'} className="w-full bg-transparent text-sm outline-none" />
+          <input ref={inputRef} aria-label="Ask the assistant" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder ?? 'Ask about this quote, or say what to change'} className="w-full bg-transparent text-sm outline-none" />
           <button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-white disabled:bg-gray-300"><ArrowUp className="size-4" /></button>
         </form>
       </div>

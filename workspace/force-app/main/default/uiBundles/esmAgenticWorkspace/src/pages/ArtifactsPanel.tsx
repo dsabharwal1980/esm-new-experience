@@ -58,10 +58,10 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
           <div className="absolute left-0 right-0 top-full z-20 mt-1 grid gap-0.5 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
             <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) { onPickQuote!({ design: true }); return; } setOpen((o) => ({ ...o, widgets: true })); widgetsRef.current?.scrollIntoView({ behavior: 'smooth' }); onNew('view'); }}>
               <span className="block font-medium">Design an artifact</span><span className="text-[11px] text-gray-500">{quoteId ? 'A page of widgets for this quote, with its live figures, to keep or share' : 'Built on one quote: choose the quote, then add widgets'}</span></button>
-            <div className="rounded px-2 py-1.5">
+            <button className="rounded px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => { setMenu(false); window.dispatchEvent(new Event('esm-ask-general')); }}>
               <span className="block font-medium">Save a general answer</span>
               <span className="block text-[11px] leading-snug text-gray-500">Not about one quote (offers, a price, a comparison): ask the assistant, then click <b>Save to artifact</b> under the answer. It is kept without a quote and worked out again with today's figures each time you open it.</span>
-            </div>
+            </button>
           </div>
         )}
       </div>
@@ -88,7 +88,7 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
         {views.length === 0 ? <p className="py-1 text-xs text-gray-500">{mine.length > 0 && q.trim() ? `None of your ${mine.length} artifacts matches "${q.trim()}".` : 'Nothing saved yet. Build one and save it here.'}</p> : views.map((v) => (
           <div key={v.id} className="group flex items-center gap-1 rounded px-1 py-1 hover:bg-gray-50">
             <button className="min-w-0 flex-1 text-left" onClick={() => onOpenView(v)}><span className="block truncate">{v.name}</span>
-              <span className="text-[11px] text-gray-500">{v.allQuotes ? 'All my quotes' : v.quoteName}{v.shared ? ' · shared' : ''}</span></button>
+              <span className="text-[11px] text-gray-500">{v.allQuotes ? 'Not tied to a quote' : v.quoteName}{v.shared ? ' · shared' : ''}</span></button>
             {onShare && <button title="Share with people or groups" className={`rounded p-1 ${v.shared ? 'text-brand' : 'text-gray-400 opacity-0 group-hover:opacity-100'}`} onClick={() => onShare(v)}><Share2 className="size-3.5" /></button>}
             {onRemove && <button title="Remove" className="rounded p-1 text-gray-400 opacity-0 hover:text-red-700 group-hover:opacity-100" onClick={() => onRemove(v)}><Trash2 className="size-3.5" /></button>}
           </div>

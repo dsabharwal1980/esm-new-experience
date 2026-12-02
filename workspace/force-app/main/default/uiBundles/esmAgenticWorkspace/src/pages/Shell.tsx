@@ -164,6 +164,11 @@ export function ThreePanels({ left, center, right, wide, openRight, ownScroll }:
   // the top bar's Show / Hide assistant button
   const rightOpenRef = useRef(rightOpen); rightOpenRef.current = rightOpen;
   useEffect(() => { const t = () => setOpen(!rightOpenRef.current); window.addEventListener('esm-assistant-toggle', t); return () => window.removeEventListener('esm-assistant-toggle', t); }, []);
+  // "Save a general answer": the assistant opens (if it was hidden) and its box is ready for a general question
+  useEffect(() => {
+    const g = () => { const was = rightOpenRef.current; setOpen(true); setTimeout(() => window.dispatchEvent(new Event('esm-ask-general-focus')), was ? 0 : 350); };
+    window.addEventListener('esm-ask-general', g); return () => window.removeEventListener('esm-ask-general', g);
+  }, []);
   useEffect(() => { window.dispatchEvent(new CustomEvent('esm-assistant-state', { detail: !wide && rightOpen })); }, [rightOpen, wide]);
   useEffect(() => { window.dispatchEvent(new CustomEvent('esm-layout', { detail: { wide: !!wide, designing: !!ownScroll } })); return () => { window.dispatchEvent(new CustomEvent('esm-layout', { detail: { wide: false, designing: false } })); }; }, [wide, ownScroll]);
   // it opens again only when the person asks for it (openRight changes when they choose to ask the assistant)
