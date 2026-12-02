@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Loader2, Package, Plus, RotateCcw } from 'lucide-react';
 import type { Answer, QuoteLineRow } from '@/api/harness';
 import { harness, WORKING } from '@/api/harness';
+import { api } from '@/cart/esmCart';
 import { btn } from './ui';
 
 type Setting = { code: string; label: string; values: string[]; value?: string; product: string; onRoot: boolean };
@@ -47,17 +48,43 @@ export default function SimpleView({ quoteId, lines, money, oneSite, waiting = [
     for (let i = 0; i < 40 && a.result?.runId && WORKING.has(a.result.status ?? ''); i++) { await new Promise((r) => setTimeout(r, 3000)); a = await harness.run(a.result.runId); }
     return a;
   };
+  /** a product (the offer or one inside it) in the bundle as ESM holds it, by name */
+  const byName = (node: any, name: string): any => {
+    if (!node) return null;
+    const n = typeof node?.Name === 'object' ? node?.Name?.value : node?.Name;
+    if (n === name) return node;
+    for (const k of ['lineItems', 'childProducts', 'productGroups']) for (const x of node?.[k]?.records ?? []) { const f = byName(x, name); if (f) return f; }
+    return null;
+  };
+  /**
+   * Apply configuration: every value chosen is set at once, the way the working cart saves them (the line opened in a working cart
+   * nobody has to see, all values in one update, priced once by ESM); ESM then prepares it as a change with the price before and after,
+   * which Save to quote applies (and Undo takes back). Nothing changes on the quote before Save to quote.
+   */
   const applyConfiguration = async () => {
     if (!data || changed.length === 0) return;
     setBusy(true); setError(''); setSaved('');
     try {
       if (answer?.result?.runId && answer.result.status === 'Previewed') await harness.discard(quoteId, answer.result.runId).catch(() => undefined);
-      const inputs: Record<string, unknown> = { offer: data.offer, setting: changed.map((s) => `${s.label} = ${picked[s.code]}`).join('; ') };
-      const line = lines.find((l) => l.lineId === data.lineId);
-      if (data.sites && (line?.groupId || (line?.memberIds ?? []).length)) inputs.sites = data.sites;
-      const a = await follow(await harness.prepare(quoteId, 'Change_Setting', inputs));
+      const { WorkingCartId: cartId } = await api.openForEdit(quoteId, [data.lineId]);
+      if (!cartId) throw new Error('ESM did not open the line for the change.');
+      const lines = await api.quoteLines(cartId);
+      const rootId = lines.products?.[0]?.variants?.[0]?.lineId;
+      if (!rootId) throw new Error('ESM did not open the line for the change.');
+      const rec = await api.bundleRecord(cartId, rootId);
+      const missing: string[] = [];
+      for (const st of changed) {
+        const node = st.onRoot ? rec : (byName(rec, st.product) ?? null);
+        let hit = false;
+        for (const c of node?.attributeCategories?.records ?? []) for (const a of c.productAttributes?.records ?? []) if (a.code === st.code || a.label === st.label) { a.userValues = picked[st.code]; hit = true; }
+        if (!hit) missing.push(st.label);
+      }
+      if (missing.length === changed.length) throw new Error('ESM did not find ' + missing.join(', ') + ' on this offer.');
+      await api.saveAttributes(cartId, rec);
+      const a = await follow(await harness.prepare(quoteId, 'Save_Edited_Lines', { cart: { cartId, rootIds: [data.lineId] } }));
       setAnswer(a);
       if (a.result?.status !== 'Previewed') setError(a.result?.status === 'Question' ? (a.result.questions?.[0]?.prompt ?? 'ESM needs an answer') : (a.result?.message ?? 'Not prepared'));
+      else if (missing.length) setError('Not changed (ESM did not find it on this offer): ' + missing.join(', '));
     } catch (e: any) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   };
   /** a simple quote: the offer is added straight on (quick add), priced first; several sites go to Add products */
