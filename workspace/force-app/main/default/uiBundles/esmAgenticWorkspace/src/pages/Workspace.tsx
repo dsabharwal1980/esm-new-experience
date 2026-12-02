@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, LayoutGrid, Loader2 } from 'lucide-react';
 import HarnessCard from './HarnessCard';
@@ -38,8 +38,27 @@ export default function Workspace() {
   const [params, setParams] = useSearchParams();
   const quoteId = params.get('quoteId') ?? params.get('c__quoteId') ?? '';
   const open = (o: Open) => setParams(Object.fromEntries(Object.entries({ quoteId: o.quoteId, run: o.runId, ask: o.ask, view: o.viewId, design: o.design || o.widget ? '1' : '', widget: o.widget, job: o.job, compare: o.compare ? '1' : '', form: o.form, values: o.values ? JSON.stringify(o.values) : '', from: o.design || o.widget || o.viewId ? 'myday' : '' }).filter(([, v]) => !!v)) as Record<string, string>);
+  // the workspace fills exactly the window below whatever Salesforce shows above it (for example the "Logged in as" banner), so only
+  // the middle scrolls and the assistant's box always stays in view
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [appH, setAppH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = rootRef.current; if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setAppH(Math.max(480, window.innerHeight - top));
+      if (window.scrollY && window.innerWidth >= 1024) window.scrollTo(0, 0);
+    };
+    fit();
+    const ts = [300, 1500, 4000].map((ms) => setTimeout(fit, ms));
+    window.addEventListener('resize', fit);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(document.body);
+    return () => { ts.forEach(clearTimeout); window.removeEventListener('resize', fit); ro?.disconnect(); };
+  }, []);
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-screen lg:overflow-hidden">
+    <div ref={rootRef} style={appH ? ({ '--app-h': `${appH}px` } as React.CSSProperties) : undefined}
+      className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 lg:h-[var(--app-h,100vh)] lg:min-h-0 lg:overflow-hidden">
       <TopBar onAssistant={quoteId ? () => window.dispatchEvent(new Event('esm-design')) : undefined} onPickQuote={quoteId ? undefined : (id) => setParams({ quoteId: id, design: '1', from: 'myday' })} />
       {quoteId
         ? <QuoteWorkspace key={quoteId} quoteId={quoteId} fromMyDay={params.get('from') === 'myday'} initialOptions={params.get('options') ?? undefined} initialRun={params.get('run') ?? undefined} initialAsk={params.get('ask') ?? undefined} initialDesign={params.get('design') === '1'} initialWidget={params.get('widget') ?? undefined} initialJob={params.get('job') ?? undefined} initialCompare={params.get('compare') === '1'} initialForm={params.get('form') ?? undefined} initialValues={params.get('values') ? JSON.parse(params.get('values')!) : undefined} initialView={params.get('view') ?? undefined} onHome={() => setParams({})} onOpenQuote={(id) => setParams({ quoteId: id })} onNewFromDocument={(q) => setParams({ newdoc: q })} />

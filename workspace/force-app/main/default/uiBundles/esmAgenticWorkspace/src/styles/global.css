@@ -2,9 +2,12 @@
 
 @layer base {
   html,
-  body,
-  #root {
+  body {
     @apply min-h-screen;
+  }
+  /* on a wide screen the workspace sizes itself to the window below any Salesforce banner, so the page itself never scrolls */
+  #root {
+    @apply min-h-screen lg:min-h-0;
   }
 
   body {
