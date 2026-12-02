@@ -73,8 +73,9 @@ function sectionOf(capability?: string): [string, string] | null {
 function highlight(id: string) {
   toInCentre(id);
   const el = document.getElementById(id); if (!el) return;
-  el.classList.add('ring-2', 'ring-brand', 'ring-offset-4', 'rounded-lg', 'transition-shadow');
-  setTimeout(() => el.classList.remove('ring-2', 'ring-brand', 'ring-offset-4'), 3500);
+  // something new on the quote (a change prepared, a section an answer points to): a strong frame for a while, so the eye finds it
+  el.classList.add('ring-4', 'ring-brand', 'ring-offset-2', 'rounded-lg', 'shadow-lg', 'transition-shadow');
+  setTimeout(() => el.classList.remove('ring-4', 'ring-brand', 'ring-offset-2', 'shadow-lg'), 8000);
 }
 
 /** What happened to a change, in one line for the thread, said as it is: waiting on the quote, applied, not done and why. */

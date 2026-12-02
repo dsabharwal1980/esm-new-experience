@@ -18,6 +18,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         if (op == 'price') return price(quoteId, input);
         if (op == 'whatIf') return whatIf(input);
         if (op == 'compare') return compare(quoteId, input);
+        if (op == 'where') return whereFor(quoteId, str(input.get('sites')), ctx);
         if (op == 'templates') return templates(quoteId, input);
         if (op == 'compareTemplates') return compareTemplates(quoteId, input);
         if (op == 'proposal') return proposal(quoteId, str(input.get('by')));
@@ -187,12 +188,48 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
             rows.add(r);
         }
         List<String> names = new List<String>(); for (Map<String, Object> c : cols) names.add(String.valueOf(c.get('option')));
+        // for the sites named: on how many each can go (ESM's eligibility, sites that have it already left out) and what that comes to
+        Map<String, Object> place = EsmHA_Offer.mapOf(input.get('sites'));
+        Integer total = place.get('locations') == null ? 0 : Integer.valueOf(place.get('locations'));
+        String whereLabel = place.get('label') == null ? null : String.valueOf(place.get('label'));
+        String whereWords = str(input.get('siteWords'));
+        List<Object> forSites = new List<Object>();
+        if (total > 0 && String.isNotBlank(quoteId)) {
+            Map<String, Object> canRow = new Map<String, Object>{ 'option' => 'Sites it can go on', 'section' => 'For ' + whereLabel };
+            Map<String, Object> mRow = new Map<String, Object>{ 'option' => 'Monthly, those sites', 'section' => 'For ' + whereLabel };
+            Map<String, Object> oRow = new Map<String, Object>{ 'option' => 'One-time, those sites', 'section' => 'For ' + whereLabel };
+            Set<String> seenCan = new Set<String>(), seenM = new Set<String>();
+            for (Integer i = 0; i < offers.size(); i++) {
+                Map<String, Object> el = new Map<String, Object>();
+                try { el = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'quoteId' => quoteId, 'offer' => offers[i], 'sites' => place }, null); } catch (Exception e) { el.put('error', e.getMessage()); }
+                Integer ok = el.get('nothingToDo') == true ? 0 : (el.get('locations') == null ? 0 : Integer.valueOf(el.get('locations')));
+                Integer have = el.get('already') instanceof List<Object> ? ((List<Object>) el.get('already')).size() : 0;
+                String can = el.containsKey('error') ? 'Could not check' : ok + ' of ' + total + (have > 0 ? ' (' + have + ' have it already)' : '') + (el.get('ineligible') != null && Integer.valueOf(el.get('ineligible')) > 0 ? ' · ' + el.get('reasons') : '');
+                canRow.put('offer' + (i + 1), can); seenCan.add(can);
+                Decimal m = dec(cols[i].get('monthly')) * ok, o = dec(cols[i].get('oneTime')) * ok;
+                mRow.put('offer' + (i + 1), EsmHA_Offer.money(m)); oRow.put('offer' + (i + 1), EsmHA_Offer.money(o)); seenM.add(String.valueOf(m));
+                cols[i].put('sitesOk', ok);
+            }
+            canRow.put('differs', seenCan.size() > 1); mRow.put('differs', seenM.size() > 1); oRow.put('differs', seenM.size() > 1);
+            forSites.add(canRow); forSites.add(mRow); forSites.add(oRow);
+            forSites.addAll(rows); rows = forSites;
+        }
         List<Object> adds = new List<Object>();
-        for (String n : names) { Map<String, Object> a = addNext(quoteId, n, null); a.put('offer', n); adds.add(a); }
+        for (String n : names) {
+            Map<String, Object> a = total > 0 && whereWords != null
+                ? new Map<String, Object>{ 'label' => 'Add to ' + whereLabel, 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => n, 'sites' => whereWords } }
+                : addNext(quoteId, n, null);
+            a.put('offer', n); adds.add(a);
+        }
         Integer differ = 0; for (Object r : rows) if (EsmHA_Offer.mapOf(r).get('differs') == true) differ++;
-        return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · '), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
+        return new Map<String, Object>{ 'title' => 'Compare ' + String.join(names, ' · ') + (total > 0 ? ' for ' + whereLabel : ''), 'offers' => names, 'rows' => rows, 'layout' => 'compare', 'differences' => differ,
             'adds' => quoteId == null ? null : adds,
-            'facts' => new List<Object>{ 'Each priced by ESM with its standard settings; nothing was added to a quote', differ + ' difference' + (differ == 1 ? '' : 's'), String.isBlank(quoteId) ? onPriceList(hostId) : null } };
+            'facts' => new List<Object>{ 'Each priced by ESM with its standard settings' + (total > 0 ? ', a site, then for the ' + total + ' site' + (total == 1 ? '' : 's') + ' it can go on' : '') + '; nothing was added to a quote', differ + ' difference' + (differ == 1 ? '' : 's'), String.isBlank(quoteId) ? onPriceList(hostId) : null } };
+    }
+    /** The sites a comparison is for ("all Retail Store sites"), found on the open quote; nothing when none were named. */
+    Map<String, Object> whereFor(String quoteId, String words, EsmHarness.Context ctx) {
+        if (String.isBlank(words) || String.isBlank(quoteId)) return new Map<String, Object>{ 'none' => true };
+        return EsmHA_Ground.sites(quoteId, words, 'sites', ctx);
     }
     static String onPriceList(String hostId) {
         for (Quote q : [SELECT Pricebook2.Name FROM Quote WHERE Id = :hostId WITH USER_MODE]) return 'Priced on the ' + (q.Pricebook2 == null ? 'standard' : q.Pricebook2.Name) + ' price list; a customer\'s own prices show when you ask on their quote';

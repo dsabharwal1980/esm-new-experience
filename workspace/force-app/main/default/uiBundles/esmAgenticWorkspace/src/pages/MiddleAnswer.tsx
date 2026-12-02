@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, Bookmark, CheckCircle2, MessageSquareText } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Bookmark, CheckCircle2, MessageSquareText, Sparkles } from 'lucide-react';
 import type { Answer, Option } from '@/api/harness';
 import HarnessCard from './HarnessCard';
 import { Card, btn } from './ui';
@@ -24,19 +24,35 @@ export default function MiddleAnswer({ answer, q, busy, catalogue, backLabel, on
   /** inside an opened artifact: no 'you asked' line */
   bare?: boolean;
 }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [fresh, setFresh] = useState(true);
+  const stamp = `${q}|${answer.result?.runId ?? ''}|${answer.result?.status ?? ''}|${answer.reply ?? ''}`.slice(0, 400);
+  useEffect(() => {
+    if (bare) return;
+    setFresh(true);
+    frame.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const t = setTimeout(() => setFresh(false), 2400);
+    return () => clearTimeout(t);
+  }, [stamp]);
   const canSave = !!onSave && answer.result?.status !== 'Question' && !(answer.result && ['Preparing', 'Failed'].includes(answer.result.status ?? ''));
   const save = canSave ? <SaveBar name={q} artifacts={artifacts} onSave={onSave!} /> : null;
   const head = bare ? <p className="text-xs font-semibold text-gray-600">{q}</p> : (
-    <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-gray-500">
-      <span className="min-w-0 truncate">You asked: "{q}"</span>
+    <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand px-2 py-0.5 font-semibold text-white"><Sparkles className="size-3" />New answer</span>
+        <span className="min-w-0 truncate font-medium text-gray-800">"{q}"</span>
+      </span>
       <button className="inline-flex shrink-0 items-center gap-1 font-medium text-brand hover:underline" onClick={onClose}><ArrowLeft className="size-3.5" />{backLabel}</button>
     </div>
   );
+  /** the answer that just arrived: framed in the brand colour, scrolled into view, and pulsing for a moment so it is seen at once */
+  const frameCls = bare ? 'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1'
+    : `grid min-w-0 scroll-mt-4 grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border-2 border-brand bg-blue-50/60 p-3 shadow-lg transition-shadow ${fresh ? 'animate-pulse ring-4 ring-brand/30' : ''}`;
   // a written answer (a question about your quotes, how to do something)
   if (!answer.result || !answer.card) {
     const text = (answer.reply ?? '').replace(/\*\*/g, '');
     return (
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+      <div ref={bare ? undefined : frame} className={frameCls}>
         {head}
         <Card icon={MessageSquareText} title="Answer">
           <p className="whitespace-pre-line break-words text-sm leading-relaxed text-gray-800">{text || 'No answer.'}</p>
@@ -47,7 +63,7 @@ export default function MiddleAnswer({ answer, q, busy, catalogue, backLabel, on
   }
   const shown: Answer = catalogue ? { ...answer, card: { ...answer.card, subtitle: 'From the catalogue', buttons: [] } } : answer;
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+    <div ref={bare ? undefined : frame} className={frameCls}>
       {head}
       {renderCard && !catalogue ? renderCard(shown) : <HarnessCard answer={shown} busy={busy} onAnswer={(input, o) => onAnswer(input, o)} onNext={onNext} />}
       {answer.result.status === 'Question' && <p className="text-xs text-gray-600">Choose above, or type the answer in the assistant.</p>}

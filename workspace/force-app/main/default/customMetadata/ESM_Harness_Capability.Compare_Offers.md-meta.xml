@@ -4,7 +4,7 @@
     <protected>false</protected>
     <values>
         <field>Description__c</field>
-        <value xsi:type="xsd:string">Two or three offers side by side, priced by ESM with their default settings: monthly and one-time price, every setting (speeds, data cap, term and so on) and the components each includes, with the differences marked. Nothing is added to a quote.</value>
+        <value xsi:type="xsd:string">Two or three offers side by side, priced by ESM with their default settings: monthly and one-time price, every setting (speeds, data cap, term and so on) and the components each includes, with the differences marked. With sites named on the open quote, also on how many of them each can go and what that comes to. Nothing is added to a quote.</value>
     </values>
     <values>
         <field>Kind__c</field>
@@ -12,11 +12,11 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[{"name": "offers", "type": "text", "required": true, "description": "Two or three offers, comma-separated"}]</value>
+        <value xsi:type="xsd:string">[{"name": "offers", "type": "text", "required": true, "description": "Two or three offers, comma-separated"}, {"name": "sites", "type": "text", "description": "The sites or quote group on the open quote it is for, in the person's words (for example all Retail Store sites); empty when none is named"}]</value>
     </values>
     <values>
         <field>Steps__c</field>
-        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "offers", "input": {"offers": "${inputs.offers}"}, "output": "found", "label": "Find the offers"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compare", "input": {"offers": "${found.offers}"}, "output": "data", "label": "ESM prices each"}]</value>
+        <value xsi:type="xsd:string">[{"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "offers", "input": {"offers": "${inputs.offers}"}, "output": "found", "label": "Find the offers"}, {"stage": "ground", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "where", "input": {"sites": "${inputs.sites}"}, "output": "where", "label": "Find the sites"}, {"stage": "try", "kind": "ADAPTER", "target": "EsmHA_Answer", "op": "compare", "input": {"offers": "${found.offers}", "sites": "${where}", "siteWords": "${inputs.sites}"}, "output": "data", "label": "ESM prices each"}]</value>
     </values>
     <values>
         <field>Active__c</field>
