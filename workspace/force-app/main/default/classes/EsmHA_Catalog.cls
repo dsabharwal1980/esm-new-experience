@@ -25,7 +25,9 @@ public with sharing class EsmHA_Catalog implements EsmHarness.Adapter {
         List<Object> rows = new List<Object>();
         for (Map<String, Object> p : found) rows.add(new Map<String, Object>{ 'id' => p.get('id'), 'name' => p.get('name'), 'code' => p.get('code'), 'family' => p.get('family'),
             'catalog' => p.get('catalog'), 'monthly' => p.get('recurring'), 'oneTime' => p.get('oneTime') });
-        return new Map<String, Object>{ 'search' => words, 'count' => rows.size(), 'offers' => rows };
+        // each offer's own list price from the catalogue: the products it includes (a router, installation, ...) are priced on top
+        return new Map<String, Object>{ 'search' => words, 'count' => rows.size(), 'offers' => rows,
+            'facts' => new List<Object>{ 'Each price is the offer\'s own list price; the products it includes are priced on top. Ask for its price, or compare offers, for the full figure ESM gives' } };
     }
 
     Map<String, Object> promotions(String quoteId, String offer) {

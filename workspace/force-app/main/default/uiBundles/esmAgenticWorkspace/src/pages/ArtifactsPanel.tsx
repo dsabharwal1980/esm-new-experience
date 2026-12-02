@@ -57,7 +57,11 @@ export default function ArtifactsPanel({ quoteId, mine, shared, onOpenView, onSh
         {menu && (
           <div className="absolute left-0 right-0 top-full z-20 mt-1 grid gap-0.5 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
             <button disabled={!quoteId && !pick} className="rounded px-2 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50" onClick={() => { setMenu(false); if (pick) { onPickQuote!({ design: true }); return; } setOpen((o) => ({ ...o, widgets: true })); widgetsRef.current?.scrollIntoView({ behavior: 'smooth' }); onNew('view'); }}>
-              <span className="block font-medium">Design an artifact</span><span className="text-[11px] text-gray-500">{quoteId ? 'A page of your own for this quote, to keep or share' : 'Choose the quote, then design it'}</span></button>
+              <span className="block font-medium">Design an artifact</span><span className="text-[11px] text-gray-500">{quoteId ? 'A page of widgets for this quote, with its live figures, to keep or share' : 'Built on one quote: choose the quote, then add widgets'}</span></button>
+            <div className="rounded px-2 py-1.5">
+              <span className="block font-medium">Save a general answer</span>
+              <span className="block text-[11px] leading-snug text-gray-500">Not about one quote (offers, a price, a comparison): ask the assistant, then click <b>Save to artifact</b> under the answer. It is kept without a quote and worked out again with today's figures each time you open it.</span>
+            </div>
           </div>
         )}
       </div>

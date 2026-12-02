@@ -1375,10 +1375,14 @@ private class EsmHarnessTest {
             System.assertNotEquals(null, EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => '' }).get('reply'));
             EsmHarnessUnderstand.cannedGeneration = '{"capability":"Add_Offer_To_Sites","inputs":{"offer":"BT Net Managed","sites":"Retail stores"}}';
             Map<String, Object> a2 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Add BT Net Managed to the retail stores', 'selection' => new List<Object>() });
-            System.assertEquals('addProducts', a2.get('kind'), '' + a2);
-            Map<String, Object> pre = (Map<String, Object>) a2.get('prefill');
-            System.assertEquals(1, ((List<Object>) pre.get('productIds')).size(), 'the offer is found: ' + a2.get('reply'));
-            System.assert(!((List<Object>) pre.get('groupIds')).isEmpty() || !((List<Object>) pre.get('memberIds')).isEmpty(), 'the sites are found: ' + a2.get('reply'));
+            // the offer and the sites both named: prepared as a change at once
+            System.assertEquals('change', a2.get('kind'), '' + a2);
+            // something left to pick (no sites named): Add products opens with the offer chosen
+            EsmHarnessUnderstand.cannedGeneration = '{"capability":"Add_Offer_To_Sites","inputs":{"offer":"BT Net Managed"}}';
+            Map<String, Object> a3 = EsmHarnessApi.handle('POST', 'ask', null, new Map<String, Object>{ 'quoteId' => qid, 'text' => 'Add BT Net Managed', 'selection' => new List<Object>() });
+            System.assertEquals('addProducts', a3.get('kind'), '' + a3);
+            Map<String, Object> pre = (Map<String, Object>) a3.get('prefill');
+            System.assertEquals(1, ((List<Object>) pre.get('productIds')).size(), 'the offer is found: ' + a3.get('reply'));
             Test.stopTest();
         }
     }

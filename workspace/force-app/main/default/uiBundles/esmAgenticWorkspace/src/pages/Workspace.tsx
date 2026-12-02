@@ -355,7 +355,9 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
     // an answer about the quote's own sites, offers, discounts or orders is shown on the quote, in the middle (its section filtered and outlined)
     const shown = a.result?.status !== 'Question' && !WORKING.has(a.result?.status ?? '') ? showOnQuote(a, q) : null;
     // everything else is shown in the middle too: a question with its choices, a written answer, an answer ESM is still working out
-    if (!shown) { setSimple(false); setDesign(null); setCentre({ answer: a, q }); setTimeout(() => highlight('q-answer'), 300); }
+    // an answer to the assistant's question keeps the question first asked as its heading ("For all Retail store sites, compare ..."), not the reply
+    const asked = centre && centre.answer.result?.status === 'Question' && centre.answer.result?.capability === a.result?.capability ? centre.q : q;
+    if (!shown) { setSimple(false); setDesign(null); setCentre({ answer: a, q: asked }); setTimeout(() => highlight('q-answer'), 300); }
     const line = shown ?? (!a.result ? 'Answered in the middle, at the top of the quote.'
       : a.result.status === 'Question' ? 'One question first: answer it in the middle, or type the answer here.'
       : WORKING.has(a.result.status ?? '') ? 'ESM is working it out: it will show in the middle.'

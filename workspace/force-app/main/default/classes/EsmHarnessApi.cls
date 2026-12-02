@@ -706,6 +706,16 @@ global with sharing class EsmHarnessApi {
                 return r;
             }
         }
+        // an offer named for sites named: prepared as a change at once (review, apply, open in the working cart), the same as every change;
+        // Add products opens only when something is left to pick
+        if (String.isNotBlank(quoteId) && u.get('capability') == 'Add_Offer_To_Sites') {
+            Map<String, Object> ai = mapOf(u.get('inputs'));
+            if (str(ai.get('offer')) != null && str(ai.get('sites')) != null) {
+                Map<String, Object> r = prepare(quoteId, 'Add_Offer_To_Sites', new Map<String, Object>{ 'inputs' => ai, 'request' => text }, selection);
+                r.put('understood', u);
+                return r;
+            }
+        }
         // adding products or a template to sites: Add products opens with what was understood already selected; the rest is picked there
         if (String.isNotBlank(quoteId) && ADD_ROUTE.contains(String.valueOf(u.get('capability')))) {
             Map<String, Object> r = addProducts(quoteId, mapOf(u.get('inputs')), selection, text);

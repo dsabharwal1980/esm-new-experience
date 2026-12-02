@@ -198,7 +198,7 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">Just prepared</span>
                   <span className="min-w-0 flex-1 text-gray-800">{st === 'Question' ? <><b>What to do next:</b> answer the question below; then the change is priced.</>
                     : WORKING.has(st) ? <><b>ESM is pricing it.</b> Apply appears here when it is ready; nothing changes on the quote until you apply.</>
-                    : <><b>What to do next:</b> check the price before and after, then click <b>Apply</b> to add it to the quote. To fill in details first (for example the Installation contact and appointment), click <b>Change</b>: the working cart opens. <b>Discard</b> if you do not want it.</>}</span>
+                    : <><b>What to do next:</b> check the price before and after, then click <b>Apply</b> to add it to the quote. To fill in details first (for example the Installation contact and appointment), click <b>Open in working cart</b>. <b>Discard</b> if you do not want it.</>}</span>
                 </div>
                 {renderCard(a)}
               </div>

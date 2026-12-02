@@ -86,7 +86,8 @@ export function TopBar({ onAssistant, onPickQuote }: { status?: string; onAssist
         {picking && (
           <div className="absolute right-0 top-9 z-50 grid w-80 gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
             <p className="font-semibold">Design an artifact</p>
-            <p className="text-xs text-gray-500">An artifact is built on a quote. Which quote is it for?</p>
+            <p className="text-xs text-gray-500">A page of widgets built on one quote, with its live figures. Which quote is it for?</p>
+            <p className="rounded bg-blue-50 px-2 py-1.5 text-[11px] leading-snug text-blue-900"><b>Not about a quote?</b> For a general answer (offers, a price, a comparison), ask the assistant on My day, then click <b>Save to artifact</b> under the answer. It is kept without a quote and worked out again each time you open it.</p>
             <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search quote" className="w-full rounded border border-gray-300 px-2 py-1.5" />
             <ul className="grid max-h-64 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overflow-x-hidden">
               {quotes === null && <li className="px-2 py-1 text-xs text-gray-500">Loading…</li>}

@@ -86,6 +86,7 @@ export default function DesignCanvas({ quoteId, quoteName, account, me, design, 
       <div className="overflow-y-auto rounded-xl bg-canvas bg-[radial-gradient(var(--color-gray-200)_1px,transparent_1px)] bg-[size:22px_22px] px-4 py-10">
         <div className="mx-auto grid max-w-4xl content-start gap-6">
           <p className="text-xs text-gray-500">{editing ? 'Designing as' : 'Viewing as'} {me ?? 'you'}{account ? ` · ${account}` : ''}{quoteName ? ` · ${quoteName}` : ''}</p>
+          {editing && <p className="text-[11px] text-gray-500">Built on this quote: every widget shows its live figures. For an artifact not tied to a quote, save a general answer instead (ask on My day, then Save to artifact).</p>}
           {editing ? (
             <label className="-mt-3 flex items-center gap-2 border-b border-dashed border-gray-300 focus-within:border-brand" title="Click to rename">
               <input value={design.name} onChange={(e) => onChange({ ...design, name: e.target.value })} className="w-full bg-transparent text-3xl font-light tracking-tight text-gray-900 outline-none" aria-label="Artifact name" />

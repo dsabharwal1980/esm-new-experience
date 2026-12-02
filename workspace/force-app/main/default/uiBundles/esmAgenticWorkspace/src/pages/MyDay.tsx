@@ -210,9 +210,9 @@ export default function MyDay({ onOpen, initialDoc }: { onOpen: (o: Open) => voi
       </div>
       <div className="grid gap-1">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><Bookmark className="size-3.5" />Saved views</p>
-        {views.mine.filter((v) => v.quoteId).length === 0 ? <p className="px-2 text-xs text-gray-400">None yet. Use Save view on an answer.</p> : views.mine.filter((v) => v.quoteId).slice(0, 6).map((v) => (
-          <button key={v.id} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => onOpen({ quoteId: v.quoteId!, viewId: v.id })}>
-            <span className="block leading-snug">{v.name}</span><span className="block truncate text-[11px] text-gray-500">{v.quoteName}{v.shared ? ' · shared' : ''}</span></button>
+        {views.mine.length === 0 ? <p className="px-2 text-xs text-gray-400">None yet. Use Save to artifact on an answer.</p> : views.mine.slice(0, 8).map((v) => (
+          <button key={v.id} className="rounded-lg px-2 py-1.5 text-left hover:bg-gray-50" onClick={() => (v.quoteId ? onOpen({ quoteId: v.quoteId, viewId: v.id }) : openArtifact(v))}>
+            <span className="block leading-snug">{v.name}</span><span className="block truncate text-[11px] text-gray-500">{v.quoteId ? v.quoteName : 'Not tied to a quote'}{v.shared ? ' · shared' : ''}</span></button>
         ))}
       </div>
       {views.shared.filter((v) => v.quoteId).length > 0 && (<div className="grid gap-1">
