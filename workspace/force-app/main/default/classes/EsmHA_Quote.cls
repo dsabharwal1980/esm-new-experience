@@ -12,7 +12,7 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         if (op == 'sites') return sites(quoteId, input);
         if (op == 'breakdown') return breakdown(quoteId, str(input.get('by')), input);
         if (op == 'lines') return lines(quoteId, str(input.get('search')), intOr(input.get('size'), 25));
-        if (op == 'priceBuild') return priceBuild(quoteId, str(input.get('offer')));
+        if (op == 'priceBuild') return priceBuild(quoteId, str(input.get('offer')), str(input.get('places')));
         if (op == 'discounts') return discounts(quoteId);
         if (op == 'eligibility') return eligibility(quoteId, str(input.get('offer')), input.get('sites'), ctx);
         if (op == 'readiness') return readiness(quoteId);
@@ -227,7 +227,11 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
      * have (a site or a quote group), its steps per site from ESM's price trail (list price, promotions, discounts, manual adjustments)
      * and its total for every site it covers; and the whole of it added up by kind of step.
      */
-    public static Map<String, Object> priceBuild(String quoteId, String offer) {
+    public static Map<String, Object> priceBuild(String quoteId, String offer) { return priceBuild(quoteId, offer, null); }
+    /** places: the sites or quote groups asked about ("Regional office, Retail store"); only the lines there are counted */
+    public static Map<String, Object> priceBuild(String quoteId, String offer, String places) {
+        List<String> at = new List<String>();
+        if (String.isNotBlank(places)) for (String w : places.split(',')) if (String.isNotBlank(w)) at.add(w.trim().toLowerCase().removeStart('the ').removeEnd(' sites').removeEnd(' site').trim());
         Set<String> wanted = new Set<String>();
         if (String.isNotBlank(offer) && offer.trim().toLowerCase() != 'all') for (String o : offer.split(',')) if (String.isNotBlank(o)) wanted.add(o.trim().toLowerCase());
         List<Object> rows = new List<Object>();
@@ -237,6 +241,12 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
         for (Object o : (List<Object>) lines(quoteId, null, 100).get('rows')) {
             Map<String, Object> r = (Map<String, Object>) o;
             if (!wanted.isEmpty() && !wanted.contains(String.valueOf(r.get('offer')).toLowerCase())) continue;
+            if (!at.isEmpty()) {
+                String placeOf = String.valueOf(r.get('appliesTo')).toLowerCase().replace(' (group)', '');
+                Boolean hit = false;
+                for (String w : at) if (placeOf == w || placeOf.contains(w) || w.contains(placeOf)) hit = true;
+                if (!hit) continue;
+            }
             Integer n = r.get('sites') == null ? 1 : Integer.valueOf(r.get('sites'));
             List<Object> ms = r.get('monthlySteps') instanceof List<Object> ? (List<Object>) r.get('monthlySteps') : new List<Object>();
             List<Object> os = r.get('oneTimeSteps') instanceof List<Object> ? (List<Object>) r.get('oneTimeSteps') : new List<Object>();
@@ -250,12 +260,12 @@ public with sharing class EsmHA_Quote implements EsmHarness.Adapter {
             if (first == null) first = new Map<String, Object>{ 'offer' => r.get('offer'), 'appliesTo' => r.get('appliesTo'), 'monthlySteps' => ms, 'oneTimeSteps' => os, 'monthly' => r.get('monthlyEach'), 'oneTime' => r.get('oneTimeEach'),
                 'lineId' => r.get('lineId'), 'sites' => n, 'monthlyTotal' => r.get('monthly'), 'oneTimeTotal' => r.get('oneTime') };
         }
-        if (rows.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => (wanted.isEmpty() ? 'No lines' : 'No line for ' + offer) + ' on this quote.' };
+        if (rows.isEmpty()) return new Map<String, Object>{ 'found' => false, 'message' => (wanted.isEmpty() ? 'No lines' : 'No line for ' + offer) + (at.isEmpty() ? '' : ' at ' + places) + ' on this quote.' };
         // one line: the steps as before (list price, each step, the price per site)
         if (rows.size() == 1) return oneLine(quoteId, first);
         Decimal listTotal = monthlyBy.containsKey('list') ? monthlyBy.get('list') : 0, reduced = monthly - listTotal;
         // the whole of it first: every step added up for every site, then each line
-        rows.add(0, new Map<String, Object>{ 'name' => 'All these offers together', 'detail' => byKindText(monthlyBy, oneTimeBy), 'amount' => EsmHarnessSettings.money(monthly) + ' a month' });
+        rows.add(0, new Map<String, Object>{ 'name' => at.isEmpty() ? 'All these offers together' : 'Together, at ' + places, 'detail' => byKindText(monthlyBy, oneTimeBy), 'amount' => EsmHarnessSettings.money(monthly) + ' a month' });
         return new Map<String, Object>{ 'found' => true, 'monthly' => monthly, 'oneTime' => oneTime, 'reductionsMonthly' => reduced, 'lines' => rows };
     }
     /**

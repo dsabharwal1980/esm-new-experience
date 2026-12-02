@@ -675,6 +675,23 @@ global with sharing class EsmHarnessApi {
         if (u.get('capability') == null) return EsmHarnessGeneral.answer(quoteId, text);
         // with no quote open, an action about one quote cannot run: the question is answered across the person's quotes instead
         if (String.isBlank(quoteId) && !QUOTE_FREE.contains(String.valueOf(u.get('capability')))) return EsmHarnessGeneral.answer(quoteId, text);
+        // a price asked about an offer that is on this quote, for sites or groups on it, or "due to" / "on this quote": answered from the quote
+        // (what it costs there), not from the catalogue (what a new one would cost)
+        if (String.isNotBlank(quoteId) && u.get('capability') == 'Price_Offer') {
+            Map<String, Object> ins = mapOf(u.get('inputs'));
+            String offerWords = str(ins.get('offer'));
+            String place = placeNamed(quoteId, text);
+            Boolean aboutQuote = place != null || Pattern.matches('(?is).*\\b(due to|on (the|this) quote|in (the|this) quote|on the quote|currently|so far|we are paying|it costs us)\\b.*', text);
+            if (offerWords != null && aboutQuote) {
+                Integer onQuote = [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quoteId AND vlocity_cmt__ParentItemId__c = null AND Product2.Name LIKE :('%' + offerWords.replace('%', '') + '%') WITH USER_MODE];
+                if (onQuote > 0) {
+                    EsmHarness.Capability pc = EsmHarness.capabilities().get('Price_Build');
+                    Map<String, Object> pin = new Map<String, Object>{ 'offer' => offerWords };
+                    if (place != null) pin.put('places', place);
+                    u = new Map<String, Object>{ 'capability' => pc.name, 'label' => pc.label, 'kind' => pc.kind, 'inputs' => pin };
+                }
+            }
+        }
         // a quick add that names a site or quote group on the quote ("add Business Internet to Leeds Boar Lane"): it goes on that place,
         // prepared as Add an offer to sites, never on the quote itself
         if (String.isNotBlank(quoteId) && u.get('capability') == 'Quick_Add_Offer') {

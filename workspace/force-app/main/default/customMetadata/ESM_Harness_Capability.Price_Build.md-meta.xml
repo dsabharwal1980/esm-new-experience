@@ -4,7 +4,7 @@
     <protected>false</protected>
     <values>
         <field>Description__c</field>
-        <value xsi:type="xsd:string">For an offer on the quote: list price, promotions, each discount and adjustment, and the price the customer pays, from ESM pricing.</value>
+        <value xsi:type="xsd:string">How much an offer on the quote costs (what is due to it), for the whole quote or for named sites or quote groups: list price, promotions, each discount and adjustment, and the price the customer pays, from ESM pricing.</value>
     </values>
     <values>
         <field>Kind__c</field>
@@ -12,11 +12,11 @@
     </values>
     <values>
         <field>Inputs__c</field>
-        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "multiple": true, "description": "One or more offers on the quote (comma-separated); empty for every offer"}]</value>
+        <value xsi:type="xsd:string">[{"name": "offer", "type": "text", "multiple": true, "description": "One or more offers on the quote (comma-separated); empty for every offer"}, {"name": "places", "type": "text", "description": "Sites or quote groups on the quote it is asked for (comma-separated), for example Regional office, Retail store; empty for all"}]</value>
     </values>
     <values>
         <field>Steps__c</field>
-        <value xsi:type="xsd:string">[{"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Quote", "op": "priceBuild", "input": {"offer": "${inputs.offer}"}, "output": "data"}]</value>
+        <value xsi:type="xsd:string">[{"stage": "read", "kind": "ADAPTER", "target": "EsmHA_Quote", "op": "priceBuild", "input": {"offer": "${inputs.offer}", "places": "${inputs.places}"}, "output": "data"}]</value>
     </values>
     <values>
         <field>Widget__c</field>
