@@ -241,7 +241,10 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
         Integer n = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :quoteId AND vlocity_cmt__MemberType__c != 'Subscriber' WITH USER_MODE];
         if (n <= 1) { Map<String, Object> inputs = new Map<String, Object>{ 'offer' => offer }; if (String.isNotBlank(settings)) inputs.put('settings', settings);
             return new Map<String, Object>{ 'label' => 'Add to this quote', 'capability' => 'Quick_Add_Offer', 'inputs' => inputs }; }
-        return new Map<String, Object>{ 'label' => 'Add to sites', 'ask' => 'Add ' + offer + ' to the quote' };
+        // sites were not asked about: it goes on the quote itself, as in the native ESM app; sites remain a second choice
+        Map<String, Object> ins = new Map<String, Object>{ 'offer' => offer, 'placement' => 'quote' }; if (String.isNotBlank(settings)) ins.put('settings', settings);
+        return new Map<String, Object>{ 'label' => 'Add to the quote', 'capability' => 'Quick_Add_Offer', 'inputs' => ins,
+            'alt' => new Map<String, Object>{ 'label' => 'or add to sites', 'capability' => 'Add_Offer_To_Sites', 'inputs' => new Map<String, Object>{ 'offer' => offer } } };
     }
     /** Settings that mean nothing to a seller, left out of a comparison. */
     static final Set<String> HIDDEN = new Set<String>{ 'tangible' };

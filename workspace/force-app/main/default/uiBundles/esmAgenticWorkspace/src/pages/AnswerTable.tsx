@@ -10,7 +10,9 @@ export type AnswerData = {
   /** the other settings it was priced with */
   settingsUsed?: { label: string; value: string }[];
   next?: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> } | null;
-  adds?: { offer: string; label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> }[] | null;
+  adds?: { offer: string; label: string; ask?: string; capability?: string; inputs?: Record<string, unknown>;
+    /** a second way, said smaller ("or add to sites") */
+    alt?: { label: string; ask?: string; capability?: string; inputs?: Record<string, unknown> } }[] | null;
 };
 export const isAnswerData = (d: unknown): d is AnswerData => !!d && typeof d === 'object' && Array.isArray((d as AnswerData).rows) && Array.isArray((d as AnswerData).facts);
 
@@ -64,7 +66,10 @@ export default function AnswerTable({ data, compact, busy, onNext }: {
             </tbody>
             {data.adds && onNext && (
               <tfoot><tr className="border-t border-gray-200"><td />{offers.map((o) => { const a = data.adds!.find((x) => x.offer === o); return (
-                <td key={o} className="px-3 py-2">{a && <button className={btn.neutral + ' inline-flex items-center gap-1 px-2 py-1 text-xs'} disabled={busy} onClick={() => onNext({ label: a.label, ask: a.ask, capability: a.capability, inputs: a.inputs })}><Plus className="size-3.5" />{a.label}</button>}</td>); })}</tr></tfoot>
+                <td key={o} className="px-3 py-2">{a && <span className="inline-grid justify-items-start gap-1">
+                  <button className={btn.neutral + ' inline-flex items-center gap-1 px-2 py-1 text-xs'} disabled={busy} onClick={() => onNext({ label: a.label, ask: a.ask, capability: a.capability, inputs: a.inputs })}><Plus className="size-3.5" />{a.label}</button>
+                  {a.alt && <button className="text-[11px] text-brand hover:underline" disabled={busy} onClick={() => onNext({ label: a.alt!.label, ask: a.alt!.ask, capability: a.alt!.capability, inputs: a.alt!.inputs })}>{a.alt.label}</button>}
+                </span>}</td>); })}</tr></tfoot>
             )}
           </table>
         </div>

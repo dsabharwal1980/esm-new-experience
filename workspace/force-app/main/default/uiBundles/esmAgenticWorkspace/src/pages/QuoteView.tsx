@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Filter, Loader2, Search, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, Filter, Loader2, Search, X } from 'lucide-react';
 import type { Answer, PriceStep, QuoteLineRow, QuoteView as View, SiteFilter } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { btn } from './ui';
@@ -178,9 +178,18 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
       {/* changes waiting: each once, with the same choices every time */}
       {waiting.length > 0 && (
         <section id="q-waiting" className="grid scroll-mt-4 gap-2" aria-label="Changes waiting">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{toDo > 0 ? `Changes waiting for you (${toDo})` : 'Changes'}{done > 0 ? ` · ${done} just applied` : ''}</h2>
-            {dead.length > 1 && <button className={btn.neutral} disabled={busy} onClick={() => onDiscardAll(dead)}>Discard all {dead.length}</button>}</div>
-          {waiting.map((a) => {
+          {toDo > 0 && <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{`Changes waiting for you (${toDo})`}</h2>
+            {dead.length > 1 && <button className={btn.neutral} disabled={busy} onClick={() => onDiscardAll(dead)}>Discard all {dead.length}</button>}</div>}
+          {/* applied changes: a quiet line each (newest first, two at most), so blue stays for what needs you; the rest is in Activity */}
+          {waiting.filter((a) => isDone(a) && !isOpen(a)).slice(0, 2).map((a) => (
+            <p key={a.result.runId} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-600">
+              <CheckCircle2 className="size-3.5 shrink-0 text-gray-400" />
+              <span className="min-w-0">Applied: <span className="text-gray-800">{a.card.title}</span>{a.card.hasDelta ? ` · ${a.card.deltaLabel}` : ''}{a.result.status === 'Mismatch' ? ' · ESM\'s result differed' : ''}</span>
+              <button className="text-brand hover:underline" onClick={() => setOpen((o) => ({ ...o, [a.result.runId ?? '']: true }))}>Review</button>
+              <button className="text-brand hover:underline" disabled={busy} onClick={() => onUndo(a)}>Undo</button>
+            </p>
+          ))}
+          {waiting.filter((a) => !isDone(a) || isOpen(a)).map((a) => {
             const id = a.result.runId ?? '';
             const st = a.result.status ?? '';
             if (id && id === fresh && ['Previewed', 'Question', 'Preparing'].includes(st)) return (
