@@ -12,6 +12,8 @@ import type { WorkflowRow } from '@/api/harness';
  * offered; each section says why once. Every change prepared here goes to Changes waiting, where it is applied.
  */
 type Props = {
+  /** the change just prepared: shown open, framed, with what to do next */
+  fresh?: string;
   /** ESM is still making the sub-orders (after Create orders): said in Orders until they are all there */
   ordersArriving?: boolean;
   view: View | null;
@@ -57,7 +59,7 @@ const jump = (id: string) => {
 };
 const sitesOf = (r: QuoteLineRow) => (r.groupId ? [r.groupId] : r.memberIds ?? []).join(', ');
 
-export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onSimple, onDiscardAll, hideRun, guided, planLeft, ordersArriving }: Props) {
+export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument, onEditLine, onPrepare, onForm, onManageDiscounts, onSiteSearch, siteFilter = {}, onSiteFilter = () => undefined, siteBusy = false, onProcess, onWorkflowPrepare, onReload, renderCard, onApply, onDiscard, onPrepareAgain, onUndo, onCompare, onSimple, onDiscardAll, hideRun, guided, planLeft, ordersArriving, fresh }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<{ lineId: string; value: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});   // site id -> name
@@ -181,6 +183,17 @@ export default function QuoteView({ view, busy, money, onAdd, onAddFromDocument,
           {waiting.map((a) => {
             const id = a.result.runId ?? '';
             const st = a.result.status ?? '';
+            if (id && id === fresh && ['Previewed', 'Question', 'Preparing'].includes(st)) return (
+              <div key={id} id="q-fresh" className="grid scroll-mt-4 gap-2 rounded-xl border-2 border-brand bg-blue-50/60 p-3 shadow-lg">
+                <div className="flex flex-wrap items-start gap-2 text-sm">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">Just prepared</span>
+                  <span className="min-w-0 flex-1 text-gray-800">{st === 'Question' ? <><b>What to do next:</b> answer the question below; then the change is priced.</>
+                    : WORKING.has(st) ? <><b>ESM is pricing it.</b> Apply appears here when it is ready; nothing changes on the quote until you apply.</>
+                    : <><b>What to do next:</b> check the price before and after, then click <b>Apply</b> to add it to the quote. To fill in details first (for example the Installation contact and appointment), click <b>Change</b>: the working cart opens. <b>Discard</b> if you do not want it.</>}</span>
+                </div>
+                {renderCard(a)}
+              </div>
+            );
             if (isOpen(a)) return (
               <div key={id} className="grid gap-1">
                 {renderCard(a)}

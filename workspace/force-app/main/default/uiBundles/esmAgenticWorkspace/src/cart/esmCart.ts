@@ -50,7 +50,9 @@ export type ScopeParams = { groupIds?: string[]; memberIds?: string[] };
 export type MemberQuery = { scope?: ScopeParams; search?: string; groupId?: string; page?: number; pageSize?: number; targetGroupIds?: string[]; connectionType?: string; city?: string };
 export type Product = { id: string; name: string; code: string; family?: string; description?: string; recurring?: number | null; oneTime?: number | null; pricebookEntryId?: string; catalog?: string; subCatalog?: string; attributes?: Record<string, string | string[]> };
 export type QuoteSummary = { id: string; name: string; status: string; accountName: string; members: number };
-export type CartAttribute = { code: string; label: string; value: string; options: string[]; hasRules?: boolean };
+export type CartAttribute = { code: string; label: string; value: string; options: string[]; hasRules?: boolean;
+  /** how ESM asks for it: a list of values, or a typed value (text, email, phone, date, number) */
+  inputType?: string; dataType?: string; required?: boolean; readonly?: boolean };
 /* ---------- bundles: one root line with its children, add-ons, rules and Relies On links ---------- */
 export type TreeItem = { lineId: string; productId: string; name: string; code: string; quantity: number; ref: string; parentRef?: string; lineNumber?: string;
   recurring?: number; oneTime?: number; values: Record<string, string>; message?: string; action?: string;
@@ -160,7 +162,10 @@ async function runAction(action: any) {
 export function attributesOf(record: any): CartAttribute[] {
   const out: CartAttribute[] = [];
   for (const c of record?.attributeCategories?.records ?? []) for (const a of c.productAttributes?.records ?? [])
-    out.push({ code: a.code, label: a.label, value: String(a.userValues ?? ''), options: (a.values ?? []).filter((v: any) => !v.disabled).map((v: any) => String(v.value)), hasRules: !!a.hasRules });
+    out.push({ code: a.code, label: a.label, value: a.userValues == null ? '' : String(a.userValues),
+      // a typed value (an email, a name, a date) has one empty entry, not a list: only real values are choices
+      options: (a.values ?? []).filter((v: any) => !v.disabled && v.value != null && String(v.value) !== '').map((v: any) => String(v.value)),
+      hasRules: !!a.hasRules, inputType: a.inputType ?? undefined, dataType: a.dataType ?? undefined, required: !!a.required, readonly: !!a.readonly });
   return out;
 }
 /** Sets one attribute value on a cart line record (in place). */

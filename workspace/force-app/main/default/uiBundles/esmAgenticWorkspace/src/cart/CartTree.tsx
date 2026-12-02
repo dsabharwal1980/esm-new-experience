@@ -187,7 +187,7 @@ export function RootBlock({ cartId, qp, products, promotions, otherRoots, templa
     const mNet = r.length ? netOf(r) : item.recurring ?? 0; const oNet = o.length ? netOf(o) : item.oneTime ?? 0;
     const mList = listOf(r); const oList = listOf(o);
     /* attribute summary with names, so the row says what each value is; all of them on hover */
-    const named = Object.entries(item.values).filter(([, x]) => x !== null && x !== '').map(([k, x]) => `${tree?.labels?.[k] ?? k}: ${x}`);
+    const named = Object.entries(item.values).filter(([, x]) => x != null && x !== '' && String(x) !== 'undefined' && String(x) !== 'null').map(([k, x]) => `${tree?.labels?.[k] ?? k}: ${x}`);
     const vals = named.slice(0, 3).join(' · ') + (named.length > 3 ? ` · +${named.length - 3} more` : '');
     const on = panel?.lineId === item.lineId ? panel.kind : null;
     const toggleBranch = () => setBranches((b) => { const n = new Set(b); if (n.has(item.ref)) n.delete(item.ref); else n.add(item.ref); return n; });
@@ -269,7 +269,7 @@ export function RootBlock({ cartId, qp, products, promotions, otherRoots, templa
               <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
                 {attrs.map((a) => (
                   <label key={a.label} className="grid gap-0.5">
-                    <span className="flex items-center gap-1 text-gray-600">{a.label}{a.hasRules && <span title="Changing this updates related options"><RefreshCw className="size-3 text-gray-400" /></span>}</span>
+                    <span className="flex items-center gap-1 text-gray-600">{a.label}{a.required && <span className="text-red-600" title="Required">*</span>}{a.hasRules && <span title="Changing this updates related options"><RefreshCw className="size-3 text-gray-400" /></span>}</span>
                     <AttrSelect a={a} disabled={!!busy} onChange={(val) => changeAttr(item, a, val)} />
                   </label>
                 ))}

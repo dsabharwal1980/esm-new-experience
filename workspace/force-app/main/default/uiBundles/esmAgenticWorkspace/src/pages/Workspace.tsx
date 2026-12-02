@@ -299,6 +299,8 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
   const [opened, setOpened] = useState<Answer | null>(null);
   /** an answer about this quote that is not one of its sections: shown at the top of the quote, in the middle */
   const [centre, setCentre] = useState<{ answer: Answer; q: string } | null>(null);
+  /** the change just prepared, shown open and framed with what to do next */
+  const [fresh, setFresh] = useState<string | undefined>(undefined);
   // the opened change follows ESM's background work until it is done, then its section of the quote is brought into view
   useEffect(() => {
     const id = opened?.result?.runId;
@@ -339,8 +341,10 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
       setThread((t) => (t.some((x) => x.runId === a.result?.runId) ? t.map((x) => (x.runId === a.result?.runId ? { ...x, a: line } : x)) : [...t, { q: question ?? a.card?.title ?? 'Change', a: line, at: Date.now(), runId: a.result?.runId }]));
       // not prepared (and why) is said in the thread, which opens so it is seen; the rest is on the quote, under Changes
       if (!['Previewed', 'Question', 'Preparing', 'Applying', 'Undoing', 'Verified', 'Mismatch'].includes(a.result?.status ?? '')) { if (['Blocked', 'Failed'].includes(a.result?.status ?? '')) setOpenRight((n) => n + 1); return; }
+      // a change just prepared: the answer it came from (a comparison, a price) gives way to it, and it is shown open, framed, with what to do next
+      if (['Previewed', 'Question', 'Preparing'].includes(st0) && a.result?.runId) { setFresh(a.result.runId); setCentre(null); }
       // where the result is: a prepared change waits under Changes; an applied one shows in its section of the quote
-      setTimeout(() => (sec ? highlight(sec[0]) : toInCentre('q-waiting')), 600);
+      setTimeout(() => (sec ? highlight(sec[0]) : document.getElementById('q-fresh') ? highlight('q-fresh') : toInCentre('q-waiting')), 900);
       // ESM may still be finishing in the background (repricing, sub-orders): the whole screen is read again a few times
       [4000, 10000, 20000, 32000].forEach((ms) => setTimeout(() => refreshAll(), ms));
       if (sec && a.result?.runId) guided.current.add(a.result.runId);
@@ -634,7 +638,7 @@ function QuoteWorkspace({ fromMyDay, quoteId, initialOptions, initialRun, initia
           onClose={() => setSimple(false)} onSaved={() => { refreshAll(); refreshRuns(); }} onAddOffer={() => setAdding({})} />
       )}
       {persona === 'full' && !adding && !editing && !newAsk && (
-        <QuoteView onSimple={() => setSimple(true)} view={view} busy={busy} money={money} ordersArriving={ordersArriving} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
+        <QuoteView fresh={fresh} onSimple={() => setSimple(true)} view={view} busy={busy} money={money} ordersArriving={ordersArriving} hideRun={planRun} guided={(!!plan && planLeft > 0) || fromDoc} planLeft={plan ? planLeft : 0}
           onAdd={(ids) => setAdding(ids && ids.length ? { scope: { memberIds: ids } } : {})}
           onAddFromDocument={() => setFromDoc(true)}
           onCompare={catalog.some((x) => x.name === 'Add_Offer_To_Sites') ? compareOffers : undefined}
