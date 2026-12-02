@@ -3,6 +3,9 @@ import { AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Exter
 import type { Answer, Option } from '@/api/harness';
 import { WORKING } from '@/api/harness';
 import { Card, btn } from './ui';
+
+/** Answers about the catalogue, not this quote: always kept without a quote */
+const GENERAL = new Set(['Price_Offer', 'Compare_Offers', 'Compare_Templates', 'Find_Offers', 'Find_Promotions', 'Find_Templates', 'What_If_Catalogue']);
 import AnswerTable, { isAnswerData } from './AnswerTable';
 
 /**
@@ -115,7 +118,9 @@ export default function HarnessCard({ answer, busy, onAnswer, onApply, onDiscard
           )}
           {!into && <label className="grid gap-1 text-xs text-gray-600">Name<input value={saveName} onChange={(e) => setSaveName(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900" /></label>}
           <div className="flex flex-wrap items-center gap-4 text-xs text-gray-700">
-            {!into && <label className="flex items-center gap-1.5"><input type="checkbox" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} />For all my quotes</label>}
+            {!into && (GENERAL.has(answer.result?.capability ?? '')
+              ? <span className="text-gray-600">Not tied to a quote: it is worked out again, with today's figures, each time you open it.</span>
+              : <label className="flex items-start gap-1.5" title="Unticked, it stays with this quote"><input type="checkbox" className="mt-0.5" checked={saveAll} onChange={(e) => setSaveAll(e.target.checked)} /><span>For all my quotes <span className="text-gray-500">(it opens on whichever quote you are on; unticked, it stays with this quote)</span></span></label>)}
             <span className="ml-auto flex gap-2"><button type="button" className={btn.neutral} onClick={() => setSaving(false)}>Cancel</button><button type="submit" className={btn.brand} disabled={!into && !saveName.trim()}>{into ? 'Add' : 'Save'}</button></span>
           </div>
         </form>

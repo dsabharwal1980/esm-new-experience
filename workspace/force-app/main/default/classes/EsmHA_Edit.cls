@@ -225,21 +225,65 @@ public with sharing class EsmHA_Edit implements EsmHarness.Adapter {
 
     /** Sets the values on every line of the owning component in the cart; ESM runs its rules on each and prices once at the end. */
     static void setAll(String cartId, Map<String, Object> values, Map<String, Object> owner) {
-        List<QuoteLineItem> cartLines = [SELECT Id, Product2Id, vlocity_cmt__RootItemId__c, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId WITH USER_MODE LIMIT 5000];
-        Map<String, String> rootByRef = new Map<String, String>();
-        for (QuoteLineItem l : [SELECT Id, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) rootByRef.put(l.vlocity_cmt__AssetReferenceId__c, l.Id);
-        List<String> codes = new List<String>(values.keySet());
-        Integer calls = 0, total = 0;
-        for (String code : codes) for (QuoteLineItem l : cartLines) if (String.valueOf(l.Product2Id) == String.valueOf(owner.get(code))) total++;
-        for (String code : codes) for (QuoteLineItem l : cartLines) {
-            if (String.valueOf(l.Product2Id) != String.valueOf(owner.get(code)) || values.get(code) == null) continue;
+        // every value at once: the bundle as ESM holds it, the values set on the products that have them, saved and priced in one update
+        // (ESM's rules run on the whole bundle); one at a time only if that is refused
+        try { if (setAllOnce(cartId, values)) return; } catch (Exception e) { }
+        setEach(cartId, values, owner);
+    }
+    /** The whole bundle in one ESM update; false when a value has nowhere to go (then they are set one by one). */
+    public static Boolean setAllOnce(String cartId, Map<String, Object> values) {
+        Set<String> placed = new Set<String>();
+        for (QuoteLineItem r : [SELECT Id FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE LIMIT 20]) {
+            Map<String, Object> out = new Map<String, Object>();
+            new vlocity_cmt.CpqAppHandler().invokeMethod('getCartsItems', new Map<String, Object>{ 'cartId' => String.valueOf(cartId), 'id' => String.valueOf(r.Id), 'hierarchy' => -1, 'includeAttachment' => false, 'validate' => false, 'price' => false }, out, new Map<String, Object>());
+            Map<String, Object> j = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(out));
+            Map<String, Object> res = j.get('result') instanceof Map<String, Object> ? (Map<String, Object>) j.get('result') : j;
+            List<Object> recs = res.get('records') instanceof List<Object> ? (List<Object>) res.get('records') : new List<Object>();
+            if (recs.isEmpty()) continue;
+            Map<String, Object> rec = (Map<String, Object>) recs[0];
+            placeValues(rec, values, placed);
+            E.cart('putCartsItems', new Map<String, Object>{ 'cartId' => cartId, 'items' => new Map<String, Object>{ 'records' => new List<Object>{ rec } }, 'price' => true, 'validate' => false });
+        }
+        for (String code : values.keySet()) if (values.get(code) != null && !placed.contains(code)) return false;
+        return true;
+    }
+    static void placeValues(Object node, Map<String, Object> values, Set<String> placed) {
+        if (node instanceof List<Object>) { for (Object o : (List<Object>) node) placeValues(o, values, placed); return; }
+        if (!(node instanceof Map<String, Object>)) return;
+        Map<String, Object> m = (Map<String, Object>) node;
+        if (m.containsKey('code') && m.containsKey('userValues') && values.containsKey(String.valueOf(m.get('code'))) && values.get(String.valueOf(m.get('code'))) != null) {
+            m.put('userValues', values.get(String.valueOf(m.get('code')))); placed.add(String.valueOf(m.get('code')));
+        }
+        for (String k : m.keySet()) { Object v = m.get(k); if (v instanceof Map<String, Object> || v instanceof List<Object>) placeValues(v, values, placed); }
+    }
+    static void setEach(String cartId, Map<String, Object> values, Map<String, Object> owner) {
+        // the offer's own settings first: its rules may rebuild the products inside it, so each component's line is read again just before it is set
+        List<String> codes = new List<String>();
+        Set<String> rootProducts = new Set<String>();
+        for (QuoteLineItem r : [SELECT Product2Id FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) rootProducts.add(String.valueOf(r.Product2Id));
+        for (String code : values.keySet()) if (values.get(code) != null && rootProducts.contains(String.valueOf(owner.get(code)))) codes.add(code);
+        for (String code : values.keySet()) if (values.get(code) != null && !codes.contains(code)) codes.add(code);
+        Integer total = codes.size(), calls = 0;
+        for (String code : codes) {
             calls++;
-            String rootId = rootByRef.containsKey(l.vlocity_cmt__RootItemId__c) ? rootByRef.get(l.vlocity_cmt__RootItemId__c) : l.Id;
-            try { E.setBundleAttribute(cartId, rootId, l.Id, code, String.valueOf(values.get(code)), calls == total); }
-            catch (Exception e) {
-                if (String.valueOf(e.getMessage()).contains('does not exist in the item') || String.valueOf(e.getMessage()).contains('Unable to fetch details'))
-                    throw new EsmHarness.HarnessException('This setting sits inside a component of a component, which ESM only changes in the working cart. Open the line with Edit in working cart and change it there.');
-                throw e;
+            String pid = String.valueOf(owner.get(code));
+            for (Integer attempt = 0; attempt < 2; attempt++) {
+                Map<String, String> rootByRef = new Map<String, String>();
+                for (QuoteLineItem l : [SELECT Id, vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null WITH USER_MODE]) rootByRef.put(l.vlocity_cmt__AssetReferenceId__c, l.Id);
+                List<QuoteLineItem> ls = [SELECT Id, vlocity_cmt__RootItemId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND Product2Id = :pid WITH USER_MODE LIMIT 500];
+                try {
+                    for (Integer i = 0; i < ls.size(); i++) {
+                        QuoteLineItem l = ls[i];
+                        String rootId = rootByRef.containsKey(l.vlocity_cmt__RootItemId__c) ? rootByRef.get(l.vlocity_cmt__RootItemId__c) : l.Id;
+                        E.setBundleAttribute(cartId, rootId, l.Id, code, String.valueOf(values.get(code)), calls == total && i == ls.size() - 1);
+                    }
+                    break;
+                } catch (Exception e) {
+                    Boolean stale = String.valueOf(e.getMessage()).contains('does not exist in the item') || String.valueOf(e.getMessage()).contains('Unable to fetch details');
+                    if (stale && attempt == 0) continue;   // ESM rebuilt the component: read its line again and set once more
+                    if (stale) throw new EsmHarness.HarnessException('ESM could not set ' + code + ' on this offer here. Open the line with Edit in working cart and change it there.');
+                    throw e;
+                }
             }
         }
     }
