@@ -443,11 +443,30 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
     /* ================================================================== the scratch working cart */
 
     /** Where a scratch working cart is opened: the quote asked about, or (on My day) the person's latest quote that can still change. */
+    /* on My day: the person's latest quotes that can still change, newest first; the first one ESM can open a working cart on is kept */
+    @TestVisible static List<String> hostCandidates;
+    @TestVisible static String goodHost;
     public static String host(String quoteId) {
         if (String.isNotBlank(quoteId)) return quoteId;
+        if (goodHost != null) return goodHost;
+        hostCandidates = new List<String>();
         for (Quote q : [SELECT Id FROM Quote WHERE RecordType.DeveloperName = 'EnterpriseQuote' AND OwnerId = :UserInfo.getUserId() AND Status = 'Draft'
-                        AND Id NOT IN (SELECT vlocity_cmt__QuoteId__c FROM Order WHERE vlocity_cmt__QuoteId__c != null) WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 1]) return q.Id;
+                        AND vlocity_cmt__PriceListId__c != null AND Pricebook2Id != null
+                        AND Id NOT IN (SELECT vlocity_cmt__QuoteId__c FROM Order WHERE vlocity_cmt__QuoteId__c != null) WITH USER_MODE ORDER BY LastModifiedDate DESC LIMIT 5]) hostCandidates.add(q.Id);
+        if (!hostCandidates.isEmpty()) return hostCandidates[0];
         throw new EsmHarness.HarnessException('Open a quote first: ESM prices on a quote\'s price list.');
+    }
+
+    /** A scratch working cart on the host; on My day, a quote ESM refuses (for example one set up outside ESM) is skipped for the next one. */
+    static String scratchCart(String hostId) {
+        List<String> tries = new List<String>{ hostId };
+        if (hostCandidates != null && hostCandidates.contains(hostId)) for (String c : hostCandidates) if (c != hostId) tries.add(c);
+        Exception first;
+        for (String h : tries) {
+            try { String cart = E.createWorkingCart(h); if (hostCandidates != null && hostCandidates.contains(h)) goodHost = h; return cart; }
+            catch (Exception e) { if (first == null) first = e; }
+        }
+        throw first;
     }
 
     class Found { EsmCwSettings.Setting setting; String lineId; }
@@ -463,7 +482,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
             for (Quote h : [SELECT Pricebook2Id FROM Quote WHERE Id = :hostId WITH USER_MODE])
                 for (PricebookEntry e : [SELECT Id FROM PricebookEntry WHERE Product2Id = :String.valueOf(offer.get('id')) AND Pricebook2Id = :h.Pricebook2Id AND IsActive = true WITH USER_MODE LIMIT 1]) pbe = e.Id;
             if (pbe == null) throw new EsmHarness.HarnessException(offer.get('name') + ' is not on the quote\'s price list.');
-            cartId = E.createWorkingCart(hostId);
+            cartId = scratchCart(hostId);
             EsmHarness.track(cartId);
             E.addProduct(cartId, pbe, false);
             for (QuoteLineItem l : [SELECT Id, Product2Id, vlocity_cmt__ParentItemId__c FROM QuoteLineItem WHERE QuoteId = :cartId WITH USER_MODE ORDER BY vlocity_cmt__LineNumber__c LIMIT 500]) {
