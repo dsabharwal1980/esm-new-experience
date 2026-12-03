@@ -101,9 +101,39 @@ public with sharing class EsmCoworkerApplyJob implements Queueable, Database.All
         // ESM's apply copies the cart's discounts onto the quote: copies of discounts already on the quote are removed, then the quote is repriced
         try { Integer dup = EsmCartApi.removeCopiedDuplicates(quoteId); res.put('duplicateDiscountsRemoved', dup); if (dup > 0 && !Test.isRunningTest()) EsmCartApi.startReprice(quoteId); }
         catch (Exception e) { System.debug(LoggingLevel.WARN, 'duplicate discounts: ' + e.getMessage()); }
-        EsmCoworkerStore.updateProposal(r.Id, pid, new Map<String, Object>{ 'state' => roots.isEmpty() ? 'Failed' : 'Applied', 'result' => res,
-            'error' => roots.isEmpty() ? 'ESM added no lines; nothing changed on the quote.' : null }, null);
+        Map<String, Object> patch = new Map<String, Object>{ 'state' => roots.isEmpty() ? 'Failed' : 'Applied', 'result' => res,
+            'error' => roots.isEmpty() ? 'ESM added no lines; nothing changed on the quote.' : null };
+        if (!roots.isEmpty()) { try { patch.putAll(asApplied(r, pl, roots)); } catch (Exception e) { System.debug(LoggingLevel.WARN, 'applied prices: ' + e.getMessage()); } }
+        EsmCoworkerStore.updateProposal(r.Id, pid, patch, null);
         next(new EsmCoworkerApplyJob(requestId, pid, 'discardcart'), 0);
+    }
+
+    /**
+     * The card shows what the lines cost on the quote, as ESM priced them at each location on apply. The working cart is priced
+     * without the sites, so a location's own access price, or a product ESM adds at the site (a backup router), can make it differ;
+     * the card then says so, with the price it showed before.
+     */
+    @TestVisible Map<String, Object> asApplied(ESM_Coworker_Request__c r, Map<String, Object> pl, List<String> roots) {
+        Decimal rec = 0, ot = 0;
+        for (QuoteLineItem l : [SELECT vlocity_cmt__EffectiveRecurringTotal__c, vlocity_cmt__EffectiveOneTimeTotal__c FROM QuoteLineItem WHERE Id IN :roots]) {
+            rec += l.vlocity_cmt__EffectiveRecurringTotal__c == null ? 0 : l.vlocity_cmt__EffectiveRecurringTotal__c;
+            ot += l.vlocity_cmt__EffectiveOneTimeTotal__c == null ? 0 : l.vlocity_cmt__EffectiveOneTimeTotal__c;
+        }
+        Integer n = pl.get('locations') == null ? roots.size() : Math.max(1, Integer.valueOf(String.valueOf(pl.get('locations'))));
+        Decimal recEach = (rec / n).setScale(2), otEach = (ot / n).setScale(2);
+        Decimal wasRec = pl.get('recurringEach') == null ? null : Decimal.valueOf(String.valueOf(pl.get('recurringEach'))).setScale(2);
+        Decimal wasOt = pl.get('oneTimeEach') == null ? null : Decimal.valueOf(String.valueOf(pl.get('oneTimeEach'))).setScale(2);
+        Map<String, Object> p = EsmCoworkerStore.proposal(r, pid);
+        List<Object> facts = p.get('facts') instanceof List<Object> ? new List<Object>((List<Object>) p.get('facts')) : new List<Object>();
+        if (facts.size() < 4 || (recEach == wasRec && otEach == wasOt)) return new Map<String, Object>();
+        facts[2] = EsmCoworkerStore.money(recEach) + ' a month each · ' + EsmCoworkerStore.money(rec.setScale(2)) + ' in total';
+        facts[3] = EsmCoworkerStore.money(otEach) + ' one-time each · ' + EsmCoworkerStore.money(ot.setScale(2)) + ' in total';
+        facts.add('As priced by ESM at each location on the quote. Before apply, without the sites, it showed '
+            + EsmCoworkerStore.money(wasRec) + ' a month and ' + EsmCoworkerStore.money(wasOt) + ' one-time each: the sites\' own access prices and products ESM adds at a site can change it.');
+        Map<String, Object> np = new Map<String, Object>(pl);
+        np.put('recurringEach', recEach); np.put('oneTimeEach', otEach); np.put('recurringTotal', rec.setScale(2)); np.put('oneTimeTotal', ot.setScale(2));
+        np.put('preparedRecurringEach', wasRec); np.put('preparedOneTimeEach', wasOt);
+        return new Map<String, Object>{ 'facts' => facts, 'payload' => np };
     }
 
     void undo(ESM_Coworker_Request__c r, String kind, String quoteId, Map<String, Object> pl, Map<String, Object> res) {
