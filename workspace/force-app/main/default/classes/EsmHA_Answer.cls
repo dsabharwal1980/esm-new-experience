@@ -188,7 +188,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
             rows.add(r);
         }
         List<String> names = new List<String>(); for (Map<String, Object> c : cols) names.add(String.valueOf(c.get('option')));
-        // for the sites named: on how many each can go (ESM's eligibility, sites that have it already left out) and what that comes to
+        // for the sites named: on how many each can go (ESM's eligibility; a site that has it already can take another) and what that comes to
         Map<String, Object> place = EsmHA_Offer.mapOf(input.get('sites'));
         Integer total = place.get('locations') == null ? 0 : Integer.valueOf(place.get('locations'));
         String whereLabel = place.get('label') == null ? null : String.valueOf(place.get('label'));
@@ -204,7 +204,7 @@ public with sharing class EsmHA_Answer implements EsmHarness.Adapter {
                 try { el = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'quoteId' => quoteId, 'offer' => offers[i], 'sites' => place }, null); } catch (Exception e) { el.put('error', e.getMessage()); }
                 Integer ok = el.get('nothingToDo') == true ? 0 : (el.get('locations') == null ? 0 : Integer.valueOf(el.get('locations')));
                 Integer have = el.get('already') instanceof List<Object> ? ((List<Object>) el.get('already')).size() : 0;
-                String can = el.containsKey('error') ? 'Could not check' : ok + ' of ' + total + (have > 0 ? ' (' + have + ' have it already)' : '') + (el.get('ineligible') != null && Integer.valueOf(el.get('ineligible')) > 0 ? ' · ' + el.get('reasons') : '');
+                String can = el.containsKey('error') ? 'Could not check' : ok + ' of ' + total + (have > 0 ? ' (' + (have == ok ? (have == 1 ? 'it has' : 'all ' + have + ' have') : have + (have == 1 ? ' has' : ' have')) + ' it already; this adds another)' : '') + (el.get('ineligible') != null && Integer.valueOf(el.get('ineligible')) > 0 ? ' · ' + el.get('reasons') : '');
                 canRow.put('offer' + (i + 1), can); seenCan.add(can);
                 Decimal m = dec(cols[i].get('monthly')) * ok, o = dec(cols[i].get('oneTime')) * ok;
                 mRow.put('offer' + (i + 1), EsmHA_Offer.money(m)); oRow.put('offer' + (i + 1), EsmHA_Offer.money(o)); seenM.add(String.valueOf(m));

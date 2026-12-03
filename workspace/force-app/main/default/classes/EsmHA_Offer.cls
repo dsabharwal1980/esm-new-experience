@@ -28,7 +28,9 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
     Map<String, Object> eligible(String quoteId, Map<String, Object> input) {
         Map<String, Object> offer = mapOf(input.get('offer')), sites = mapOf(input.get('sites'));
         List<String> memberIds = strs(sites.get('memberIds')), groupIds = strs(sites.get('groupIds'));
-        // sites that already have this offer (on their own line or through their quote group's line) are left out, so it is never added twice
+        // sites that already have this offer (on their own line or through their quote group's line) are noted; ESM lets an offer go on a
+        // site more than once, so they stay in (they are left out only when asked: skipExisting)
+        Boolean skipExisting = input.get('skipExisting') == true;
         List<String> already = new List<String>();
         if (offer.get('id') != null) {
             Id productId = (Id) String.valueOf(offer.get('id'));
@@ -51,9 +53,9 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
                     if (haveMembers.contains(m.Id) || (m.vlocity_cmt__QuoteGroupId__c != null && haveGroups.contains(m.vlocity_cmt__QuoteGroupId__c))) already.add(m.vlocity_cmt__Title__c == null ? m.Name : m.vlocity_cmt__Title__c);
                     else keepMembers.add(m.Id);
                 }
-                memberIds = keepMembers; groupIds = keepGroups;
-                // every site has it already: nothing to do, which is not a failure (it is said as it is, and nothing is built)
-                if (memberIds.isEmpty() && groupIds.isEmpty())
+                if (skipExisting) { memberIds = keepMembers; groupIds = keepGroups; }
+                // every site has it already and they are to be left out: nothing to do, which is not a failure (it is said as it is, and nothing is built)
+                if (skipExisting && memberIds.isEmpty() && groupIds.isEmpty())
                     return new Map<String, Object>{ 'nothingToDo' => true, 'already' => already,
                         'title' => (already.size() == 1 ? already[0] + ' already has ' : 'All ' + already.size() + ' sites already have ') + offer.get('name') + '. Nothing to add.' };
             }
@@ -104,7 +106,7 @@ public with sharing class EsmHA_Offer implements EsmHarness.Adapter {
         Integer left = elig.get('ineligible') == null ? 0 : Integer.valueOf(String.valueOf(elig.get('ineligible')));
         if (left > 0) facts.add('Left out: ' + left + ' cannot take it (' + elig.get('reasons') + ')');
         List<String> had = strs(elig.get('already'));
-        if (!had.isEmpty()) facts.add('Left out: ' + (had.size() <= 3 ? String.join(had, ', ') : had[0] + ', ' + had[1] + ' and ' + (had.size() - 2) + ' more') + (had.size() == 1 ? ' already has ' : ' already have ') + offer.get('name'));
+        if (!had.isEmpty()) facts.add((had.size() <= 3 ? String.join(had, ', ') : had[0] + ', ' + had[1] + ' and ' + (had.size() - 2) + ' more') + (had.size() == 1 ? ' already has ' : ' already have ') + offer.get('name') + ': this adds another');
         // the product's settings as ESM priced them (its own rules included), kept with the change so they can be shown and changed on the card
         Map<String, Object> values = new Map<String, Object>();
         for (QuoteLineItem l : [SELECT vlocity_cmt__AttributeSelectedValues__c FROM QuoteLineItem WHERE Id = :root.Id WITH USER_MODE])

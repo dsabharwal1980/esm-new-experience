@@ -969,7 +969,7 @@ private class EsmHarnessTest {
             Map<String, Object> r2 = EsmHarness.prepare('Add_Offer_To_Sites', new Map<String, Object>{ 'offer' => 'BT Net Managed', 'sites' => 'Leeds stores', 'settings' => 'Service resilience = Dual', 'promotion' => 'launch' }, ctx());
             System.assertEquals('Previewed', r2.get('status'), '' + r2.get('message'));
             Map<String, Object> cart = (Map<String, Object>) r2.get('summary');
-            System.assertEquals(2, cart.get('locations'), 'the three Leeds retail stores, less the one that has BT Net Managed already');
+            System.assertEquals(3, cart.get('locations'), 'the three Leeds retail stores: the one that has BT Net Managed already can take another');
             System.assert(JSON.serialize(cart.get('facts')).contains('already has BT Net Managed'), '' + cart.get('facts'));
             System.assertEquals('Allow', r2.get('decision'), '3 sites is within the agent limit of 50');
             System.assertNotEquals(null, r2.get('trace'));
@@ -977,7 +977,7 @@ private class EsmHarnessTest {
             Test.stopTest();
             ESM_Harness_Run__c run = EsmHarness.load((Id) r2.get('runId'));
             System.assertEquals('Verified', run.Status__c, run.Message__c);
-            System.assertEquals(1 + 2 + 2, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid], 'two new lines read back (the third store has it already)');
+            System.assertEquals(1 + 2 + 3, [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :qid], 'three new lines read back (the store that has it already gets another)');
             System.assertEquals(1, EsmHarnessLearning.all(true).size());
         }
     }
@@ -1082,7 +1082,7 @@ private class EsmHarnessTest {
         }
     }
 
-    @IsTest static void aSiteThatHasTheOfferAlreadyIsLeftOut() {
+    @IsTest static void aSiteThatHasTheOfferAlreadyCanTakeAnother() {
         System.runAs(me()) {
             fakes();
             Id qid = quote().Id;
@@ -1094,11 +1094,14 @@ private class EsmHarnessTest {
             Test.startTest();
             Map<String, Object> r = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id, ms[1].Id } } }, c);
             System.assertEquals(1, ((List<String>) r.get('already')).size(), '' + r);
-            Boolean stopped = false;
+            // ESM lets an offer go on a site more than once: the site that has it stays in, noted as already having it
             Map<String, Object> again = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id } } }, c);
-            stopped = again.get('nothingToDo') == true && String.valueOf(again.get('title')).contains('Nothing to add');
+            // asked to leave such sites out: nothing to do, with the reason (not a failure)
+            Map<String, Object> skipped = new EsmHA_Offer().run('eligible', new Map<String, Object>{ 'offer' => offer, 'skipExisting' => true, 'sites' => new Map<String, Object>{ 'memberIds' => new List<Object>{ ms[0].Id } } }, c);
             Test.stopTest();
-            System.assert(stopped, 'adding it only where it already is: nothing to do, with the reason (not a failure)');
+            System.assertNotEquals(true, again.get('nothingToDo'), '' + again);
+            System.assertEquals(1, ((List<String>) again.get('already')).size(), '' + again);
+            System.assert(skipped.get('nothingToDo') == true && String.valueOf(skipped.get('title')).contains('Nothing to add'), '' + skipped);
         }
     }
 
