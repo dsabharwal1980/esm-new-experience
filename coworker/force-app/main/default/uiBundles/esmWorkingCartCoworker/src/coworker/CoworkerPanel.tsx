@@ -67,7 +67,9 @@ function ProposalCard({ turn, p, onAct, onReview, onShow, inCart }: {
   const [text, setText] = useState<string>(draft);
   const edits: Record<string, string> | undefined = text === draft ? undefined : p.kind === 'discount' ? { reason: text } : p.kind === 'group' ? { name: text } : undefined;
   const reviewLabel = p.kind === 'cart' ? 'Review' : p.kind === 'discount' ? 'Edit reason' : 'Rename';
-  const tone = p.state === 'Applied' ? 'border-green-300' : p.state === 'Failed' ? 'border-red-300' : stale ? 'border-amber-300' : 'border-gray-200';
+  /* a custom discount: its button saves it and sends it to the deal desk; prices change only once it is approved and applied */
+  const sentForApproval = p.kind === 'discount' && p.payload?.needsApproval === true && p.state === 'Applied';
+  const tone = sentForApproval ? 'border-amber-300' : p.state === 'Applied' ? 'border-green-300' : p.state === 'Failed' ? 'border-red-300' : stale ? 'border-amber-300' : 'border-gray-200';
   return (
     <div className={`grid gap-2 rounded-md border bg-white p-3 shadow-sm ${tone} ${['Discarded', 'Undone'].includes(p.state) ? 'opacity-60' : ''}`}>
       <p className="flex items-start gap-2 font-semibold"><Icon className="mt-0.5 size-4 shrink-0 text-brand" /><span className="flex-1">{p.title}</span></p>
@@ -104,9 +106,12 @@ function ProposalCard({ turn, p, onAct, onReview, onShow, inCart }: {
         {stale && <button onClick={() => onAct('recheck')} className={btn.brand + ' py-1 text-xs'}><RefreshCw className="size-3.5" />Re-check</button>}
         {(p.state === 'Open' || p.state === 'Failed' || stale) && <button onClick={() => onAct('discard')} title={inOpen ? 'Take it out of the working cart' : undefined} className="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800"><Trash2 className="size-3" />{inOpen ? 'Remove from cart' : 'Discard'}</button>}
         {p.state === 'Applied' && <>
-          <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"><Check className="size-3" />Applied{p.result?.fromScreen ? ' from the working cart' : ''}</span>
+          {sentForApproval
+            ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"><Check className="size-3" />Sent for approval</span>
+            : <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"><Check className="size-3" />Applied{p.result?.fromScreen ? ' from the working cart' : ''}</span>}
           {!p.result?.fromScreen && <button onClick={() => onAct('undo')} className={btn.neutral + ' py-1 text-xs'}><Undo2 className="size-3.5" />Undo</button>}
         </>}
+        {sentForApproval && <p className="basis-full text-xs text-gray-600">No price has changed. Once the deal desk approves it, open Discounts and click Apply to the quote.</p>}
         {p.state === 'Undone' && <span className="text-xs text-gray-600">Undone · the quote is as before</span>}
         {p.state === 'Discarded' && <span className="text-xs text-gray-600">{inOpen ? (p.expired ? 'Expired · the cart is as you left it' : 'Taken out of the working cart') : `${p.expired ? 'Expired' : 'Discarded'} · nothing changed`}</span>}
         {p.state === 'Failed' && !inOpen && <span className="text-xs text-red-700">Not applied · nothing changed</span>}

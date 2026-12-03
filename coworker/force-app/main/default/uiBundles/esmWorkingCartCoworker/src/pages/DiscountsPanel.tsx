@@ -22,11 +22,13 @@ type Toast = { text: string; undo?: () => Promise<void> };
  * Quote at once, with Undo. Opened inside a working cart the change goes into the cart: the cart reprices straight away, Apply saves it
  * to the quote together with the products, and Cancel drops it.
  */
-export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations = 0, pending = noPending, onPending, open, onClose, onChanged }: {
+export default function DiscountsPanel({ mode, quoteId, cartIds = [], locations = 0, pending = noPending, onPending, open, onClose, onChanged: changedProp }: {
   mode: 'quote' | 'cart'; quoteId: string; cartIds?: string[]; locations?: number;
   pending?: PendingDiscounts; onPending?: (p: PendingDiscounts) => void;
   open: boolean; onClose: () => void; onChanged: () => void;
 }) {
+  /* every change here (approve, reject, apply, add, remove) is announced, so the coworker's To check follows it wherever this window was opened */
+  const onChanged = () => { changedProp(); window.dispatchEvent(new Event('esm:discounts-changed')); };
   const listCart = mode === 'quote' ? quoteId : cartIds[0];
   const bus = useScreenBus();
   const [picked, setPicked] = useState<string | null>(null);   // the discount the user clicked: the coworker sees it

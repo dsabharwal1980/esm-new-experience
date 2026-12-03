@@ -1008,11 +1008,15 @@ global with sharing class EsmCartApi {
      * it with repricestatus. Items are the root lines' asset reference ids, as ESM_PriceLineItems passes them.
      */
     @TestVisible static Boolean forceBackgroundPricing = false;
+    @TestVisible static Integer BACKGROUND_FROM_LOCATIONS = 200;
     public static Map<String, Object> startReprice(String cartId) {
         List<String> refs = new List<String>();
         for (QuoteLineItem l : [SELECT vlocity_cmt__AssetReferenceId__c FROM QuoteLineItem WHERE QuoteId = :cartId AND vlocity_cmt__ParentItemId__c = null LIMIT 10000])
             if (l.vlocity_cmt__AssetReferenceId__c != null) refs.add(l.vlocity_cmt__AssetReferenceId__c);
-        if (refs.size() <= 20 && !forceBackgroundPricing) {
+        // a quote with many locations takes ESM longer than one request allows to price, even with few lines (its quote
+        // discounts are checked across every location), so it is priced in the background like a quote with many lines
+        Boolean manyLocations = [SELECT COUNT() FROM vlocity_cmt__QuoteMember__c WHERE vlocity_cmt__QuoteId__c = :cartId LIMIT 201] > BACKGROUND_FROM_LOCATIONS;
+        if (refs.size() <= 20 && !manyLocations && !forceBackgroundPricing) {
             Map<String, Object> r = repriceStep(new Map<String, Object>{ 'cartId' => cartId });
             return new Map<String, Object>{ 'done' => true, 'priced' => r.get('priced'), 'total' => refs.size() };
         }

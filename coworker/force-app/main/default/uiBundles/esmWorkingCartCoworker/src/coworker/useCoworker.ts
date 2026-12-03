@@ -98,6 +98,11 @@ export function useCoworker(quoteId: string | null, getContext: () => CoworkerCo
   const refreshInsights = useCallback(() => {
     if (quoteId) coworker.insights(quoteId).then((r) => setInsights(r.items)).catch(() => null);
   }, [quoteId]);
+  /* a discount approved, rejected, applied or removed anywhere on the screens: To check is worked out again */
+  useEffect(() => {
+    window.addEventListener('esm:discounts-changed', refreshInsights);
+    return () => window.removeEventListener('esm:discounts-changed', refreshInsights);
+  }, [refreshInsights]);
 
   /** Polls one request until the reply is in and no card is still being worked on by ESM. */
   const follow = useCallback(async (turnId: string, requestId: string, notifyOnSettle = false) => {
