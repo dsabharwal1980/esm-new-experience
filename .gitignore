@@ -12,3 +12,8 @@ VlocityBuildErrors.log
 *.tsbuildinfo
 uiBundles/*/build/
 **/uiBundles/*/build/
+
+# a local copy of the coworker agent's first version (the current versions are tracked)
+coworker/force-app/main/default/aiAgentDefinitionVersions/ESM_Coworker#1/
+# output of a local document test run
+data/test-documents/out/
