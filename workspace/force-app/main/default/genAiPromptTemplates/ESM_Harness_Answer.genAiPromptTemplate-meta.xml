@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <GenAiPromptTemplate xmlns="http://soap.sforce.com/2006/04/metadata">
-    <activeVersionIdentifier>esmHarnessAnswerV1_1</activeVersionIdentifier>
+    <activeVersionIdentifier>esmHarnessAnswerV1_2</activeVersionIdentifier>
     <description>ESM Agentic Workspace: answers a question that is not one of the harness capabilities (other quotes, customers, the catalogue, promotions, approvals, orders, how to), from facts read from the org. Answers only; never changes anything.</description>
     <developerName>ESM_Harness_Answer</developerName>
     <masterLabel>ESM Harness Answer</masterLabel>
@@ -37,7 +37,7 @@ Question:
         <isCitationEnabled>false</isCitationEnabled>
         <primaryModel>sfdc_ai__DefaultOpenAIGPT4OmniMini</primaryModel>
         <status>Published</status>
-        <versionIdentifier>esmHarnessAnswerV1_1</versionIdentifier>
+        <versionIdentifier>esmHarnessAnswerV1_2</versionIdentifier>
     </templateVersions>
     <type>einstein_gpt__flex</type>
     <visibility>Global</visibility>

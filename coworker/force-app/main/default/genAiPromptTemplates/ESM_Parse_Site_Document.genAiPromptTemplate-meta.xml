@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <GenAiPromptTemplate xmlns="http://soap.sforce.com/2006/04/metadata">
-    <activeVersionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_1</activeVersionIdentifier>
+    <activeVersionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_2</activeVersionIdentifier>
     <description>ESM Coworker: reads the text of a customer document (RFP, tender, site schedule, email) and returns the sites and the service requirements as JSON. Used only to read; ESM matches, validates and prices.</description>
     <developerName>ESM_Parse_Site_Document</developerName>
     <masterLabel>ESM Parse Site Document</masterLabel>
@@ -40,7 +40,7 @@ Document:
         <isCitationEnabled>false</isCitationEnabled>
         <primaryModel>sfdc_ai__DefaultOpenAIGPT4OmniMini</primaryModel>
         <status>Published</status>
-        <versionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_1</versionIdentifier>
+        <versionIdentifier>bwIulxknHgZ888MkVeGT/Tmv0FMdjGIlICh0ZHazjdo=_2</versionIdentifier>
     </templateVersions>
     <type>einstein_gpt__flex</type>
     <visibility>Global</visibility>
