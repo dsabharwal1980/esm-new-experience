@@ -18,6 +18,7 @@ public with sharing class EsmHarnessOptions {
             Map<String, Object> r = EsmHarness.prepare(capability, in2, c);
             runs.add(new ESM_Harness_Run__c(Id = (Id) String.valueOf(r.get('runId')), Option_Group__c = groupKey, Option_Label__c = String.valueOf(v).left(80)));
         }
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user runs;
         return view(groupKey, null);
     }
@@ -62,6 +63,7 @@ public with sharing class EsmHarnessOptions {
         if (chosen == null) throw new EsmHarness.HarnessException('That option is not in this set.');
         if (chosen.Status__c != 'Previewed') throw new EsmHarness.HarnessException('That option is ' + chosen.Status__c.toLowerCase() + ' and cannot be chosen.');
         chosen.Option_Group__c = null;   // no longer one of several: it waits for the person like any prepared change
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user chosen;
         ESM_Harness_Run__c run = EsmHarness.load(chosen.Id);
         Map<String, Object> v = EsmHarness.view(run, EsmHarness.capabilities().get(run.Capability__c));

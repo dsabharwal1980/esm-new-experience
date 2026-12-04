@@ -45,9 +45,11 @@ public with sharing class EsmHarnessViews {
             v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
             if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved it can change it; save a copy instead.');
             v.Name = name.left(80); v.Question__c = name.left(255); v.Recipe__c = recipe;
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             update as user v;
         } else {
             v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true || String.isBlank(quoteId) ? null : quoteId, Recipe__c = recipe, Shared__c = false, Pinned__c = allQuotes == true || String.isBlank(quoteId));
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             insert as user v;
         }
         return row([SELECT Id, Name, Question__c, Quote__c, Quote__r.Name, Recipe__c, Shared__c, Pinned__c, CreatedDate FROM ESM_Workspace_View__c WHERE Id = :v.Id WITH USER_MODE], null);
@@ -97,6 +99,7 @@ public with sharing class EsmHarnessViews {
         ESM_Workspace_View__c v = new ESM_Workspace_View__c(Name = name.left(80), Question__c = name.left(255), Quote__c = allQuotes == true ? null : quoteId,
             Recipe__c = JSON.serialize(new Map<String, Object>{ 'capability' => c.name, 'inputs' => inputs == null ? new Map<String, Object>() : inputs }),
             Shared__c = false, Pinned__c = allQuotes == true);
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         insert as user v;
         List<String> withIds = ids(shareWith);
         if (!withIds.isEmpty()) shareWith(v.Id, withIds);
@@ -116,9 +119,12 @@ public with sharing class EsmHarnessViews {
         }
         List<ESM_Workspace_View__Share> add = new List<ESM_Workspace_View__Share>();
         for (String id : want) if (!have.contains(id)) add.add(new ESM_Workspace_View__Share(ParentId = viewId, UserOrGroupId = id, AccessLevel = 'Read', RowCause = 'Manual'));
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         if (!drop.isEmpty()) delete drop;
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         if (!add.isEmpty()) insert add;
         v.Shared__c = !want.isEmpty();
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user v;
         return sharesOf(viewId);
     }
@@ -154,6 +160,7 @@ public with sharing class EsmHarnessViews {
     public static void remove(Id viewId) {
         ESM_Workspace_View__c v = [SELECT Id, OwnerId FROM ESM_Workspace_View__c WHERE Id = :viewId WITH USER_MODE];
         if (v.OwnerId != UserInfo.getUserId()) throw new EsmHarness.HarnessException('Only the person who saved a view can remove it.');
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         delete as user v;
     }
 

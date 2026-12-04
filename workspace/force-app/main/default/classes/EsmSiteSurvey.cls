@@ -21,6 +21,7 @@ global with sharing class EsmSiteSurvey implements vlocity_cmt.VlocityOpenInterf
                                               WHERE Id IN :memberIds AND ESM_Survey_Access__c != null AND ESM_Surveyed_On__c >= :since])
             if (m.vlocity_cmt__BroadbandConnectionType__c != m.ESM_Survey_Access__c)
                 changed.add(new vlocity_cmt__QuoteMember__c(Id = m.Id, vlocity_cmt__BroadbandConnectionType__c = m.ESM_Survey_Access__c));
+        // ESM-DEVIATION D-11: a recent site survey keeps its access on the location after ESM's site check
         if (!changed.isEmpty()) update changed;
         return changed;
     }

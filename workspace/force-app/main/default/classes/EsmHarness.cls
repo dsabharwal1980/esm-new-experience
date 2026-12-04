@@ -136,6 +136,7 @@ public with sharing class EsmHarness {
         if (background) {
             ESM_Harness_Run__c run = record(c, ctx, vars, 'Preparing', new List<Object>(), null, null, null, 'ESM is working it out', t0);
             run.Risk__c = null; run.Decision__c = null; run.Policy__c = null;
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             insert as user run;
             if (Test.isRunningTest()) tryNow(run.Id, ctx.caller, ctx.surface);
             else System.enqueueJob(new TryJob(run.Id, ctx.caller, ctx.surface));
@@ -194,6 +195,7 @@ public with sharing class EsmHarness {
             // ESM builds and prices the working cart in its own background transaction, with the larger limits ESM's cart engine needs.
             ESM_Harness_Run__c run = record(c, ctx, vars, 'Preparing', checkResults, null, null, null, 'ESM is building and pricing it', started);
             run.Risk__c = null; run.Decision__c = null; run.Policy__c = null;
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             insert as user run;
             if (Test.isRunningTest()) tryNow(run.Id, ctx.caller, ctx.surface);
             else System.enqueueJob(new TryJob(run.Id, ctx.caller, ctx.surface));
@@ -201,6 +203,7 @@ public with sharing class EsmHarness {
         }
         if (status == 'Previewed' && String.isNotBlank(ctx.quoteId)) vars.put('_quoteStamp', quoteStamp(ctx.quoteId));
         ESM_Harness_Run__c run = record(c, ctx, vars, status, checkResults, questions, null, null, message, started);
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         insert as user run;
         return view(run, c);
     }
@@ -323,6 +326,7 @@ public with sharing class EsmHarness {
         if (stale != null) throw new HarnessException(stale + ' Prepare it again first.');
         run.Status__c = 'Discarded';
         run.Message__c = 'Moved to the working cart to change it';
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
         return view(load(runId), capability(run.Capability__c));
     }
@@ -397,6 +401,7 @@ public with sharing class EsmHarness {
         ESM_Harness_Run__c r = record(c, ctx, vars, status, checkResults, null, tried, null, message, started);
         r.Id = run.Id;
         r.Ms__c = (run.Ms__c == null ? 0 : run.Ms__c) + r.Ms__c;
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user r;
     }
 
@@ -418,6 +423,7 @@ public with sharing class EsmHarness {
         }
         run.Status__c = 'Applying';
         run.Message__c = 'Applying through ESM' + (ctx.caller == 'IDE' ? '' : ' (' + ctx.caller + ')');
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
         if (Test.isRunningTest() && runInline) applyNow(run.Id, ctx.caller, ctx.surface);
         else System.enqueueJob(new ApplyJob(run.Id, ctx.caller, ctx.surface));
@@ -455,6 +461,7 @@ public with sharing class EsmHarness {
                 run.Message__c = left(cl.getMessage(), 255);
                 run.Trace__c = JSON.serialize(ctx.trace);
                 run.Ms__c = (run.Ms__c == null ? 0 : run.Ms__c) + (System.currentTimeMillis() - started);
+                // ESM-DEVIATION N-06: the workspace's own records, not ESM data
                 update as user run;
                 if (Test.isRunningTest()) applyNow(run.Id, caller, surface); else System.enqueueJob(new ApplyJob(run.Id, caller, surface));
                 return;
@@ -487,6 +494,7 @@ public with sharing class EsmHarness {
         run.Checks__c = JSON.serialize(checkResults);
         run.Trace__c = JSON.serialize(ctx.trace);
         run.Ms__c = (run.Ms__c == null ? 0 : run.Ms__c) + (System.currentTimeMillis() - started);
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
     }
 
@@ -632,6 +640,7 @@ public with sharing class EsmHarness {
         if (ctx.caller != 'IDE' && !FeatureManagement.checkPermission('ESM_Harness_Agent_Apply')) throw new HarnessException('Needs the person to undo it in the workspace.');
         run.Status__c = 'Undoing';
         run.Message__c = 'Undoing through ESM';
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
         if (Test.isRunningTest() && runInline) undoNow(run.Id, ctx.caller, ctx.surface);
         else System.enqueueJob(new UndoJob(run.Id, ctx.caller, ctx.surface));
@@ -667,6 +676,7 @@ public with sharing class EsmHarness {
         if (left > 0) {
             vars.put('_undoLeft', left); pv.put('vars', vars); run.Preview__c = JSON.serialize(pv);
             run.Message__c = 'Undoing through ESM: ' + (done.size() - left) + ' of ' + done.size() + ' done';
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             update as user run;
             System.enqueueJob(new UndoJob(run.Id, caller, surface));
             return;
@@ -675,6 +685,7 @@ public with sharing class EsmHarness {
         for (Object o : undoLog) if (((Map<String, Object>) o).get('ok') == false) clean = false;
         run.Status__c = clean ? 'Undone' : 'Undo incomplete';
         run.Message__c = clean ? 'Undone through ESM' : 'Some steps could not be undone; see the undo log';
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
     }
 
@@ -703,6 +714,7 @@ public with sharing class EsmHarness {
         if (run.Status__c != 'Question' || run.CreatedById != UserInfo.getUserId()) return;
         run.Status__c = 'Answered';
         run.Message__c = 'Answered; continued in a new prepared change';
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
     }
 
@@ -715,6 +727,7 @@ public with sharing class EsmHarness {
         vars.put('quoteId', run.Quote__c);
         try { runStages(c, new Set<String>{ 'discard' }, vars, ctx); } catch (Exception e) { run.Message__c = left('Discarded; clean-up: ' + e.getMessage(), 255); }
         run.Status__c = 'Discarded';
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user run;
         EsmHarnessLearning.recordOutcome(run, c, false);
         return view(run, c);

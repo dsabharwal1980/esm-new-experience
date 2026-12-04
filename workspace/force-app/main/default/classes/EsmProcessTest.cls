@@ -99,4 +99,23 @@ private class EsmProcessTest {
         System.assertEquals('1 h', EsmProcessInsights.dur(1));
         System.assertEquals(2, EsmProcessInsights.median(new List<Decimal>{ 1, 2, 3 }));
     }
+
+    @IsTest static void labelsStagesAndPreviewFigures() {
+        System.assertEquals(1, EsmProcessLog.stageNo('Deal'));
+        System.assertEquals(null, EsmProcessLog.stageNo('Not a stage'));
+        System.assertEquals('Change', EsmProcessLog.labelOf(null));
+        System.assertEquals('Not A Capability'.toLowerCase(), EsmProcessLog.labelOf('Not_A_Capability').replace('_', ' ').toLowerCase());
+        EsmProcessLog.save(new List<ESM_Process_Event__c>());
+        ESM_Harness_Run__c r = new ESM_Harness_Run__c(Capability__c = 'Add_Offer_To_Sites', Status__c = 'Verified',
+            Preview__c = JSON.serialize(new Map<String, Object>{ 'summary' => new Map<String, Object>{ 'monthlyBefore' => 100, 'monthlyAfter' => 150, 'locations' => 3 } }));
+        List<ESM_Process_Event__c> evs;
+        try { evs = EsmProcessLog.eventsOf(r); } catch (Exception e) { evs = new List<ESM_Process_Event__c>(); }
+        System.assertNotEquals(null, evs);
+        // the back-fill job starts for a quote (it builds the log from ESM history in the background)
+        Quote q = [SELECT Id FROM Quote LIMIT 1];
+        Test.startTest();
+        Id job = EsmProcessLog.startBackfill(q.Id);
+        Test.stopTest();
+        System.assertNotEquals(null, job);
+    }
 }

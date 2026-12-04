@@ -159,6 +159,7 @@ public with sharing class EsmHA_Workflow implements EsmHarness.Adapter {
         List<vlocity_cmt__QuoteMember__c> up = new List<vlocity_cmt__QuoteMember__c>();
         Datetime now0 = Datetime.now();
         for (Object o : rows) { Map<String, Object> m = (Map<String, Object>) o; up.add(new vlocity_cmt__QuoteMember__c(Id = (Id) String.valueOf(m.get('id')), ESM_Survey_Access__c = String.valueOf(m.get('after')), ESM_Surveyed_On__c = now0, ESM_Survey_Ref__c = ref.left(120))); }
+        // ESM-DEVIATION D-11: the site survey result recorded on the location (Undo restores it)
         update as user up;
         Set<Id> ids = new Set<Id>(); for (vlocity_cmt__QuoteMember__c m : up) ids.add(m.Id);
         Integer kept = EsmSiteSurvey.keep(ids).size();
@@ -175,6 +176,7 @@ public with sharing class EsmHA_Workflow implements EsmHarness.Adapter {
                 ESM_Surveyed_On__c = on0 == null ? null : (on0 instanceof Datetime ? (Datetime) on0 : (Datetime) JSON.deserialize('"' + String.valueOf(on0) + '"', Datetime.class)),
                 ESM_Survey_Ref__c = m.get('refBefore') == null ? null : String.valueOf(m.get('refBefore'))));
         }
+        // ESM-DEVIATION D-11: the site survey result recorded on the location (Undo restores it)
         update as user up;
         return new Map<String, Object>{ 'restored' => up.size() };
     }

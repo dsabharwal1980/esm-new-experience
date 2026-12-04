@@ -169,8 +169,10 @@ public with sharing class EsmWorkflows {
         w.External_Id__c = str(sent.get('externalId'));
         w.Message__c = str(sent.get('message')) == null ? null : str(sent.get('message')).left(255);
         w.Status__c = statusOf(tasks, w);
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         insert as user w;
         for (ESM_Workflow_Task__c k : tasks) k.Workflow__c = w.Id;
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         insert as user tasks;
         forget(quoteId);
         log(w, 'Workflow started: ' + b.MasterLabel, 'start', w.CreatedDate);
@@ -209,6 +211,7 @@ public with sharing class EsmWorkflows {
         if (!changed.isEmpty()) {
             List<ESM_Workflow_Task__c> up = new List<ESM_Workflow_Task__c>();
             for (ESM_Workflow_Task__c k : changed) up.add(new ESM_Workflow_Task__c(Id = k.Id, Status__c = k.Status__c, Answer__c = k.Answer__c, Assignee__c = k.Assignee__c, Completed__c = k.Completed__c));
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             update as user up;
         }
         for (ESM_Workflow_Task__c k : changed) logTask(w, k);
@@ -217,6 +220,7 @@ public with sharing class EsmWorkflows {
         w.Status__c = statusOf(w.Tasks__r, w);
         if (str(b.get('status')) == 'Failed') w.Status__c = 'Failed';
         if (w.Status__c == 'Completed' || w.Status__c == 'Declined') { w.Completed__c = System.now(); w.Result__c = JSON.serialize(resultOf(w)); }
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user new ESM_Workflow__c(Id = w.Id, Status__c = w.Status__c, Completed__c = w.Completed__c, Result__c = w.Result__c);
         forget(w.Quote__c);
         if (before != w.Status__c && (w.Status__c == 'Completed' || w.Status__c == 'Declined' || w.Status__c == 'Failed'))
@@ -229,6 +233,7 @@ public with sharing class EsmWorkflows {
         if (w.Status__c == 'Completed' || w.Status__c == 'Declined' || w.Status__c == 'Cancelled') return view(w);
         try { connector().cancel(w); } catch (Exception e) { w.Message__c = ('Cancelled here; the tenant could not be told: ' + e.getMessage()).left(255); }
         w.Status__c = 'Cancelled'; w.Completed__c = System.now();
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user new ESM_Workflow__c(Id = w.Id, Status__c = w.Status__c, Completed__c = w.Completed__c, Message__c = w.Message__c);
         forget(w.Quote__c);
         log(w, 'Workflow cancelled: ' + blueprintLabel(w.Blueprint__c), 'complete', w.Completed__c);
@@ -331,6 +336,7 @@ public with sharing class EsmWorkflows {
 
     /** Remembers the harness change a result was prepared as (so it is prepared once). */
     public static void linkResult(Id workflowId, Id runId) {
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user new ESM_Workflow__c(Id = workflowId, Result_Run__c = runId);
         byQuote.clear();
     }

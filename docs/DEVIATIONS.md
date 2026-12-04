@@ -13,6 +13,8 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | D-07 | Coworker Undo removes the locations a plan created | DW | B | Replace | Done; fixed 15 Nov: ESM's b2bExpress_DeleteMembers deletes only the first member it is given (MemberIds|1), so Undo calls it once per location, 100 per run, continuing in a follow-on job. | EsmCoworkerPlanJob.undoWait |
 | D-08 | Coworker clears promotion items directly before removing lines | DW + W | W | Replace | Done (15 Nov): ESM removes an applied promotion only as a whole (ESM_DeleteAppliedPromotions and deleteAppliedPromoItems both ignore the lines named, tested) and will not delete a line that still has one. A shared promotion is now removed whole through ESM, the lines are deleted by ESM, and the promotion is applied again through ESM, which puts it back on the remaining eligible lines (tested: Full Fibre 500 Pro back to 62.01). No direct delete. Note: ESM re-decides which lines qualify. | EsmCwEsm.clearPromotions (called by deleteLines before ESM_BulkDeleteQuoteLineItems) |
 | D-09 | Clean-up after Edit in working cart | DW | F | Accepted | Reopened and accepted (16 Nov): ESM's edit save fails in this org before its own delete; the replaced records are deleted by record (the copy shares their references), the group quantity, adjustments and quote discounts are restored through ESM. Live tested. | EsmCartApi.prepareEditSave, EsmCartApi.finishEdit (after CloneModifyTo_SalesQLIs); screens: saveEdit in both apps |
+| D-10 | Agentic Workspace: Undo of a new deal deletes the empty quote (and the opportunity it created) | DW | B | Accepted | Accepted (4 Dec): ESM has no action that removes a quote; Undo only runs on a quote the workspace created a moment before, with no lines, and deletes its opportunity only when no other quote uses it. | EsmHarnessEsm.deleteQuote (Start_Deal undo) |
+| D-11 | Agentic Workspace: site survey results on the location | DW + EX | F | Accepted | Accepted (4 Dec): the survey's access, date and reference are kept on the location (ESM_Survey_* fields); while the survey is recent, the same rule, run as a step of ESM's own site check, keeps it in the location's access field over the supplier's answer. Undo puts the earlier values back. | EsmSiteSurvey.keep; EsmHA_Workflow.recordAccess, restoreAccess |
 | R-01 | Catalog in Add products | CR | P, U | Redesign | Done: products from CpqCartGetOffersInvocable (60 offered, 1 price-list product hidden by ESM); list prices added; cached 15 min in the browser. | EsmCartApi.getCatalog; coworker EsmCw_FindProducts, EsmCw_CheckEligibility, EsmCwDocument |
 | R-02 | Eligibility per location (custom evaluator) | CL | P, F | Redesign | Done: Bulk Eligibility API; 1,240 locations = 20 contexts, 0.1–0.3 s server time; contract test against the org matrix. | EsmCartApi.getEligibility, eligibilityConditions; coworker EsmCw_CheckEligibility, EsmCw_PrepareCart, EsmCoworkerPlanJob |
 | R-03 | Filters in Add products | CL | U | Keep | Kept. | UI (Add products): facets built from each product’s attribute values |
@@ -37,6 +39,7 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 | N-03 | Coworker agent and actions | NC | F | Keep | Kept. 15 Nov: location questions about access checks go to Find Locations, and quote-check figures are attached to questions about attention, readiness and totals, so answers carry the screens' figures (they had said three and twelve where the screens show 34). | ESM_Coworker (Agent Script); 18 custom invocable classes EsmCw_* |
 | N-04 | Coworker runtime | NC | F | Keep | Kept. | ESM_Coworker_Request__c; turn, document, apply and plan jobs; nightly clean-up; ESM_Coworker_Check__mdt |
 | N-05 | Document reading | NC | F | Keep | Made generic: any catalog, country and columns; wording as configuration. | Prompt template ESM_Parse_Site_Document; EsmCwDocument; browser Excel/CSV/PDF reading |
+| N-06 | Agentic Workspace records | NC | F | Keep | Kept: the workspace's own records, not ESM data: prepared changes and their history (ESM_Harness_Run__c), saved views and their sharing (ESM_Workspace_View__c), workflows and their tasks (ESM_Workflow__c, ESM_Workflow_Task__c), learned words (ESM_Harness_Learned_Rule__c) and activity events (ESM_Process_Event__c). | EsmHarness, EsmHarnessOptions, EsmHarnessViews, EsmHarnessLearning, EsmWorkflows, EsmProcessLog |
 
 ## Reasoning
 
@@ -369,3 +372,20 @@ Every place the code deviates from standard ESM / CME APIs, integration procedur
 - **Risk:** Uses the catalog read R-01.
 - **Decision:** Keep – Switch to the standard product list with R-01.
 - **Proof:** —
+
+### D-10 Agentic Workspace: Undo of a new deal
+
+- **Standard ESM:** ESM creates an Enterprise Quote (B2BCmexCreateQuoteInvocable) but has no action that removes one.
+- **Built:** Undo of "Start a deal" deletes the quote the workspace has just created, which has no lines yet, and its opportunity only when the deal created it and no other quote uses it.
+- **Risk:** Low: it only ever removes what the same change created moments before; any quote with lines or other quotes on the opportunity is left alone.
+
+### D-11 Agentic Workspace: site survey results on the location
+
+- **Standard ESM:** ESM's site check (checkServiceQualification, V2) writes the supplier's answer into the location's access field.
+- **Built:** A site survey recorded in the workspace is kept on the location (ESM_Survey_Access__c, ESM_Surveyed_On__c, ESM_Survey_Ref__c). One rule (EsmSiteSurvey.keep), also run as a step of ESM's own site check, keeps a recent survey's access in the access field. Undo restores the earlier survey and access.
+- **Risk:** Medium: a recent survey wins over the supplier's answer for the survey's validity (90 days by default), which is the agreed behaviour.
+
+### N-06 Agentic Workspace records
+
+- **Built:** The workspace saves only its own records: prepared changes, saved views and their sharing, workflows and tasks, learned words and activity events. Changes to the quote itself go through ESM's operations.
+

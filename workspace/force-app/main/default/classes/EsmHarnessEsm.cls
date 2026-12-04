@@ -201,7 +201,9 @@ public virtual with sharing class EsmHarnessEsm {
     public virtual Map<String, Object> createQuote(Map<String, Object> b) { return EsmQuoteSetup.createQuote(b); }
     /** Undo of a new deal: the empty quote goes, and the opportunity too when the deal created it. */
     public virtual void deleteQuote(String quoteId, String opportunityId) {
+        // ESM-DEVIATION D-10: Undo of a new deal removes the empty quote it created (ESM has no remove-quote action)
         delete as user [SELECT Id FROM Quote WHERE Id = :quoteId];
+        // ESM-DEVIATION D-10: Undo of a new deal removes the empty quote it created (ESM has no remove-quote action)
         if (String.isNotBlank(opportunityId)) delete as user [SELECT Id FROM Opportunity WHERE Id = :opportunityId AND Id NOT IN (SELECT OpportunityId FROM Quote)];
     }
     /** Discount approvals and orders, the app's ESM operations (EsmCartApi, EsmQuoteSetup). */

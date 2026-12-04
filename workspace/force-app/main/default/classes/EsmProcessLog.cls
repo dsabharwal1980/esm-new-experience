@@ -98,6 +98,7 @@ public without sharing class EsmProcessLog {
     /** Upserts by key; a failure to log never stops the work being logged. */
     public static void save(List<ESM_Process_Event__c> evs) {
         if (evs.isEmpty()) return;
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         try { Database.upsert(evs, ESM_Process_Event__c.Key__c, false); } catch (Exception e) { System.debug(LoggingLevel.WARN, 'process log: ' + e.getMessage()); }
     }
 

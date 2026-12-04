@@ -56,6 +56,7 @@ public with sharing class EsmHarnessLearning {
         if (ex.isEmpty()) {
             ESM_Harness_Learned_Rule__c r = new ESM_Harness_Learned_Rule__c(Kind__c = kind, Phrase__c = p, Context__c = ctxKey, Means__c = meansJson,
                 Means_Label__c = label == null ? null : label.left(255), Seen__c = 1, Status__c = explicit || GRADUATE <= 1 ? 'Active' : 'Candidate', Scope__c = 'User', Evidence__c = line);
+            // ESM-DEVIATION N-06: the workspace's own records, not ESM data
             insert as user r;
             return r.Id;
         }
@@ -65,6 +66,7 @@ public with sharing class EsmHarnessLearning {
         else r.Seen__c = (r.Seen__c == null ? 0 : r.Seen__c) + 1;
         if (r.Status__c == 'Candidate' && r.Seen__c >= GRADUATE) r.Status__c = 'Active';
         r.Evidence__c = ((r.Evidence__c == null ? '' : r.Evidence__c + '\n') + line).right(30000);
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user r;
         return r.Id;
     }
@@ -83,6 +85,7 @@ public with sharing class EsmHarnessLearning {
             if (r.Status__c == 'Candidate' && r.Seen__c >= GRADUATE) r.Status__c = 'Active';
             r.Evidence__c = ((r.Evidence__c == null ? '' : r.Evidence__c + '\n') + System.now().format('yyyy-MM-dd HH:mm') + ' · applied in ' + run.Name).right(30000);
         }
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         if (!rs.isEmpty()) update as user rs;
     }
 
@@ -102,6 +105,7 @@ public with sharing class EsmHarnessLearning {
     /** Switches a rule on or off (a person can always demote a learned rule). */
     public static void setStatus(Id ruleId, String status) {
         if (status != 'Active' && status != 'Off' && status != 'Candidate') throw new EsmHarness.HarnessException('Status must be Active, Candidate or Off.');
+        // ESM-DEVIATION N-06: the workspace's own records, not ESM data
         update as user new ESM_Harness_Learned_Rule__c(Id = ruleId, Status__c = status);
     }
 }
